@@ -253,38 +253,21 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
     );
   }
 
+  const saveButton = (
+    <button type="submit" form="school-settings-form" className={workspacePrimaryClass}
+      disabled={isSaving || (!canEditProfile && !canManageBranding) || (canManageBranding && !themeCanSave)}>
+      {isSaving ? <><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Saving…</>
+        : <><Save aria-hidden="true" className="h-4 w-4" /> Save settings</>}
+    </button>
+  );
   return (
     <div className={workspaceContentClass}>
-      {/* Header */}
       <PageHeader tone="first-bell" eyebrow="Operations / School settings" title="School profile and branding"
         description="Manage school details, colours and the assets used on reports."
-        actions={
-          <button
-            type="button"
-            onClick={handleSaveProfile}
-            disabled={
-              isSaving ||
-              (!canEditProfile && !canManageBranding) ||
-              (canManageBranding && !themeCanSave)
-            }
-            className={workspacePrimaryClass}
-          >
-            {isSaving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Saving…
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                Save settings
-              </>
-            )}
-          </button>
-        } />
+        actions={<div className="hidden sm:block">{saveButton}</div>} />
       <SettingsNavigationTabs />
 
-      <form onSubmit={handleSaveProfile} className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
+      <form id="school-settings-form" aria-label="School profile and branding" onSubmit={handleSaveProfile} className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
         <div className="min-w-0 space-y-3.5">
         {/* Section 1: Official Identity */}
         <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
@@ -464,9 +447,9 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             {/* Controls */}
             <div className="md:col-span-2 space-y-3">
               <div>
-                <h4 className="text-xs font-bold text-ui-fg">Upload Institution Crest</h4>
+                <h4 className="text-xs font-bold text-ui-fg">Choose a school logo</h4>
                 <p className="text-xs text-ui-fg-muted mt-0.5 leading-relaxed">
-                  Supported formats: PNG, JPEG, or WebP up to 768 KB. High-resolution square or crest dimensions recommended.
+                  PNG, JPEG, or WebP up to 768 KB. The selected logo uploads when you choose Save settings.
                 </p>
               </div>
 
@@ -747,7 +730,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         )}
 
         </div>
-
+        <div className="flex justify-end sm:hidden">{saveButton}</div>
       </form>
 
       {canViewCommsSettings && (

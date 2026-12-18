@@ -560,7 +560,11 @@ describe("Parent Comms & Scheduled Release UI", () => {
     mocks.updateProfile.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(null);
     const view = render(<SchoolSettingsPage />);
     const input = screen.getByLabelText("School head title on reports");
-    const save = screen.getByRole("button", { name: "Save settings" });
+    const form = screen.getByRole("form", { name: "School profile and branding" });
+    const save = within(form).getByRole("button", { name: "Save settings" });
+    const desktopSave = screen.getAllByRole("button", { name: "Save settings" }).find(button => !form.contains(button));
+    expect(save).toHaveAttribute("type", "submit");
+    expect(desktopSave).toHaveAttribute("form", form.id);
     expect(input).toHaveValue("Principal");
     fireEvent.change(input, { target: { value: "A" } });
     fireEvent.click(save);
@@ -581,7 +585,8 @@ describe("Parent Comms & Scheduled Release UI", () => {
     mocks.capabilities = ["settings.general.edit"];
     view.rerender(<SchoolSettingsPage />);
     expect(input).toBeDisabled();
-    fireEvent.click(save);
+    if (!desktopSave) throw new Error("Missing desktop Save settings button");
+    fireEvent.click(desktopSave);
     await waitFor(() => expect(mocks.updateProfile.mock.calls).toHaveLength(4));
     expect(mocks.updateProfile.mock.lastCall?.[0]).not.toHaveProperty("reportAuthorityTitle");
   });

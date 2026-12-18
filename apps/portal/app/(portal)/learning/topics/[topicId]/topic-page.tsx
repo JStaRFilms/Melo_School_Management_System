@@ -1,9 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { getUserFacingErrorMessage } from "@school/shared";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { buildPortalHref } from "../../../components/portal-workspace/format";
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+const portalLearning = api.functions.academic.lessonKnowledgePortal;
+
+type PortalTopicMaterial = FunctionReturnType<typeof portalLearning.getPortalTopicPageData>["approvedMaterials"][number];
 
 function isSupportedPortalUpload(file: File) {
   const normalizedType = file.type.trim().toLowerCase();
@@ -14,241 +27,184 @@ function isSupportedPortalUpload(file: File) {
     normalizedType.startsWith("text/")
   );
 }
-import { useMutation, useQuery } from "convex/react";
-import { getUserFacingErrorMessage } from "@school/shared";
 
-interface PortalTopicMaterialSourceProof {
-  originalFileState: "available" | "missing" | "orphaned";
-  originalFileUrl: string | null;
-  originalFileContentType: string | null;
-  originalFileSize: number | null;
-  originalFileNotice: string | null;
-  extractedTextPreview: string | null;
-  extractedTextChunkCount: number;
-  indexedPageSummary?: string | null;
-}
-
-interface PortalTopicMaterial {
-  _id: string;
-  title: string;
-  description: string | null;
-  sourceType: "file_upload" | "text_entry" | "youtube_link" | "generated_resource" | "student_upload";
-  visibility: "private_owner" | "staff_shared" | "class_scoped" | "student_approved";
-  reviewStatus: "draft" | "pending_review" | "approved" | "rejected" | "archived";
-  externalUrl: string | null;
-  topicId: string | null;
-  classId: string | null;
-  sourceProof: PortalTopicMaterialSourceProof;
-}
-
-interface PortalTopicPageData {
-  topic: {
-    _id: string;
-    title: string;
-    summary: string | null;
-    subjectId: string;
-    level: string;
-    status: "draft" | "active" | "retired";
-  };
-  classId: string;
-  className: string;
-  canUploadSupplemental: boolean;
-  approvedMaterials: PortalTopicMaterial[];
-}
-
-function TopicMaterialCard({ material }: { material: PortalTopicMaterial }) {
-  const hasOriginalFile = material.sourceProof.originalFileUrl && material.sourceProof.originalFileState === "available";
-  const hasProofPreview = Boolean(material.sourceProof.extractedTextPreview);
-  const openLabel =
-    material.sourceType === "youtube_link"
-      ? "Open YouTube resource"
-      : material.sourceType === "file_upload"
-        ? "Open original file"
-        : "Open resource";
+function TopicMaterial({ material }: { material: PortalTopicMaterial }) {
+  const proof = material.sourceProof;
+  const originalFileUrl = proof.originalFileState === "available" ? proof.originalFileUrl : null;
 
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-slate-900">{material.title}</h3>
-          {material.description ? <p className="mt-1 text-sm text-slate-600">{material.description}</p> : null}
+    <li className="space-y-3 px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <h3 className="font-bold text-ui-fg">{material.title}</h3>
+          {material.description && <p className="mt-1 text-sm text-ui-fg-muted">{material.description}</p>}
         </div>
-        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-          Approved
-        </span>
+        <StatusBadge label="Approved" tone="success" />
       </div>
+      {((material.sourceType === "youtube_link" && material.externalUrl) || originalFileUrl) && (
+        <div className="flex flex-wrap gap-2">
+          {material.sourceType === "youtube_link" && material.externalUrl && (
+            <a href={material.externalUrl} target="_blank" rel="noreferrer" className={workspaceControlClass}>
+              Open YouTube resource
+            </a>
+          )}
+          {originalFileUrl && (
+            <a href={originalFileUrl} target="_blank" rel="noreferrer" className={workspaceControlClass}>
+              Open original file
+            </a>
+          )}
+        </div>
+      )}
+      {proof.extractedTextPreview && (
+        <details className="rounded-lg border border-ui-border bg-ui-surface-subtle">
+          <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold text-ui-fg">
+            Read text preview
+          </summary>
+          <div className="space-y-2 px-3 pb-3 text-sm text-ui-fg-muted [overflow-wrap:anywhere]">
+            <p className="leading-6">{proof.extractedTextPreview}</p>
+            <p className="text-xs">
+              {proof.originalFileContentType ? `${proof.originalFileContentType} · ` : ""}
+              {proof.originalFileSize ? `${Math.max(1, Math.round(proof.originalFileSize / 1024))} KB` : "No file size recorded"}
+            </p>
+          </div>
+        </details>
+      )}
+      {!originalFileUrl && material.sourceType === "file_upload" && (
+        <p className="text-sm text-status-warning-fg">The original file is currently unavailable.</p>
+      )}
+    </li>
+  );
+}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {material.sourceType === "youtube_link" && material.externalUrl ? (
-          <a
-            href={material.externalUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-10 items-center justify-center rounded-full bg-slate-950 px-3.5 text-sm font-medium text-white transition hover:bg-slate-800"
-          >
-            {openLabel}
-          </a>
-        ) : null}
+function SupplementalUpload({ canUpload, topicId, studentId }: {
+  canUpload: boolean;
+  topicId: Id<"knowledgeTopics">;
+  studentId: Id<"students"> | null;
+}) {
+  const requestUpload = useMutation(portalLearning.requestPortalSupplementalUploadUrl);
+  const finalizeUpload = useMutation(portalLearning.finalizePortalSupplementalUpload);
+  const [file, setFile] = useState<File | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: "pending" | "success" | "error"; message: string } | null>(null);
+  const busy = feedback?.tone === "pending";
 
-        {hasOriginalFile ? (
-          <a
-            href={material.sourceProof.originalFileUrl!}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-          >
-            {openLabel}
-          </a>
-        ) : null}
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canUpload || busy) return;
 
-        {hasProofPreview ? (
-          <details className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3">
-            <summary className="cursor-pointer list-none text-sm font-semibold text-slate-800 [&::-webkit-details-marker]:hidden">
-              Read text preview
-            </summary>
-            <div className="mt-3 space-y-2">
-              <p className="text-sm leading-6 text-slate-600">
-                {material.sourceProof.extractedTextPreview}
-              </p>
-              <p className="text-xs leading-5 text-slate-400">
-                {material.sourceProof.originalFileContentType ? `${material.sourceProof.originalFileContentType} • ` : ""}
-                {material.sourceProof.originalFileSize ? `${Math.max(1, Math.round(material.sourceProof.originalFileSize / 1024))} KB` : "No file size recorded"}
-              </p>
-            </div>
-          </details>
-        ) : null}
-      </div>
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const title = String(fields.get("title") ?? "").trim();
+    const description = String(fields.get("description") ?? "");
+    if (!file) {
+      setFeedback({ tone: "error", message: "Choose a file first." });
+      return;
+    }
+    const validationError = !title ? "Add a title before submitting."
+      : file.size > MAX_UPLOAD_BYTES ? "Choose a file that is 12 MB or smaller."
+        : !isSupportedPortalUpload(file) ? "Choose a PDF or text file." : null;
+    if (validationError) {
+      setFeedback({ tone: "error", message: validationError });
+      return;
+    }
 
-      {!hasOriginalFile && material.sourceType === "file_upload" ? (
-        <p className="mt-3 text-sm leading-6 text-amber-700">
-          This resource is approved, but the file is currently unavailable.
-        </p>
-      ) : null}
-    </article>
+    setFeedback({ tone: "pending", message: "Submitting your resource…" });
+    const unconfirmed = "We couldn’t confirm your submission. Your details and file are still here.";
+    try {
+      const { materialId, uploadUrl } = await requestUpload({
+        topicId, title, description: description || null, fileContentType: file.type, fileSize: file.size, studentId,
+      });
+      const response = await fetch(uploadUrl, { method: "POST", body: file });
+      if (!response.ok) {
+        setFeedback({ tone: "error", message: "The file didn’t upload. You can try again." });
+        return;
+      }
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || !("storageId" in payload) || typeof payload.storageId !== "string") {
+        setFeedback({ tone: "error", message: unconfirmed });
+        return;
+      }
+      await finalizeUpload({ materialId, storageId: payload.storageId as Id<"_storage">, studentId });
+      form.reset();
+      setFile(null);
+      setFeedback({ tone: "success", message: "Resource submitted for review." });
+    } catch (error) {
+      setFeedback({ tone: "error", message: error instanceof ConvexError ? getUserFacingErrorMessage(error, unconfirmed) : unconfirmed });
+    }
+  }
+
+  return (
+    <WorkspacePanel title="Upload a supplemental resource" compact>
+      <form onSubmit={handleSubmit} className="space-y-3 border-t border-ui-border px-4 py-4 sm:px-5">
+        {canUpload ? (
+          <p className="text-sm text-ui-fg-muted">Your resource must be approved before it appears for your class.</p>
+        ) : (
+          <p role="status" className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm text-status-warning-fg">
+            File uploads are currently unavailable.
+          </p>
+        )}
+        <fieldset hidden={!canUpload} disabled={!canUpload || busy} className="min-w-0 space-y-3">
+          <label className="block space-y-1 text-sm font-semibold text-ui-fg">
+            <span>Resource title</span>
+            <input name="title" className={workspaceInputClass} />
+          </label>
+          <label className="block space-y-1 text-sm font-semibold text-ui-fg">
+            <span>Short description (optional)</span>
+            <textarea name="description" className={`${workspaceInputClass} block py-2`} rows={3} />
+          </label>
+          <label className="block space-y-1 text-sm font-semibold text-ui-fg">
+            <span>PDF or text file (up to 12 MB)</span>
+            <input type="file" className={`${workspaceInputClass} block py-1.5 file:mr-2 file:rounded-md file:border-0 file:bg-ui-surface-subtle file:px-2 file:py-1 file:text-sm file:font-semibold file:text-ui-fg`}
+              accept="application/pdf,application/x-pdf,.pdf,text/plain,text/markdown,text/csv,text/tab-separated-values,.txt,.md,.csv,.tsv"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          </label>
+        </fieldset>
+        <button type="submit" disabled={!canUpload || busy} className={workspacePrimaryClass}>
+          {busy ? "Submitting…" : "Submit for review"}
+        </button>
+        {feedback && (
+          <p role={feedback.tone === "error" ? "alert" : "status"} className={`text-sm ${
+            feedback.tone === "error" ? "text-status-error-fg" : feedback.tone === "success" ? "text-status-success-fg" : "text-ui-fg-muted"
+          }`}>{feedback.message}</p>
+        )}
+      </form>
+    </WorkspacePanel>
   );
 }
 
 export function TopicPage({ topicId }: { topicId: string }) {
   const searchParams = useSearchParams();
-  const studentId = searchParams.get("studentId");
-  const topicData = useQuery(
-    "functions/academic/lessonKnowledgePortal:getPortalTopicPageData" as never,
-    { topicId, studentId: studentId ? (studentId as never) : (null as never) } as never
-  ) as PortalTopicPageData | undefined;
-  const requestUpload = useMutation("functions/academic/lessonKnowledgePortal:requestPortalSupplementalUploadUrl" as never) as unknown as (args: {
-    topicId: string;
-    title: string;
-    description: string | null;
-    fileContentType: string;
-    fileSize: number;
-    studentId?: string | null;
-  }) => Promise<{ materialId: string; uploadUrl: string }>;
-  const finalizeUpload = useMutation("functions/academic/lessonKnowledgePortal:finalizePortalSupplementalUpload" as never) as unknown as (args: {
-    materialId: string;
-    storageId: string;
-    studentId?: string | null;
-  }) => Promise<{ materialId: string; processingStatus: string }>;
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const canUpload = topicData?.canUploadSupplemental ?? false;
-  const count = useMemo(() => topicData?.approvedMaterials.length ?? 0, [topicData]);
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!file) {
-      setStatus("Choose a file first.");
-      return;
-    }
-    try {
-      setBusy(true);
-      setStatus(null);
-      const trimmedTitle = title.trim();
-      if (!trimmedTitle) {
-        throw new Error("Add a title before submitting.");
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        throw new Error("Uploaded file is too large. Keep uploads at or below 12 MB.");
-      }
-      if (!isSupportedPortalUpload(file)) {
-        throw new Error("Only PDF and text-based uploads are supported right now.");
-      }
-
-      const result = await requestUpload({
-        topicId,
-        title: trimmedTitle,
-        description: description || null,
-        fileContentType: file.type,
-        fileSize: file.size,
-        studentId: studentId || null,
-      });
-      const uploadResponse = await fetch(result.uploadUrl, { method: "POST", body: file });
-      if (!uploadResponse.ok) {
-        throw new Error("Upload failed");
-      }
-      const { storageId } = await uploadResponse.json();
-      await finalizeUpload({ materialId: result.materialId, storageId, studentId: studentId || null });
-      setTitle("");
-      setDescription("");
-      setFile(null);
-      setStatus("Supplemental upload submitted for review.");
-    } catch (error) {
-      setStatus(getUserFacingErrorMessage(error, "Unable to submit supplemental upload."));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const studentId = searchParams.get("studentId") as Id<"students"> | null;
+  const topicData = useQuery(portalLearning.getPortalTopicPageData, {
+    topicId: topicId as Id<"knowledgeTopics">, studentId,
+  });
 
   if (topicData === undefined) {
-    return <div className="mx-auto max-w-3xl px-4 py-10 text-slate-500">Loading topic…</div>;
+    return <p role="status" className="mx-auto max-w-4xl px-4 py-10 text-ui-fg-muted sm:px-6">Loading topic…</p>;
   }
 
+  const { topic, className, approvedMaterials, canUploadSupplemental } = topicData;
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
-      <div className="space-y-3">
-        <p className="text-sm font-medium text-slate-500">{topicData.className}</p>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-950">{topicData.topic.title}</h1>
-        {topicData.topic.summary ? <p className="max-w-2xl text-sm leading-6 text-slate-600">{topicData.topic.summary}</p> : null}
-      </div>
-
-      <section className="mt-8 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">Approved resources</h2>
-          <span className="text-sm text-slate-500">{count} items</span>
-        </div>
-        <div className="space-y-3">
-          {topicData.approvedMaterials.length ? (
-            topicData.approvedMaterials.map((material) => <TopicMaterialCard key={material._id} material={material} />)
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-sm text-slate-500">
-              No approved topic resources are available yet.
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-slate-900">Upload a supplemental resource</h2>
-        <p className="mt-1 text-sm text-slate-600">Uploaded files must be approved before they appear for your class.</p>
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <input disabled={!canUpload} className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:opacity-50" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Resource title" />
-          <textarea disabled={!canUpload} className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:opacity-50" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short description (optional)" rows={3} />
-          <input
-            disabled={!canUpload}
-            type="file"
-            accept="application/pdf,application/x-pdf,.pdf,text/plain,text/markdown,text/csv,text/tab-separated-values,.txt,.md,.csv,.tsv"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <button disabled={!canUpload || busy} className="rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-            {busy ? "Submitting…" : "Submit for review"}
-          </button>
-          {!canUpload ? <p className="text-sm text-amber-700">File uploads are currently unavailable. Existing approved resources remain available above.</p> : null}
-          {status ? <p className="text-sm text-slate-600">{status}</p> : null}
-        </form>
-      </section>
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:py-10">
+      <PageHeader tone="first-bell" eyebrow={`Learning · ${className}`} title={topic.title} description={topic.summary ?? undefined}
+        className="[overflow-wrap:anywhere]" actions={
+          <Link href={buildPortalHref("/learning/topics", { studentId })} className={workspaceControlClass}>
+            <ArrowLeft aria-hidden="true" className="size-4" /> Back to topics
+          </Link>
+        } />
+      <WorkspacePanel title="Approved resources" compact action={approvedMaterials.length > 0 && (
+        <p className="shrink-0 text-xs tabular-nums text-ui-fg-muted">
+          {approvedMaterials.length} {approvedMaterials.length === 1 ? "resource" : "resources"}
+        </p>
+      )}>
+        {approvedMaterials.length ? (
+          <ul className="divide-y divide-ui-border border-t border-ui-border">
+            {approvedMaterials.map((material) => <TopicMaterial key={material._id} material={material} />)}
+          </ul>
+        ) : (
+          <p className="border-t border-ui-border px-4 py-5 text-sm text-ui-fg-muted sm:px-5">No approved resources are available for this topic yet.</p>
+        )}
+      </WorkspacePanel>
+      <SupplementalUpload key={`${topic._id}:${studentId}:${topicData.classId}`} topicId={topic._id} studentId={studentId} canUpload={canUploadSupplemental} />
     </div>
   );
 }

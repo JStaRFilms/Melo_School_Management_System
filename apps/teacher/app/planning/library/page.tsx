@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState, useEffect, useRef } from "react";
+import { useDeferredValue, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { WorkspaceDialog } from "@school/ui";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { appToast } from "@school/shared/toast";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
@@ -39,7 +40,7 @@ import {
 import { uploadIntentSuccessMessage } from "../../../features/planning-library/constants";
 import { MaterialCard } from "../../../features/planning-library/components/MaterialCard";
 import { LibrarySidebar } from "../../../features/planning-library/components/LibrarySidebar";
-import { MaterialEditSheet } from "../../../features/planning-library/components/MaterialEditSheet";
+import { MaterialEditForm } from "../../../features/planning-library/components/MaterialEditForm";
 import { MaterialPreviewInspector } from "../../../features/planning-library/components/MaterialPreviewInspector";
 
 // UI Components
@@ -62,22 +63,30 @@ export default function TeacherLibraryPage() {
   const [processingStatus] = useState<any>("all");
 
   // Selection & UI State
-  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [isMobileUploadOpen, setIsMobileUploadOpen] = useState(false);
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
-  const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
-  const returnToPreviewOnEditCloseRef = useRef(false);
-  
-  const [isMobile, setIsMobile] = useState(false);
+  const [materialView, setMaterialView] = useState<"preview" | "mobile-edit" | "desktop-edit" | null>(null);
+  const previousView = useRef(materialView);
+  const materialTrigger = useRef<HTMLElement | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (materialView === "preview" && previousView.current === "mobile-edit") {
+      editButton.current?.focus();
+    }
+    previousView.current = materialView;
+  }, [materialView]);
+
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 1024);
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, []);
+    if (materialView !== null || !materialTrigger.current) return;
+    const trigger = materialTrigger.current;
+    (trigger.isConnected ? trigger : searchInput.current)?.focus({ preventScroll: true });
+    materialTrigger.current = null;
+  }, [materialView]);
 
   const deferredSearch = useDeferredValue(searchQuery);
   const sourceIdsParam = searchParams.get("sourceIds");
@@ -169,12 +178,6 @@ export default function TeacherLibraryPage() {
     [materials, previewMaterialId]
   );
 
-  // Persistence for smooth exit animations
-  const [activeMaterial, setActiveMaterial] = useState<TeacherLibraryMaterial | null>(null);
-  useEffect(() => {
-    if (previewMaterial) setActiveMaterial(previewMaterial);
-  }, [previewMaterial]);
-
   const sourceProofArgs = useMemo(
     () =>
       previewMaterial
@@ -256,26 +259,17 @@ export default function TeacherLibraryPage() {
     return options;
   }, [assignableClasses]);
 
-  // Smart Focus: Auto-scroll to selected card on mobile
-  useEffect(() => {
-    if (previewMaterialId && isMobile) {
-      const timerId = window.setTimeout(() => {
-        const element = document.getElementById(`material-${previewMaterialId}`);
-        if (element) {
-          const yOffset = -120;
-          const y = element.getBoundingClientRect().top + window.scrollY + yOffset;
-          window.scrollTo({ top: y, behavior: "smooth" });
-        }
-      }, 100);
-      return () => window.clearTimeout(timerId);
-    }
-  }, [previewMaterialId, isMobile]);
-
-  // Handlers
-  const handleOpenPreview = (id: string) => {
+  const handleOpenPreview = (id: string, trigger: HTMLElement) => {
     setPreviewMaterialId(id);
-    if (isMobile) setIsMobilePreviewOpen(true);
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      materialTrigger.current = trigger;
+      setMaterialView("preview");
+    }
   };
+
+  function closeMaterialDialog() {
+    setMaterialView(null);
+  }
 
   const handleToggleSelection = (id: string) => {
     const nextIds = selectedSourceIdSet.has(id)
@@ -367,10 +361,12 @@ export default function TeacherLibraryPage() {
         topicLabel: draft.topicLabel,
         topicId: draft.topicId || undefined,
       } as never);
-      setEditingMaterialId(null);
+      if (materialView === "mobile-edit") setMaterialView("preview");
+      else closeMaterialDialog();
       appToast.success("Changes saved.");
+      return null;
     } catch (err) {
-      appToast.error("Save failed", { description: getUserFacingErrorMessage(err, "Save failed.") });
+      return getUserFacingErrorMessage(err, "Changes could not be saved. Try again.");
     } finally {
       setIsSaving(false);
     }
@@ -417,51 +413,44 @@ export default function TeacherLibraryPage() {
 
   return (
     <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200 relative overflow-x-hidden">
-      <MaterialEditSheet
-        isOpen={Boolean(editingMaterialId)}
-        onClose={() => {
-          setEditingMaterialId(null);
-          if (returnToPreviewOnEditCloseRef.current) {
-            returnToPreviewOnEditCloseRef.current = false;
-            // Small delay to let the edit sheet begin its exit before re-opening preview
-            setTimeout(() => setIsMobilePreviewOpen(true), 50);
-          }
-        }}
-        material={materials.find(m => m._id === editingMaterialId) ?? null}
-        onSave={handleSaveDraft}
-        onPublish={async (id) => { await publishMaterial({ ...(schoolId ? { schoolId } : {}), materialId: id as never } as never); }}
-        onArchive={handleArchive}
-        isSaving={isSaving}
-        topicCandidates={topicCandidates}
-        levelOptions={levelOptions}
-      />
-
-      {/* Mobile Selection/Preview Sheet */}
-      <TeacherSheet
-        isOpen={isMobilePreviewOpen}
-        onClose={() => setIsMobilePreviewOpen(false)}
-        title="Material Insight"
-        description="Preview source content and actions."
-      >
-        {activeMaterial && (
-          <MaterialPreviewInspector
-            material={activeMaterial}
-            sourceProof={sourceProof}
-            isSourceProofLoading={isSourceProofLoading}
-            isSelectedAsSource={selectedSourceIdSet.has(activeMaterial._id)}
-            onToggleSelection={() => handleToggleSelection(activeMaterial._id)}
-            onEdit={() => {
-              returnToPreviewOnEditCloseRef.current = true;
-              setEditingMaterialId(activeMaterial._id);
-              setIsMobilePreviewOpen(false);
-            }}
-            onClose={() => setIsMobilePreviewOpen(false)}
-            onRetry={async () => { await handleRetryMaterial(activeMaterial); }}
-            variant="sheet"
-            className="-mx-6 -mb-6 h-[calc(100vh-7rem)]"
-          />
-        )}
-      </TeacherSheet>
+      {materialView && (
+        <WorkspaceDialog
+          title={materialView === "preview" ? "Preview material" : "Edit material"}
+          description={previewMaterial?.title}
+          scrollBody={materialView !== "desktop-edit"}
+          closeDisabled={isSaving}
+          onClose={closeMaterialDialog}
+        >
+          {!previewMaterial ? (
+            <p role="status" className="text-sm text-ui-fg-muted">This material is no longer in the library view.</p>
+          ) : materialView === "preview" ? (
+            <MaterialPreviewInspector
+              material={previewMaterial}
+              sourceProof={sourceProof}
+              isSourceProofLoading={isSourceProofLoading}
+              isSelectedAsSource={selectedSourceIdSet.has(previewMaterial._id)}
+              onToggleSelection={() => handleToggleSelection(previewMaterial._id)}
+              onEdit={() => setMaterialView("mobile-edit")}
+              editButtonRef={editButton}
+              onRetry={() => void handleRetryMaterial(previewMaterial)}
+              variant="sheet"
+            />
+          ) : (
+            <MaterialEditForm
+              key={previewMaterial._id}
+              material={previewMaterial}
+              onSave={handleSaveDraft}
+              onPublish={async (id) => { await publishMaterial({ ...(schoolId ? { schoolId } : {}), materialId: id as never } as never); }}
+              onArchive={handleArchive}
+              isSaving={isSaving}
+              topicCandidates={topicCandidates}
+              levelOptions={levelOptions}
+              onBack={materialView === "mobile-edit" ? () => setMaterialView("preview") : undefined}
+              onCancel={closeMaterialDialog}
+            />
+          )}
+        </WorkspaceDialog>
+      )}
 
       {/* Mobile Configuration Sheets */}
       <TeacherSheet 
@@ -490,7 +479,10 @@ export default function TeacherLibraryPage() {
               isSourceProofLoading={isSourceProofLoading}
               isSelectedAsSource={selectedSourceIdSet.has(previewMaterial._id)}
               onToggleSelection={() => handleToggleSelection(previewMaterial._id)}
-              onEdit={() => setEditingMaterialId(previewMaterial._id)}
+              onEdit={(trigger) => {
+                materialTrigger.current = trigger;
+                setMaterialView("desktop-edit");
+              }}
               onClose={() => setPreviewMaterialId(null)}
               onRetry={async () => { await handleRetryMaterial(previewMaterial); }}
             />
@@ -544,6 +536,7 @@ export default function TeacherLibraryPage() {
                     <div className="relative flex-1 sm:w-72">
                       <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
                       <input
+                        ref={searchInput}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Filter catalog..."
@@ -570,7 +563,7 @@ export default function TeacherLibraryPage() {
                       isSelected={previewMaterialId === m._id}
                       isSelectedAsSource={selectedSourceIdSet.has(m._id)}
                       onSelect={() => handleToggleSelection(m._id)}
-                      onInspect={() => handleOpenPreview(m._id)}
+                      onInspect={(trigger) => handleOpenPreview(m._id, trigger)}
                       isSelectionMode={isSelectionMode}
                     />
                   ))}

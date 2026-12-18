@@ -44,14 +44,15 @@ const invoice: PortalBillingInvoice = {
   paymentInstructions: { bankName: "Test Bank", accountName: "Test School", accountNumber: "0001234567", currency: "NGN" },
 };
 
-function show(settings: Partial<PortalBillingData["settings"]> = {}, bill: Partial<PortalBillingInvoice> = {}, additionalBills: PortalBillingInvoice[] = []) {
+function show(settings: Partial<PortalBillingData["settings"]> = {}, bill: Partial<PortalBillingInvoice> = {},
+  additionalBills: PortalBillingInvoice[] = [], payments: PortalBillingData["payments"] = []) {
   const studentSummary = { outstandingBalance: 20_000, totalPaid: 0, totalInvoiced: 20_000, invoiceCount: 1 };
   const billing: PortalBillingData = {
     school: workspace.school, selectedStudentId: "student", studentSummary,
     householdSummary: { ...studentSummary, studentCount: 1 },
     settings: { allowOnlinePayments: true, preferredProvider: "paystack", defaultCurrency: "NGN",
       oldestFirstRequired: true, oldestFirstReviewAvailable: true, ...settings },
-    invoices: [{ ...invoice, ...bill }, ...additionalBills], payments: [],
+    invoices: [{ ...invoice, ...bill }, ...additionalBills], payments,
   };
   mocks.useQuery.mockImplementation((ref, args) => {
     if (args === "skip") return undefined;
@@ -144,6 +145,37 @@ it("shows discounts and waivers on the bill and excludes cancelled, draft and ot
   expect(screen.getAllByText("Discount")[0].parentElement).toHaveTextContent("−₦2,500.00");
   expect(screen.getAllByText("Waiver")[0].parentElement).toHaveTextContent("−₦1,500.00");
   expect(screen.queryByRole("heading", { name: "Payment history" })).not.toBeInTheDocument();
+});
+
+it("keeps the applied amount, fee breakdown, date and scoped receipt with the right payment", () => {
+  const direct = {
+    paymentId: "direct", invoiceId: "invoice", invoiceNumber: "TEST-001", reference: "direct",
+    gatewayReference: null, provider: "manual", paymentMethod: "bank_transfer", amountApplied: 10_000, amountReceived: 10_000,
+    status: "posted", reconciliationStatus: "matched", receivedAt: Date.UTC(2026, 11, 11, 12), notes: null,
+  };
+  show({}, {}, [], [{
+    ...direct, paymentId: "split", reference: "split & ref", provider: "paystack", routingMode: "mode_b_split",
+    amountApplied: 35_000, amountReceived: 35_500, portalServiceFeeKobo: 50_000, grossAmountKobo: 3_550_000,
+    allocationSplit: [
+      { invoiceId: "invoice", invoiceNumber: "TEST-001", amountMinor: 2_500_000 },
+      { invoiceId: "another", invoiceNumber: "TEST-002", amountMinor: 1_000_000 },
+    ],
+  }, direct]);
+
+  const history = within(screen.getByRole("region", { name: "Payment history" }));
+  const [splitRow, directRow] = history.getAllByRole("listitem").map(row => within(row));
+  expect(splitRow.getByText("2 bills")).toBeVisible();
+  expect(splitRow.getByText("11 Dec 2026 · Paystack")).toBeVisible();
+  expect(splitRow.getByText("Applied to school fees").parentElement).toHaveTextContent("₦35,000.00");
+  expect(splitRow.getByText("Paid:").parentElement).toHaveTextContent("₦35,500.00");
+  expect(splitRow.getByText("Portal service fee:").parentElement).toHaveTextContent("₦500.00");
+  expect(splitRow.getByRole("link", { name: "View itemized receipt" })).toHaveAttribute("href", "/payments/paystack/return?reference=split+%26+ref&studentId=student");
+  expect(directRow.getByText("TEST-001")).toBeVisible();
+  expect(directRow.getByText("11 Dec 2026 · Bank transfer")).toBeVisible();
+  expect(directRow.getByText("₦10,000.00")).toBeVisible();
+  expect(directRow.queryByRole("link")).not.toBeInTheDocument();
+  expect(directRow.queryByText("Portal service fee:")).not.toBeInTheDocument();
+  expect(mocks.action).not.toHaveBeenCalled();
 });
 
 const tuition = { id: "tuition", label: "Tuition", amount: 20_000, category: "tuition", order: 0, isOptional: false, isSelected: true };
