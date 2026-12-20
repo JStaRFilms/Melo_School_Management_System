@@ -33,7 +33,9 @@ it("lets a reviewer record truthful until-revoked approval without editor or pub
   mocks.read.mockResolvedValue({...view,canEdit:false,canPublish:false,canPreview:false,canRevert:false,canRequestDomain:false});
   mocks.candidate.mockResolvedValue({fieldId:"school_name",value:{kind:"text",value:"Fictional School"},evidenceClass:"identity",digest:"a".repeat(64)});
   render(<SiteSettingsPage />);
-  fireEvent.click(await screen.findByRole("button",{name:"Review school_name"}));
+  const reviewName = await screen.findByRole("button",{name:"Review school name"});
+  expect(screen.getByText(/^School name: Fictional School/)).toBeVisible();
+  fireEvent.click(reviewName);
   fireEvent.change(await screen.findByLabelText("Independent source reference"),{target:{value:"Owner authorization recorded for this exact school name"}});
   fireEvent.change(screen.getByLabelText("Authorization source"),{target:{value:"owner_attestation"}});
   fireEvent.change(screen.getByLabelText("Approval lifetime"),{target:{value:"until_revoked"}});
@@ -55,7 +57,7 @@ it("lets a publisher check and publish the saved draft without editing or review
     fireEvent.click(screen.getByRole("button",{name:"Publish saved draft"}));
     await waitFor(() => expect(mocks.publish).toHaveBeenCalledWith({schoolId:"schoolSynthetic01",expectedDraftVersion:1}));
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    for (const name of ["Save draft","Review school_name","Preview authorized draft","Clone as draft","Upload privately"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
+    for (const name of ["Save draft","Review school name","Preview authorized draft","Clone as draft","Upload privately"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
   } finally {confirm.mockRestore();}
 });
 it("does not fetch an Admin logo on view or copy a different school's branding", async () => {
@@ -142,7 +144,10 @@ it("uses the returned publish version for the next intentional save", async () =
   fireEvent.click(await screen.findByRole("button",{name:"Publish saved draft"}));
   await waitFor(() => expect(mocks.publish).toHaveBeenCalledWith({schoolId:"schoolSynthetic01",expectedDraftVersion:1}));
   expect(await screen.findByText(/Draft version: 2/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("intro (required)"),{target:{value:"Next fictional introduction"}});
+  expect(screen.getByLabelText("School name (required)")).toHaveValue("Fictional School");
+  expect(screen.getByLabelText("Browser tab icon (optional)")).toBeInTheDocument();
+  expect(screen.getByLabelText("Homepage search title")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Introduction (required)"),{target:{value:"Next fictional introduction"}});
   fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({expectedDraftVersion:2})));
   await waitFor(() => expect(appToast.success).toHaveBeenCalledWith(expect.stringContaining("Draft saved. The public website has not changed.")));
@@ -153,7 +158,7 @@ it("keeps a typed synthetic draft on version conflict without silently publishin
   mocks.read.mockResolvedValue(view);
   mocks.save.mockRejectedValue(new Error("DRAFT_VERSION_CONFLICT"));
   render(<SiteSettingsPage />);
-  const intro = await screen.findByLabelText("intro (required)");
+  const intro = await screen.findByLabelText("Introduction (required)");
   fireEvent.change(intro,{target:{value:"New fictional introduction"}});
   fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({schoolId:"schoolSynthetic01",expectedDraftVersion:1,content:expect.objectContaining({fields:expect.arrayContaining([{fieldId:"intro",value:{kind:"text",value:"New fictional introduction"}}])})})));

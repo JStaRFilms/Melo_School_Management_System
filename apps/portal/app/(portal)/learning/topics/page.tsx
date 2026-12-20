@@ -4,31 +4,18 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
-import { Search, X } from "lucide-react";
-
-interface PortalTopicListItem {
-  _id: string;
-  title: string;
-  summary: string | null;
-  subjectId: string;
-  subjectName: string;
-  level: string;
-  status: "draft" | "active" | "retired";
-}
-
-interface PortalTopicIndexData {
-  classId: string;
-  className: string;
-  topics: PortalTopicListItem[];
-}
+import { ChevronRight, Search, X } from "lucide-react";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { PageHeader, WorkspacePanel, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { buildPortalHref } from "../../components/portal-workspace/format";
 
 export default function PortalLearningTopicsPage() {
   const searchParams = useSearchParams();
   const studentId = searchParams.get("studentId");
-  const data = useQuery(
-    "functions/academic/lessonKnowledgePortal:getPortalTopicIndexData" as never,
-    { studentId: studentId ? (studentId as never) : (null as never) } as never
-  ) as PortalTopicIndexData | undefined;
+  const data = useQuery(api.functions.academic.lessonKnowledgePortal.getPortalTopicIndexData, {
+    studentId: studentId as Id<"students"> | null,
+  });
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredTopics = useMemo(() => {
@@ -46,7 +33,7 @@ export default function PortalLearningTopicsPage() {
   }, [data?.topics, searchQuery]);
 
   const groupedTopics = useMemo(() => {
-    const groups = new Map<string, { subjectName: string; topics: PortalTopicListItem[] }>();
+    const groups = new Map<string, { subjectName: string; topics: typeof filteredTopics }>();
 
     for (const topic of filteredTopics) {
       const key = topic.subjectName.trim().toLowerCase();
@@ -67,112 +54,63 @@ export default function PortalLearningTopicsPage() {
   }, [filteredTopics]);
 
   if (data === undefined) {
-    return <div className="mx-auto max-w-4xl px-4 py-10 text-slate-500">Loading learning topics…</div>;
+    return <p role="status" className="mx-auto max-w-4xl px-4 py-10 text-ui-fg-muted sm:px-6">Loading learning topics…</p>;
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-10">
-      <div className="space-y-3">
-        <p className="text-sm font-medium text-slate-500">{data.className}</p>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-950">Learning topics</h1>
-        <p className="max-w-2xl text-sm leading-6 text-slate-600">
-          Browse approved study topics and resources for your class.
-        </p>
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:py-10">
+      <PageHeader tone="first-bell" eyebrow="Family portal / Learning" title="Learning topics"
+        description={data.className} />
+
+      <div className="max-w-xl space-y-1.5">
+        <label htmlFor="portal-topic-search" className="text-sm font-semibold text-ui-fg">Search topics</label>
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ui-fg-muted" />
+            <input id="portal-topic-search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search by subject or topic" className={`${workspaceInputClass} pl-9`} />
+          </div>
+          {searchQuery.trim() && (
+            <button type="button" className={workspaceControlClass} onClick={() => setSearchQuery("")} aria-label="Clear topic search">
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          )}
+        </div>
       </div>
 
-      <section className="mt-8 space-y-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Available topics</h2>
-          </div>
-          <div className="w-full max-w-xl space-y-2">
-            <label htmlFor="portal-topic-search" className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-              Search topics
-            </label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                id="portal-topic-search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search subjects, titles, summaries, or levels"
-                className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-12 text-sm text-slate-900 shadow-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-200/60"
-              />
-              {searchQuery.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                  aria-label="Clear topic search"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
-            <p className="text-sm text-slate-500">
-              Showing {filteredTopics.length} of {data.topics.length} topic{data.topics.length === 1 ? "" : "s"}.
-            </p>
-          </div>
-        </div>
-
-        {groupedTopics.length ? (
-          <div className="space-y-6">
-            {groupedTopics.map((group) => (
-              <section key={group.subjectName} className="space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                  <h3 className="text-sm font-bold uppercase tracking-[0.18em] text-slate-500">
-                    {group.subjectName}
-                  </h3>
-                  <span className="text-xs text-slate-400">{group.topics.length} topic{group.topics.length === 1 ? "" : "s"}</span>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {group.topics.map((topic) => (
-                    <Link
-                      key={topic._id}
-                      href={studentId ? `/learning/topics/${topic._id}?studentId=${encodeURIComponent(studentId)}` : `/learning/topics/${topic._id}` }
-                      className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                            {group.subjectName}
-                          </span>
-                          <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                            {topic.level}
-                          </span>
-                        </div>
-                        <div>
-                          <h3 className="text-lg font-semibold text-slate-950">{topic.title}</h3>
-                          <p className="mt-1 text-sm text-slate-600">
-                            {topic.summary ?? "Open this topic to view approved study materials."}
-                          </p>
-                        </div>
-                        <span className="inline-flex text-sm font-semibold text-slate-900">Open topic →</span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        ) : searchQuery.trim() ? (
-          <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50 p-6 text-sm text-slate-500">
-            <p className="font-semibold text-slate-700">No topics match “{searchQuery.trim()}”.</p>
-            <p className="mt-1">Try a different keyword or clear the search.</p>
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="mt-4 inline-flex items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
-            >
-              Clear search
-            </button>
-          </div>
-        ) : (
-          <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50 p-6 text-sm text-slate-500">
-            No active learning topics are available for your class yet.
+      <WorkspacePanel title="Available topics" compact action={
+        <p role="status" className="shrink-0 text-xs tabular-nums text-ui-fg-muted">
+          {filteredTopics.length} of {data.topics.length} topic{data.topics.length === 1 ? "" : "s"}
+        </p>
+      }>
+        {groupedTopics.length ? groupedTopics.map((group) => (
+          <section key={group.subjectName} className="border-t border-ui-border">
+            <h3 className="bg-ui-surface-subtle px-4 py-2 text-sm font-bold text-ui-fg [overflow-wrap:anywhere] sm:px-5">
+              {group.subjectName}
+            </h3>
+            <ul className="divide-y divide-ui-border">
+              {group.topics.map((topic) => (
+                <li key={topic._id}>
+                  <Link href={buildPortalHref(`/learning/topics/${topic._id}`, { studentId })}
+                    className="group flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-accent-fg sm:px-5">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <h4 className="font-bold text-ui-fg group-hover:underline">{topic.title}</h4>
+                      <p className="mt-0.5 text-xs font-semibold text-ui-fg-muted">{topic.level}</p>
+                      {topic.summary && <p className="mt-1 text-sm text-ui-fg-muted">{topic.summary}</p>}
+                    </div>
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-ui-accent-fg" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )) : (
+          <div className="space-y-3 border-t border-ui-border px-4 py-5 text-sm text-ui-fg-muted [overflow-wrap:anywhere] sm:px-5">
+            <p>{searchQuery.trim() ? `No topics match “${searchQuery.trim()}”.` : "No learning topics are available for this class yet."}</p>
+            {searchQuery.trim() && <button type="button" onClick={() => setSearchQuery("")} className={workspaceControlClass}>Clear search</button>}
           </div>
         )}
-      </section>
+      </WorkspacePanel>
     </div>
   );
 }

@@ -233,6 +233,38 @@ export function initialFeePlanDraft(): FeePlanDraft {
   };
 }
 
+// Draft names are limited to 500 characters by the existing recovery schema.
+export const feePlanNameLimit = 500;
+export const normalizedFeePlanName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+export function availableFeePlanName(base: string, knownNames: readonly string[]) {
+  const known = new Set(knownNames.map(normalizedFeePlanName));
+  for (let index = 1; ; index++) {
+    const suffix = index === 1 ? "" : ` (${index})`;
+    const name = base.slice(0, feePlanNameLimit - suffix.length).trimEnd() + suffix;
+    if (!known.has(normalizedFeePlanName(name))) return name;
+  }
+}
+
+export function duplicateFeePlan(plan: BillingDashboardData["feePlans"][number], knownNames: readonly string[]): FeePlanDraft {
+  return {
+    name: availableFeePlanName(`Copy of ${plan.name}`, knownNames),
+    description: "",
+    currency: plan.currency,
+    billingMode: plan.billingMode,
+    targetClassIds: [],
+    allowPartialPayments: plan.allowPartialPayments,
+    firstPaymentMinimum: plan.allowPartialPayments && plan.firstPaymentMinMinor !== undefined
+      ? (plan.firstPaymentMinMinor / 100).toFixed(2) : "",
+    installmentEnabled: plan.installmentPolicy.enabled,
+    installmentCount: String(plan.installmentPolicy.installmentCount),
+    intervalDays: String(plan.installmentPolicy.intervalDays),
+    firstDueDays: String(plan.installmentPolicy.firstDueDays),
+    lineItems: [...plan.lineItems].sort((a, b) => a.order - b.order).map(({ label, amount, category, isOptional }) =>
+      createDraftLineItem({ label, amount: String(amount), category, isOptional })),
+  };
+}
+
 export function initialFeePlanApplicationDraft(): FeePlanApplicationDraft {
   return {
     feePlanId: "",

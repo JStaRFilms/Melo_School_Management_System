@@ -35,7 +35,7 @@ export function StudentEnrollmentDirectory({
   status: Status;
   onStatusChange: (status: Status) => void;
   selectedStudentId: string | null;
-  onSelect: (studentId: string) => void;
+  onSelect: (studentId: string, trigger: HTMLButtonElement) => void;
 }) {
   const [search, setSearch] = useState("");
   const directory = usePaginatedQuery(
@@ -113,7 +113,7 @@ export function StudentEnrollmentDirectory({
                 <button
                   type="button"
                   aria-pressed={isSelected}
-                  onClick={() => onSelect(row.studentId)}
+                  onClick={(event) => onSelect(row.studentId, event.currentTarget)}
                   className={`flex min-h-12 w-full items-center justify-between gap-3 border-l-2 px-3.5 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${
                     isSelected
                       ? "border-l-ui-accent-fg bg-[color:var(--melo-nav-selected)]"
@@ -121,7 +121,7 @@ export function StudentEnrollmentDirectory({
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-ui-fg">
+                    <p className="text-sm font-semibold text-ui-fg [overflow-wrap:anywhere] min-[721px]:truncate">
                       {row.studentName}
                     </p>
                     <p className="mt-0.5 font-mono text-[11px] text-ui-fg-muted">

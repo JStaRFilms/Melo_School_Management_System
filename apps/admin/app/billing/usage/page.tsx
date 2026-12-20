@@ -5,7 +5,25 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { workspaceControlClass, workspaceInputClass, WorkspaceProgressTrack } from "@school/ui";
 type LocalMutation = (args: Record<string, unknown>) => Promise<unknown>;
+
+const meterLabels = {
+  ai_tokens: { name: "AI tokens", unit: "token" },
+  ocr_pages: { name: "OCR pages", unit: "page" },
+  storage_bytes: { name: "Storage bytes", unit: "byte" },
+} as const;
+type MeterType = keyof typeof meterLabels;
+
+function formatUnits(meterType: MeterType, count: number) {
+  return `${count.toLocaleString()} ${meterLabels[meterType].unit}${count === 1 ? "" : "s"}`;
+}
+
+const eventLabels: Partial<Record<string, string>> = {
+  teacher_lesson_plan: "Lesson plan generation",
+  teacher_assessment: "Assessment generation",
+  knowledge_material_secure_http_upload: "Knowledge library upload",
+};
 
 export default function UsagePage() {
   const { workspaceAccess } = useAuth();
@@ -17,7 +35,7 @@ export default function UsagePage() {
     schoolId ? { schoolId, capability: "finance.reports.view" } : "skip");
   const args = schoolId && allowed ? { schoolId } : "skip";
   const meters = useQuery(api.functions.academic.metering.getUsageStatus, args);
-  const entitlement = useQuery(api.functions.academic.usageEntitlements.getUsageWorkspace, schoolId && allowed ? { schoolId, now: readinessNow } : "skip") as { cycle: null | { _id: Id<"usageCycles">; code: string; version: number; startAt: number; endAt: number; warningPercent: number; criticalPercent: number; hardStopPercent: number; maxFileSizeBytes: number; maxPagesPerOperation: number }; meters: Array<{ meterType: "ai_tokens" | "ocr_pages" | "storage_bytes"; baseUnits: number; graceUnits: number; topUpUnits: number; exceptionUnits: number; poolUnits: number; availableUnits: number }>; requests: Array<{ _id: Id<"usageExceptionRequests"> }>; groupPools: Array<{ _id: Id<"usageGroupPools">; meterType: string; totalUnits: number }>; canAllocatePool: boolean; aiGenerationAvailable: boolean } | undefined;
+  const entitlement = useQuery(api.functions.academic.usageEntitlements.getUsageWorkspace, schoolId && allowed ? { schoolId, now: readinessNow } : "skip");
   const requestException = useMutation("functions/academic/usageEntitlements:requestUsageException" as never) as unknown as LocalMutation;
   const allocatePool = useMutation("functions/academic/usageEntitlements:allocateGroupPoolToBranch" as never) as unknown as LocalMutation;
   const [allocationId, setAllocationId] = useState(() => crypto.randomUUID());
@@ -25,24 +43,71 @@ export default function UsagePage() {
   const [message, setMessage] = useState("");
   const events = useQuery(api.functions.academic.metering.listUsageEvents, args);
   if (allowed === false) return <p role="alert">Usage access denied.</p>;
-  if (!meters || !events || !entitlement) return <p role="status">Loading usage…</p>;
+  if (!meters || !events || !entitlement || !schoolId) return <p role="status">Loading usage…</p>;
+  const { cycle } = entitlement;
   return <main className="mx-auto max-w-4xl space-y-5 p-4">
     <h1 className="text-xl font-semibold">Usage and allowances</h1>
-    <p>Recorded branch meters only, not all AI activity. Subscription invoices and collection fees are separate.</p>
+    <p>Only recorded usage for this branch is shown, so some AI activity may be missing. Subscription invoices and collection fees are separate.</p>
     <Link href="/billing/subscription">Melo subscription</Link>
-    {!entitlement.cycle && <p role="status">No current contract-bound entitlement cycle. A subscription or unpaid invoice does not activate an allowance.</p>}
-    {entitlement.cycle && <p role="status">Teacher AI generation allowance: {entitlement.aiGenerationAvailable ? "ready for a teacher quote and model check" : "no eligible token headroom or active contract/profile"}. Provider OCR is not activated by this allowance.</p>}
-    {entitlement.cycle && <section className="space-y-2 border-b pb-4"><h2 className="font-semibold">Current entitlement cycle</h2><p>{entitlement.cycle.code} v{entitlement.cycle.version} · {new Date(entitlement.cycle.startAt).toISOString()} to {new Date(entitlement.cycle.endAt).toISOString()} (end exclusive)</p><p>Thresholds {entitlement.cycle.warningPercent}% notice / {entitlement.cycle.criticalPercent}% urgent / {entitlement.cycle.hardStopPercent}% hard stop. File cap {entitlement.cycle.maxFileSizeBytes.toLocaleString()} bytes; operation page cap {entitlement.cycle.maxPagesPerOperation}.</p>{entitlement.meters.map(m => <p key={m.meterType}>{m.meterType}: base {m.baseUnits}, grace {m.graceUnits}, top-ups {m.topUpUnits}, exceptions {m.exceptionUnits}, group pool {m.poolUnits}; {m.availableUnits} available. Each source is recorded separately.</p>)}<form className="grid gap-2 sm:grid-cols-2" onSubmit={async event => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); try { await requestException({ schoolId: schoolId!, cycleId: entitlement.cycle!._id, requestKey: exceptionRequestKey, meterType: String(form.get("meterType")) as "ai_tokens" | "ocr_pages" | "storage_bytes", units: Number(form.get("units")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }); formElement.reset(); setExceptionRequestKey(crypto.randomUUID()); setMessage("Exception requested. No allowance was granted."); } catch (error) { setMessage(error instanceof Error ? error.message : "Request failed; values retained."); } }}><label>Meter<select className="block w-full border p-2" name="meterType">{entitlement.meters.map(m => <option key={m.meterType}>{m.meterType}</option>)}</select></label><label>Requested units<input className="block w-full border p-2" name="units" type="number" min={1} required /></label><label>Reason<input className="block w-full border p-2" name="reason" minLength={8} maxLength={240} required /></label><label>Type REQUEST<input className="block w-full border p-2" name="confirmation" pattern="REQUEST" required /></label><button className="border p-2">Request exception</button></form><p role="status">{message}</p><p>{entitlement.requests.length} recent exception requests. A request is not approval.</p>{entitlement.canAllocatePool && <form className="grid gap-2 sm:grid-cols-2" onSubmit={async event => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); try { await allocatePool({ poolId: String(form.get("poolId")) as Id<"usageGroupPools">, schoolId: schoolId!, cycleId: entitlement.cycle!._id, idempotencyKey: allocationId, units: Number(form.get("units")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }); formElement.reset(); setAllocationId(crypto.randomUUID()); setMessage("Pool units allocated to this branch."); } catch (error) { setMessage(error instanceof Error ? error.message : "Allocation failed; values retained."); } }}><h3 className="sm:col-span-2 font-semibold">Allocate recorded group pool to this branch</h3><label>Pool<select className="block w-full border p-2" name="poolId">{entitlement.groupPools.map(pool => <option key={pool._id} value={pool._id}>{pool.meterType} · {pool.totalUnits} total</option>)}</select></label><label>Units<input className="block w-full border p-2" name="units" type="number" min={1} required /></label><label>Reason<input className="block w-full border p-2" name="reason" minLength={8} required /></label><label>Type ALLOCATE<input className="block w-full border p-2" name="confirmation" pattern="ALLOCATE" required /></label><button className="border p-2" disabled={!entitlement.groupPools.length}>Allocate units</button></form>}</section>}
-    {!meters.length && <p role="status">No operational meter recorded.</p>}
-    {meters.map(m => <section className="space-y-2 border-b pb-4" key={m.meterType}>
-      <h2 className="font-semibold">{m.meterType.replaceAll("_", " ")}</h2>
-      <p>{m.consumedUnits.toLocaleString()} consumed · {m.reservedUnits.toLocaleString()} held · {m.availableUnits.toLocaleString()} available / {m.allocatedUnits.toLocaleString()} allocated</p>
-      <progress aria-label={`${m.meterType} consumed and reserved`} max={100} value={m.utilizationPercent} />
+    {!cycle && <p role="status">No current allowance cycle. A subscription or unpaid invoice does not activate an allowance.</p>}
+    {cycle && <p role="status">{entitlement.aiGenerationAvailable
+      ? "Teachers can request an AI usage estimate, subject to a model check."
+      : "AI usage estimates are unavailable. A current contract, approved model and enough tokens are required."} This allowance does not enable provider OCR.</p>}
+    {cycle && <section className="space-y-2 border-b border-ui-border pb-4">
+      <h2 className="font-semibold">Current allowance cycle</h2>
+      <p>{cycle.code} v{cycle.version} · {new Date(cycle.startAt).toISOString()} to {new Date(cycle.endAt).toISOString()} (end exclusive)</p>
+      <p>Notice at {cycle.warningPercent}%, urgent warning at {cycle.criticalPercent}%, stop at {cycle.hardStopPercent}%. Limit of {formatUnits("storage_bytes", cycle.maxFileSizeBytes)} per file and {formatUnits("ocr_pages", cycle.maxPagesPerOperation)} per operation.</p>
+      {entitlement.meters.map(m => <p key={m.meterType}>
+        {meterLabels[m.meterType].name}: {formatUnits(m.meterType, m.availableUnits)} available. Base {m.baseUnits.toLocaleString()}, grace {m.graceUnits.toLocaleString()}, top-ups {m.topUpUnits.toLocaleString()}, approved exceptions {m.exceptionUnits.toLocaleString()}, group pool {m.poolUnits.toLocaleString()}.
+      </p>)}
+      <form className="grid gap-2 sm:grid-cols-2" onSubmit={async event => {
+        event.preventDefault();
+        const formElement = event.currentTarget;
+        const form = new FormData(formElement);
+        try {
+          await requestException({ schoolId, cycleId: cycle._id, requestKey: exceptionRequestKey, meterType: String(form.get("meterType")), units: Number(form.get("units")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
+          formElement.reset();
+          setExceptionRequestKey(crypto.randomUUID());
+          setMessage("Exception requested. No allowance was granted.");
+        } catch (error) { setMessage(error instanceof Error ? error.message : "Request failed; values retained."); }
+      }}>
+        <label>Usage type<select className={workspaceInputClass} name="meterType">{entitlement.meters.map(m => <option key={m.meterType} value={m.meterType}>{meterLabels[m.meterType].name}</option>)}</select></label>
+        <label>Requested amount<input className={workspaceInputClass} name="units" type="number" min={1} required /></label>
+        <label>Reason<input className={workspaceInputClass} name="reason" minLength={8} maxLength={240} required /></label>
+        <label>Type REQUEST<input className={workspaceInputClass} name="confirmation" pattern="REQUEST" required /></label>
+        <button className={workspaceControlClass}>Request exception</button>
+      </form>
+      <p role="status">{message}</p>
+      <p>{entitlement.requests.length} recent exception requests. Submitting a request does not increase your allowance.</p>
+      {entitlement.canAllocatePool && <form className="grid gap-2 sm:grid-cols-2" onSubmit={async event => {
+        event.preventDefault();
+        const formElement = event.currentTarget;
+        const form = new FormData(formElement);
+        try {
+          await allocatePool({ poolId: String(form.get("poolId")) as Id<"usageGroupPools">, schoolId, cycleId: cycle._id, idempotencyKey: allocationId, units: Number(form.get("units")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
+          formElement.reset();
+          setAllocationId(crypto.randomUUID());
+          setMessage("Pool units allocated to this branch.");
+        } catch (error) { setMessage(error instanceof Error ? error.message : "Allocation failed; values retained."); }
+      }}>
+        <h3 className="font-semibold sm:col-span-2">Allocate group allowance to this branch</h3>
+        <label>Group pool<select className={workspaceInputClass} name="poolId">{entitlement.groupPools.map(pool => <option key={pool._id} value={pool._id}>{meterLabels[pool.meterType].name} · {formatUnits(pool.meterType, pool.totalUnits)} total</option>)}</select></label>
+        <label>Amount to allocate<input className={workspaceInputClass} name="units" type="number" min={1} required /></label>
+        <label>Reason<input className={workspaceInputClass} name="reason" minLength={8} required /></label>
+        <label>Type ALLOCATE<input className={workspaceInputClass} name="confirmation" pattern="ALLOCATE" required /></label>
+        <button className={workspaceControlClass} disabled={!entitlement.groupPools.length}>Allocate units</button>
+      </form>}
+    </section>}
+    {!meters.length && <p role="status">No usage meters recorded.</p>}
+    {meters.map(m => <section className="space-y-2 border-b border-ui-border pb-4" key={m.meterType}>
+      <h2 className="font-semibold">{meterLabels[m.meterType].name}</h2>
+      <p>{formatUnits(m.meterType, m.consumedUnits)} used · {formatUnits(m.meterType, m.reservedUnits)} held · {formatUnits(m.meterType, m.availableUnits)} available out of {formatUnits(m.meterType, m.allocatedUnits)} allocated</p>
+      <WorkspaceProgressTrack label={`${meterLabels[m.meterType].name} used and held`} percent={m.utilizationPercent} />
       <p role={m.isCritical90 || m.isHardStopped ? "alert" : "status"}>
-        {m.isHardStopped ? "Base allowance exhausted: new reservations are blocked." : m.isCritical90 ? "90% warning: plan remaining work with your administrator." : m.isWarning75 ? "75% notice: review remaining allowance." : "Within recorded allowance."}
+        {m.isHardStopped ? "Recorded allowance exhausted: new reservations are blocked." : m.isCritical90 ? "Urgent: plan remaining work with your administrator." : m.isWarning75 ? "Review your remaining allowance." : "Within recorded allowance."}
       </p>
-      <p>Cadence recorded: {m.resetCadence}; last reset {new Date(m.lastResetAt).toISOString()}. Next reset and expiry are not configured by this meter.</p>
-      {m.meterType === "storage_bytes" && <p>Storage bytes — active: {m.activeStorageBytes?.toLocaleString() ?? "not recorded"}; trash: {m.trashStorageBytes?.toLocaleString() ?? "not recorded"}; temporary: {m.tempStorageBytes?.toLocaleString() ?? "not recorded"}. Trash is not free space. Knowledge-library coverage is not yet reconciled.</p>}
+      <p>Recorded reset schedule: {m.resetCadence}. Last reset: {new Date(m.lastResetAt).toISOString()}. This meter does not show the next reset or expiry date.</p>
+      {m.meterType === "storage_bytes" && <p>Storage bytes: active: {m.activeStorageBytes?.toLocaleString() ?? "not recorded"}; trash: {m.trashStorageBytes?.toLocaleString() ?? "not recorded"}; temporary: {m.tempStorageBytes?.toLocaleString() ?? "not recorded"}. Trash still counts toward storage. Knowledge library usage may be incomplete.</p>}
     </section>)}
     <section className="space-y-2">
       <h2 className="font-semibold">Limits and remedies</h2>
@@ -55,7 +120,7 @@ export default function UsagePage() {
     <section>
       <h2 className="font-semibold">Recent recorded usage (up to 50 events)</h2>
       {!events.length && <p>No usage events recorded; this does not prove no provider spend.</p>}
-      <ul className="space-y-2">{events.map(e => <li key={e._id}>{new Date(e.timestamp).toISOString()} · {e.operationName} · {e.unitsDelta.toLocaleString()} {e.meterType.replaceAll("_", " ")}</li>)}</ul>
+      <ul className="space-y-2">{events.map(e => <li key={e._id}>{new Date(e.timestamp).toISOString()} · {Object.hasOwn(eventLabels, e.operationName) ? eventLabels[e.operationName] : e.operationName} · {formatUnits(e.meterType, e.unitsDelta)}</li>)}</ul>
     </section>
   </main>;
 }

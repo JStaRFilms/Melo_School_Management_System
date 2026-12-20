@@ -1,20 +1,20 @@
-/* The shared workbench also serves Platform. Keep the Admin theme at this boundary. */
+/* Apply Admin theme tokens without changing the standalone workbench. */
 .workbench {
   min-width: 0;
   color: var(--melo-fg);
 }
 
 .workbench > div { background: transparent; }
-.workbench > div > div:first-child:has(h1) {
+.workbench [data-import-header] {
   border: 1px solid var(--melo-border);
   border-radius: 14px;
   padding: 12px;
 }
-.workbench > div > div:first-child:has(h1) > div {
+.workbench [data-import-header] > div {
   flex-wrap: wrap;
   gap: 12px;
 }
-.workbench > div > div:first-child:has(h1) > div > div:last-child { flex-wrap: wrap; }
+.workbench [data-import-header] > div > div:last-child { flex-wrap: wrap; }
 .workbench h1, .workbench h2 { overflow-wrap: anywhere; letter-spacing: -.025em; }
 .workbench :is(button, input:not([type="checkbox"], [type="radio"]), select) { min-height: 44px; }
 .workbench :is(button, input, select, textarea):focus-visible {
@@ -50,7 +50,7 @@
 .workbench :global(:is([class^="border-emerald-"], [class*=" border-emerald-"])) { border-color: var(--melo-status-success-border); }
 
 @media (max-width: 639px) {
-  .workbench > div > div:nth-child(2) > :global(.max-w-7xl) { padding-inline: 8px; }
+  .workbench [data-import-body] > :global(.max-w-7xl) { padding-inline: 8px; }
   .workbench :global(.sticky.bottom-0) { padding: 8px; }
   .workbench :global(.sticky.bottom-0) button { flex: 1; }
   .workbench :global(.sticky.bottom-0) :global(.items-center.gap-3) { flex-wrap: wrap; }
