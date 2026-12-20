@@ -5,7 +5,7 @@ import { query, type QueryCtx } from "../_generated/server";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/assetStorageBoundary";
 import { formatClassDisplayName } from "@school/shared/name-format";
-import { financeActor, financePage } from "./billingFinanceAccess";
+import { financeActor, financePage, financeStaffActor } from "./billingFinanceAccess";
 import { emptyCollectionFunding, receiptStatus } from "./billingLedger";
 import { nairaToMinor, normalizeCurrencyCode } from "./billingShared";
 
@@ -162,10 +162,7 @@ export const getCollectionsPage = query({
 export const getCollectionsContributionPage = query({
   args: { ...scope, classId: v.optional(v.id("classes")), paginationOpts: paginationOptsValidator },
   handler: async (ctx, { schoolId, sessionId, termId, currency, classId, paginationOpts }) => {
-    const actor = await financeActor(ctx, schoolId, "finance.reports.view");
-    if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
-      throw new ConvexError("School staff access is required for Collections.");
-    }
+    await financeStaffActor(ctx, schoolId, "finance.reports.view");
     const [session, term, selectedClass] = await Promise.all([
       ctx.db.get(sessionId), ctx.db.get(termId), classId ? ctx.db.get(classId) : null,
     ]);
@@ -278,10 +275,7 @@ export const getFamilyTermAppliedFees = query({
     })),
   }),
   handler: async (ctx, { schoolId, anchorStudentId, sessionId, termId, currency }) => {
-    const actor = await financeActor(ctx, schoolId, "finance.reports.view");
-    if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
-      throw new ConvexError("School staff access is required for Collections.");
-    }
+    await financeStaffActor(ctx, schoolId, "finance.reports.view");
     const normalizedCurrency = normalizeCurrencyCode(currency);
     const [anchorStudent, session, term] = await Promise.all([
       ctx.db.get(anchorStudentId),

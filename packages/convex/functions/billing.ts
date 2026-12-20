@@ -1184,6 +1184,35 @@ async function loadBillingLookups(ctx: QueryCtx, schoolId: Id<"schools">) {
   };
 }
 
+// The labels loadBillingLookups gives a bounded set of invoices, with the same school checks, without reading the whole school.
+async function loadInvoiceLabels(ctx: QueryCtx, schoolId: Id<"schools">, invoices: Doc<"studentInvoices">[], extraClassIds: Id<"classes">[] = []) {
+  const unique = <T,>(ids: T[]) => [...new Set(ids)];
+  const [students, classes, sessions, terms] = await Promise.all([
+    Promise.all(unique(invoices.map(invoice => invoice.studentId)).map(id => ctx.db.get("students", id))),
+    Promise.all(unique([...invoices.map(invoice => invoice.classId), ...extraClassIds]).map(id => ctx.db.get("classes", id))),
+    Promise.all(unique(invoices.map(invoice => invoice.sessionId)).map(id => ctx.db.get("academicSessions", id))),
+    Promise.all(unique(invoices.map(invoice => invoice.termId)).map(id => ctx.db.get("academicTerms", id))),
+  ]);
+  const schoolStudents = students.filter((student): student is Doc<"students"> => student?.schoolId === schoolId);
+  const users = await Promise.all(schoolStudents.map(student => ctx.db.get("users", student.userId)));
+  const studentUserByStudentId = new Map<string, string>();
+  schoolStudents.forEach((student, index) => {
+    const user = users[index];
+    if (user?.schoolId === schoolId) studentUserByStudentId.set(String(student._id), buildSchoolDisplayName(user));
+  });
+  const classNameById = new Map<string, string>();
+  for (const classDoc of classes) {
+    if (classDoc?.schoolId === schoolId) {
+      classNameById.set(String(classDoc._id), formatClassDisplayName({ gradeName: classDoc.gradeName, classLabel: classDoc.classLabel, name: classDoc.name }));
+    }
+  }
+  const sessionNameById = new Map<string, string>();
+  for (const session of sessions) if (session?.schoolId === schoolId) sessionNameById.set(String(session._id), session.name);
+  const termNameById = new Map<string, string>();
+  for (const term of terms) if (term?.schoolId === schoolId) termNameById.set(String(term._id), term.name);
+  return { studentUserByStudentId, classNameById, sessionNameById, termNameById };
+}
+
 async function loadInvoiceById(ctx: any, invoiceId: Id<"studentInvoices">) {
   return await ctx.db.get(invoiceId);
 }
@@ -1539,18 +1568,29 @@ export const listClassBillingPayments = query({
       .withIndex("by_school_and_received_at", q => q.eq("schoolId", args.schoolId))
       .order("desc").paginate(args.paginationOpts);
     const search = args.search?.trim().toLowerCase();
+    // A page repeats invoices across split receipts and students across invoices: read each once.
+    const invoices = new Map<Id<"studentInvoices">, Promise<Doc<"studentInvoices"> | null>>();
+    const studentNames = new Map<Id<"students">, Promise<string>>();
     const page = await Promise.all(receipts.page.map(async payment => {
       if (payment.status !== "successful" && payment.status !== "reconciled" && payment.status !== "reversed") return null;
       // Split entries are authoritative even when the receipt anchor is outside this period.
       const split = payment.allocationSplit ?? [{ invoiceId: payment.invoiceId, amountMinor: nairaToMinor(payment.amountApplied) }];
       const matches = await Promise.all(split.map(async ({ invoiceId, amountMinor, ...line }) => {
         if (amountMinor <= 0) return null;
-        const invoice = await ctx.db.get("studentInvoices", invoiceId);
+        let pendingInvoice = invoices.get(invoiceId);
+        if (!pendingInvoice) invoices.set(invoiceId, pendingInvoice = ctx.db.get("studentInvoices", invoiceId));
+        const invoice = await pendingInvoice;
         if (!invoice || invoice.schoolId !== args.schoolId || invoice.classId !== scope.classId || invoice.sessionId !== scope.sessionId || invoice.termId !== scope.termId) return null;
-        const student = await ctx.db.get("students", invoice.studentId);
-        const user = student?.schoolId === args.schoolId && student.userId ? await ctx.db.get("users", student.userId) : null;
+        let studentName = studentNames.get(invoice.studentId);
+        if (!studentName) {
+          studentName = ctx.db.get("students", invoice.studentId).then(async student => {
+            const user = student?.schoolId === args.schoolId && student.userId ? await ctx.db.get("users", student.userId) : null;
+            return user ? buildSchoolDisplayName(user) : "Unknown student";
+          });
+          studentNames.set(invoice.studentId, studentName);
+        }
         return { invoiceId, amountMinor, balanceAfterMinor: "balanceAfterMinor" in line ? line.balanceAfterMinor : undefined,
-          currency: invoice.currency, invoiceNumber: getInvoiceDisplayName(invoice.invoiceNumber), studentName: user ? buildSchoolDisplayName(user) : "Unknown student" };
+          currency: invoice.currency, invoiceNumber: getInvoiceDisplayName(invoice.invoiceNumber), studentName: await studentName };
       }));
       const allocations = matches.filter(item => item !== null);
       const reference = payment.reference;
@@ -1775,13 +1815,6 @@ export const listBillingPaymentAttempts = query({
   handler: async (ctx, args) => {
     const viewer = await getAuthorizedBillingViewer(ctx, "finance.reports.view");
 
-    const lookups = await loadBillingLookups(ctx, viewer.schoolId);
-    const allInvoices = await ctx.db
-      .query("studentInvoices")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
-    const invoiceById = new Map(allInvoices.map((invoice: any) => [String(invoice._id), invoice]));
-
     const attempts = args.status
       ? await ctx.db
           .query("billingPaymentAttempts")
@@ -1795,6 +1828,11 @@ export const listBillingPaymentAttempts = query({
           .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
           .order("desc")
           .take(args.limit ?? 20);
+    const invoices = await Promise.all([...new Set(attempts.map(attempt => attempt.invoiceId))]
+      .map(id => ctx.db.get("studentInvoices", id)));
+    const schoolInvoices = invoices.filter((invoice): invoice is Doc<"studentInvoices"> => invoice?.schoolId === viewer.schoolId);
+    const invoiceById = new Map(schoolInvoices.map(invoice => [String(invoice._id), invoice]));
+    const lookups = await loadInvoiceLabels(ctx, viewer.schoolId, schoolInvoices);
 
     return attempts.map((attempt: any) => {
       const invoice = invoiceById.get(String(attempt.invoiceId));
@@ -1852,17 +1890,20 @@ export const listStudentInvoicesAndPayments = query({
       throw new ConvexError("Student not found");
     }
 
-    const lookups = await loadBillingLookups(ctx, viewer.schoolId);
     const invoices = await ctx.db
       .query("studentInvoices")
       .withIndex("by_student", (q: any) => q.eq("studentId", args.studentId))
       .filter(q => q.eq(q.field("schoolId"), viewer.schoolId))
       .collect();
     const invoiceIds = new Set(invoices.map((invoice: any) => String(invoice._id)));
-    const payments = await ctx.db
-      .query("billingPayments")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
+    const [lookups, invoicePayments] = await Promise.all([
+      loadInvoiceLabels(ctx, viewer.schoolId, invoices, [student.classId]),
+      // Each invoice's receipts, not every receipt in the school; keep the school index's creation order.
+      Promise.all(invoices.map(invoice => ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).collect())),
+    ]);
+    const payments = invoicePayments.flat()
+      .filter(payment => payment.schoolId === viewer.schoolId)
+      .sort((left, right) => left._creationTime - right._creationTime);
 
     const invoiceRows = invoices.map((invoice: any) => ({
       invoice: invoiceDocToReturn(invoice),
