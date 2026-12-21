@@ -10,7 +10,8 @@
     "start": "node ../../scripts/infisical-dev.mjs platform start --port 3106",
     "start:local": "next start --port 3106",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "typecheck": "tsc --noEmit",
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

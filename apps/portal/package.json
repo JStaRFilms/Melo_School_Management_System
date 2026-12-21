@@ -10,7 +10,8 @@
     "start": "node ../../scripts/infisical-dev.mjs portal start --port 3103",
     "start:local": "next start --port 3103",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "typecheck": "tsc --noEmit",
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
   },
