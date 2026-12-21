@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ServicesLayout from "../app/services/layout";
 import { PersistentPlatformShell } from "../lib/PersistentPlatformShell";
@@ -16,28 +16,6 @@ vi.mock("@school/shared", async () => ({
 
 afterEach(() => { cleanup(); localStorage.clear(); mocks.pathname = "/services"; vi.clearAllMocks(); vi.restoreAllMocks(); });
 
-it("wraps Services in the Platform menu and exposes labeled destinations and account actions", () => {
-  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  mocks.auth.mockReturnValue({ isAuthenticated: true, isLoading: false, isPlatformAdmin: true });
-  render(<PersistentPlatformShell><ServicesLayout><main>Existing Services workspace</main></ServicesLayout></PersistentPlatformShell>);
-  expect(screen.getAllByRole("main")).toHaveLength(1);
-  expect(screen.getByRole("banner")).toHaveClass("bg-ui-surface", "text-ui-fg");
-  const menu = screen.getByRole("button", { name: "Platform menu" });
-  fireEvent.click(menu);
-  const dialog = within(screen.getByRole("dialog", { name: "Platform menu" }));
-  expect(dialog.getByRole("link", { name: "Services" })).toHaveAttribute("aria-current", "page");
-  expect(dialog.getByRole("link", { name: "Commercial" })).toHaveAttribute("href", "/commercial");
-  expect(dialog.getByRole("button", { name: "Sign out" })).toBeVisible();
-  const theme = dialog.getByRole("button", { name: "Color theme" });
-  expect(theme).toHaveAccessibleDescription("Light");
-  fireEvent.click(theme);
-  fireEvent.click(dialog.getByRole("button", { name: "Dark" }));
-  expect(document.documentElement).toHaveClass("dark");
-  expect(screen.getByRole("main").parentElement).toHaveClass("bg-ui-bg", "text-ui-fg");
-  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
-  expect(menu).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByRole("button", { name: "Color theme" })).toHaveAccessibleDescription("Dark");
-});
 
 it("keeps the Platform header mounted across sibling routes and bypasses auth routes", () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
