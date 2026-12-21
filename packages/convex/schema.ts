@@ -2998,9 +2998,12 @@ export default defineSchema({
 
   schoolBillingSettings: defineTable({
     schoolId: v.id("schools"),
+    billingEmailsEnabled: v.optional(v.boolean()),
+    billingEmailsRevision: v.optional(v.number()),
     invoicePrefix: v.string(),
     defaultCurrency: v.string(),
-    defaultDueDays: v.number(),
+    // An email-only settings save must not override fee-plan due dates.
+    defaultDueDays: v.optional(v.number()),
     preferredProvider: v.union(
       v.literal("paystack"),
       v.literal("flutterwave"),

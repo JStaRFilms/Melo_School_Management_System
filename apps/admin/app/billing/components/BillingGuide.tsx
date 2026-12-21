@@ -61,7 +61,7 @@ export function BillingGuide({ schoolId, canViewCollections, canViewSettlements 
       <GuideItem title="Saved transfer details">A school bank-account change does not rewrite instructions saved on issued bills. Previously downloaded PDFs do not change.</GuideItem>
       <GuideItem title="Turning off a fee plan">Archiving a plan stops new issues from it. Existing bills, payments and receipts remain.</GuideItem>
       <GuideItem title="Cancelling a batch">Review the class and term before cancelling unpaid bills from one batch. Bills with posted payments or payments still being checked stay in place. The fee plan remains available for future billing.</GuideItem>
-      {context && <p>{context.billingEmailEnabled ? "A cancellation review shows how many family emails can be queued. Queued does not mean delivered." : "Billing emails are not available to send yet."}</p>}
+      {context && <p>{context.billingEmailEnabled ? "A cancellation review shows how many family emails can be queued. Queued does not mean delivered." : "Billing emails are turned off or paused for this school."}</p>}
     </GuideSection>
   </div>;
 }
