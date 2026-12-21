@@ -5,7 +5,8 @@ import { normalizePersonName, normalizeStructuredPersonName } from "@school/shar
 import { useDirtyForm } from "@school/shared/drafts";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { CheckCircle2, Trash2, UserCog, Users } from "lucide-react";
+import { UserCog, Users } from "lucide-react";
+import { workspaceControlClass, workspaceDangerTextClass, workspacePrimaryClass } from "@school/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "@school/convex/_generated/api";
@@ -23,6 +24,7 @@ import { PortalCredentialPanel } from "./PortalCredentialPanel";
 import { StudentFamilyPanel } from "./StudentFamilyPanel";
 import { StudentPhotoPanel } from "./StudentPhotoPanel";
 import { StudentProfileFormFields } from "./StudentProfileFormFields";
+import { studentCardClass } from "./studentEditorStyles";
 import { uploadStudentPhoto } from "./studentPhotoUpload";
 import type { ClassSummary, EnrollmentNotice } from "./types";
 
@@ -238,9 +240,9 @@ export function StudentProfileEditor({
 
   if (studentProfile === undefined) {
     return (
-      <div className="p-8 text-center text-xs font-bold text-ui-fg-muted uppercase tracking-widest animate-pulse">
-        Syncing Record...
-      </div>
+      <p role="status" className="p-8 text-center text-sm text-ui-fg-muted">
+        Loading student record…
+      </p>
     );
   }
 
@@ -438,9 +440,153 @@ export function StudentProfileEditor({
     if (schoolId) setArchiveTarget({ studentId, schoolId });
   };
 
+  const saveDisabled = isSaving || isArchiving || isPhotoProcessing || (structuredName ? !firstName.trim() || !lastName.trim() : !fullName.trim()) || !admissionNumber.trim() || !classId || !admissionNumberOverrideReady;
+  const saveButton = <button type="button" onClick={() => void handleSave()} disabled={saveDisabled} className={section ? workspacePrimaryClass : `${workspacePrimaryClass} w-full`}>
+    {isSaving ? "Saving…" : isPhotoProcessing ? "Preparing photo…" : section === "placement" ? "Save placement" : section ? "Save student details" : "Save Identity"}
+  </button>;
+  const archiveButton = <button type="button" onClick={() => void handleArchive()} disabled={isSaving || isArchiving} className={workspaceDangerTextClass}>
+    {isArchiving ? "Archiving…" : "Archive record"}
+  </button>;
+  const graduatedNotice = studentProfile.enrollmentStatus === "graduated" && (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-success-border bg-status-success-bg p-3 text-status-success-fg">
+      <div>
+        <p className="text-xs font-extrabold">Graduated</p>
+        <p className="mt-0.5 text-xs">
+          Graduated
+          {studentProfile.graduatingSessionName ? ` in ${studentProfile.graduatingSessionName}` : ""}
+          {studentProfile.graduatingClassName ? ` from ${studentProfile.graduatingClassName}` : ""}.
+        </p>
+      </div>
+      {onViewAttestation && (
+        <button type="button" onClick={() => onViewAttestation(studentProfile._id)} className={workspaceControlClass}>
+          View attestation letter
+        </button>
+      )}
+    </div>
+  );
+  const photo = <StudentPhotoPanel
+    name={displayName}
+    uploadAvailable={true}
+    previewUrl={previewUrl}
+    onPhotoChange={setPhotoFile}
+    onRemovePhoto={() => setPhotoFile(null)}
+    resetKey={studentProfile._id}
+    onProcessingChange={setIsPhotoProcessing}
+    onValidationError={(m) => onNotice({ tone: "error", message: m })}
+  />;
+  const formFields = <StudentProfileFormFields section={section === "placement" ? "placement" : section ? "identity" : undefined}
+    firstName={firstName}
+    middleName={middleName} fullName={fullName} structuredName={structuredName}
+    onMiddleNameChange={setMiddleName} onFullNameChange={setFullName} onStructuredNameChange={value => { setStructuredName(value); if (!value) { setFullName(studentProfile.displayName); setFirstName(studentProfile.firstName ?? ""); setMiddleName(studentProfile.middleName ?? ""); setLastName(studentProfile.lastName ?? ""); } }} onNameBlur={normalizeName}
+    addressMode={addressMode} onAddressModeChange={setAddressMode}
+    emergencyContactMode={emergencyContactMode} onEmergencyContactModeChange={setEmergencyContactMode}
+    lastName={lastName}
+    admissionNumber={admissionNumber}
+    classId={classId}
+    houseName={houseName}
+    gender={gender}
+    dateOfBirth={dateOfBirth}
+    guardianName={guardianName}
+    guardianPhone={guardianPhone}
+    address={address}
+    classes={classes}
+    placementDisabled={studentProfile.enrollmentStatus !== "active"}
+    onFirstNameChange={setFirstName}
+    onLastNameChange={setLastName}
+    onAdmissionNumberChange={setAdmissionNumber}
+    onClassIdChange={setClassId}
+    onHouseNameChange={setHouseName}
+    onGenderChange={setGender}
+    onDateOfBirthChange={setDateOfBirth}
+    onGuardianNameChange={setGuardianName}
+    onGuardianPhoneChange={setGuardianPhone}
+    onAddressChange={setAddress}
+  />;
+  const addressNote = <p className="text-xs text-ui-fg-muted">Address on file: {studentProfile.address || "Not recorded"}.{studentProfile.emergencyContact?.name ? ` Emergency contact: ${studentProfile.emergencyContact.name}.` : ""}</p>;
+  const governance = admissionNumberChanged && (
+    <AdmissionNumberGovernanceFields
+      canOverride={canOverrideAdmissionNumber}
+      confirmed={overrideConfirmed}
+      reason={overrideReason}
+      counterDecision={overrideCounterDecision}
+      advanceCounterTo={advanceCounterTo}
+      policyConfigured={Boolean(admissionNumbering?.policy)}
+      onConfirmedChange={setOverrideConfirmed}
+      onReasonChange={setOverrideReason}
+      onCounterDecisionChange={setOverrideCounterDecision}
+      onAdvanceCounterToChange={setAdvanceCounterTo}
+    />
+  );
+  const portal = <PortalCredentialPanel
+    schoolId={schoolId ?? undefined}
+    title="Student portal access"
+    description="Set or reset the student’s portal password. Use a different password for each account."
+    userId={studentProfile.userId}
+    userName={studentProfile.displayName}
+    email={studentProfile.email}
+    onNotice={onNotice}
+  />;
+  const familyPanel = <StudentFamilyPanel
+    schoolId={schoolId ?? undefined}
+    studentId={studentProfile._id}
+    studentName={displayName}
+    onNotice={onNotice}
+    familyHref={familyHref}
+  />;
+  const modals = <>
+    <ConfirmationModal isOpen={classReview !== null} onClose={() => setClassReview(null)} onConfirm={() => { if (classReview) void handleSave(classReview); }} title="Are you sure?" description={`Change the effective active-session class from ${studentProfile.className} to ${classes.find(item => item._id === classReview?.classId)?.name ?? "the selected class"}? This replaces the current assignment and updates active-session subjects. Historical selections remain unchanged.`} confirmLabel="Confirm class change" isLoading={isSaving} />
+    {archiveTarget?.studentId === studentId && archiveTarget.schoolId === schoolId && schoolId && <ArchiveStudentConfirmation
+      key={`${schoolId}:${studentId}`}
+      studentId={studentId}
+      schoolId={schoolId}
+      studentName={studentProfile.displayName}
+      admissionNumber={studentProfile.admissionNumber}
+      onClose={() => setArchiveTarget(null)}
+      onArchived={id => onStudentArchived?.(id)}
+      onNotice={onNotice}
+      onPendingChange={setIsArchiving}
+    />}
+  </>;
+
+  if (section) {
+    return (
+      <div className="space-y-4">
+        {section === "history" && <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} historyOpen />}
+        {section === "family" && familyPanel}
+        {section === "profile" && <>
+          <section className={studentCardClass}>
+            <h2 className="border-b border-ui-border px-4 py-3 text-xl font-extrabold tracking-[-.04em] text-ui-fg">Student details</h2>
+            <div className="space-y-5 p-4">
+              {graduatedNotice}
+              <div className="grid gap-5 md:grid-cols-[180px_minmax(0,1fr)]">{photo}{formFields}</div>
+              {addressNote}
+              {governance}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border px-4 py-3">{archiveButton}{saveButton}</div>
+          </section>
+          <section className={`${studentCardClass} p-4`}>{portal}</section>
+        </>}
+        {section === "placement" && <section className={studentCardClass}>
+          <h2 className="border-b border-ui-border px-4 py-3 text-xl font-extrabold tracking-[-.04em] text-ui-fg">Current placement</h2>
+          <div className="space-y-4 p-4">
+            <p className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2 text-sm text-ui-fg">
+              {studentProfile.enrollmentStatus === "active" ? `Active in ${studentProfile.className}.` : "Class placement changes only through a reviewed return in Enrollment history."}
+            </p>
+            {formFields}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border px-4 py-3">
+            <p className="text-xs text-ui-fg-muted">A class change is reviewed before it is saved.</p>
+            {saveButton}
+          </div>
+        </section>}
+        {modals}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {!section && variant !== "sheet" && (
+      {variant !== "sheet" && (
         <div className="flex items-center justify-between pb-4 border-b border-ui-border">
           <div className="flex items-center gap-2">
             <div className="rounded-lg bg-[color:var(--melo-nav-selected)] p-2 text-ui-accent-fg">
@@ -458,9 +604,9 @@ export function StudentProfileEditor({
         </div>
       )}
 
-      {(!section || section === "history") && <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} />}
+      <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} />
 
-      {!section && <div className="flex rounded-xl bg-ui-surface-subtle p-1">
+      <div className="flex rounded-xl bg-ui-surface-subtle p-1">
         <button
           type="button"
           onClick={() => onTabChange?.("profile")}
@@ -483,136 +629,17 @@ export function StudentProfileEditor({
         >
           Family & Contacts
         </button>
-      </div>}
+      </div>
 
-      {(section ?? activeTab) !== "history" && ((section ?? activeTab) !== "family" ? (
+      {activeTab !== "family" ? (
         <div className="space-y-6">
-          {section && <h2 className="text-lg font-bold">{section === "placement" ? "Placement" : "Identity & photo"}</h2>}
-          {section !== "placement" && studentProfile.enrollmentStatus === "graduated" && (
-            <div className="rounded-2xl border border-status-success-border bg-status-success-bg p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="inline-flex items-center rounded-full bg-status-success-bg px-2.5 py-0.5 text-xs font-bold text-status-success-fg uppercase tracking-wider">
-                    Graduated Alumnus
-                  </span>
-                  <p className="mt-1 text-xs text-ui-fg-muted">
-                    Graduated
-                    {studentProfile.graduatingSessionName ? ` in ${studentProfile.graduatingSessionName}` : ""}
-                    {studentProfile.graduatingClassName ? ` from ${studentProfile.graduatingClassName}` : ""}.
-                  </p>
-                </div>
-                {onViewAttestation && (
-                  <button
-                    type="button"
-                    onClick={() => onViewAttestation(studentProfile._id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-status-success-bg hover:bg-status-success-bg text-status-success-fg px-3 py-1.5 text-[11px] font-bold transition shadow-xs cursor-pointer"
-                  >
-                    <span>Official Letter of Attestation</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-6">
-            {section !== "placement" && <StudentPhotoPanel
-              name={displayName}
-              uploadAvailable={true}
-              previewUrl={previewUrl}
-              onPhotoChange={(file) => {
-                setPhotoFile(file);
-              }}
-              onRemovePhoto={() => {
-                setPhotoFile(null);
-              }}
-              resetKey={studentProfile._id}
-              onProcessingChange={setIsPhotoProcessing}
-              onValidationError={(m) => onNotice({ tone: "error", message: m })}
-            />}
-
-            <StudentProfileFormFields section={section === "placement" ? "placement" : section ? "identity" : undefined}
-              firstName={firstName}
-              middleName={middleName} fullName={fullName} structuredName={structuredName}
-              onMiddleNameChange={setMiddleName} onFullNameChange={setFullName} onStructuredNameChange={value => { setStructuredName(value); if (!value) { setFullName(studentProfile.displayName); setFirstName(studentProfile.firstName ?? ""); setMiddleName(studentProfile.middleName ?? ""); setLastName(studentProfile.lastName ?? ""); } }} onNameBlur={normalizeName}
-              addressMode={addressMode} onAddressModeChange={setAddressMode}
-              emergencyContactMode={emergencyContactMode} onEmergencyContactModeChange={setEmergencyContactMode}
-              lastName={lastName}
-              admissionNumber={admissionNumber}
-              classId={classId}
-              houseName={houseName}
-              gender={gender}
-              dateOfBirth={dateOfBirth}
-              guardianName={guardianName}
-              guardianPhone={guardianPhone}
-              address={address}
-              classes={classes}
-              placementDisabled={studentProfile.enrollmentStatus !== "active"}
-              onFirstNameChange={setFirstName}
-              onLastNameChange={setLastName}
-              onAdmissionNumberChange={setAdmissionNumber}
-              onClassIdChange={setClassId}
-              onHouseNameChange={setHouseName}
-              onGenderChange={setGender}
-              onDateOfBirthChange={setDateOfBirth}
-              onGuardianNameChange={setGuardianName}
-              onGuardianPhoneChange={setGuardianPhone}
-              onAddressChange={setAddress}
-            />
-
-            {section !== "placement" && <p className="text-xs text-ui-fg-muted">Address on file: {studentProfile.address || "Not recorded"}.{studentProfile.emergencyContact?.name ? ` Emergency contact: ${studentProfile.emergencyContact.name}.` : ""}</p>}
-
-            {section !== "placement" && admissionNumberChanged && (
-              <AdmissionNumberGovernanceFields
-                canOverride={canOverrideAdmissionNumber}
-                confirmed={overrideConfirmed}
-                reason={overrideReason}
-                counterDecision={overrideCounterDecision}
-                advanceCounterTo={advanceCounterTo}
-                policyConfigured={Boolean(admissionNumbering?.policy)}
-                onConfirmedChange={setOverrideConfirmed}
-                onReasonChange={setOverrideReason}
-                onCounterDecisionChange={setOverrideCounterDecision}
-                onAdvanceCounterToChange={setAdvanceCounterTo}
-              />
-            )}
-
-            {section !== "placement" && <PortalCredentialPanel
-              schoolId={schoolId ?? undefined}
-              title="Student Portal Access"
-              description="Set or reset the student’s portal password. Use a different password for each account."
-              userId={studentProfile.userId}
-              userName={studentProfile.displayName}
-              email={studentProfile.email}
-              onNotice={onNotice}
-            />}
-          </div>
-
-          <div className="flex flex-col gap-3 pt-4 border-t border-ui-border">
-            <button
-              type="button"
-              onClick={() => void handleSave()}
-              disabled={isSaving || isArchiving || isPhotoProcessing || (structuredName ? !firstName.trim() || !lastName.trim() : !fullName.trim()) || !admissionNumber.trim() || !classId || !admissionNumberOverrideReady}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ui-accent px-6 text-sm font-bold text-ui-accent-contrast transition-all hover:brightness-95 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4 text-status-success-fg" />
-              <span>
-                {isSaving
-                  ? "Saving Changes..."
-                  : isPhotoProcessing
-                    ? "Preparing photo..."
-                    : section ? "Save changes" : "Save Identity"}
-              </span>
-            </button>
-            {section !== "placement" && <button
-              type="button"
-              onClick={() => void handleArchive()}
-              disabled={isSaving || isArchiving}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-status-error-border bg-status-error-bg px-6 text-sm font-bold text-status-error-fg transition-all hover:bg-status-error-bg disabled:opacity-50"
-            >
-              <Trash2 className="h-4 w-4" />
-              <span>{isArchiving ? "Archiving…" : "Archive Record"}</span>
-            </button>}
-          </div>
+          {graduatedNotice}
+          {photo}
+          {formFields}
+          {addressNote}
+          {governance}
+          <div className="border-t border-ui-border pt-6">{portal}</div>
+          <div className="flex flex-col gap-3 pt-4 border-t border-ui-border">{saveButton}{archiveButton}</div>
         </div>
       ) : (
         <div className="space-y-6">
@@ -630,29 +657,10 @@ export function StudentProfileEditor({
               <span className="font-bold text-ui-fg">{displayName}</span>.
             </p>
           </div>
-
-          <StudentFamilyPanel
-            schoolId={schoolId ?? undefined}
-            studentId={studentProfile._id}
-            studentName={displayName}
-            onNotice={onNotice}
-            familyHref={familyHref}
-          />
+          {familyPanel}
         </div>
-      ))}
-
-      <ConfirmationModal isOpen={classReview !== null} onClose={() => setClassReview(null)} onConfirm={() => { if (classReview) void handleSave(classReview); }} title="Are you sure?" description={`Change the effective active-session class from ${studentProfile.className} to ${classes.find(item => item._id === classReview?.classId)?.name ?? "the selected class"}? This replaces the current assignment and updates active-session subjects. Historical selections remain unchanged.`} confirmLabel="Confirm class change" isLoading={isSaving} />
-      {archiveTarget?.studentId === studentId && archiveTarget.schoolId === schoolId && schoolId && <ArchiveStudentConfirmation
-        key={`${schoolId}:${studentId}`}
-        studentId={studentId}
-        schoolId={schoolId}
-        studentName={studentProfile.displayName}
-        admissionNumber={studentProfile.admissionNumber}
-        onClose={() => setArchiveTarget(null)}
-        onArchived={id => onStudentArchived?.(id)}
-        onNotice={onNotice}
-        onPendingChange={setIsArchiving}
-      />}
+      )}
+      {modals}
     </div>
   );
 }

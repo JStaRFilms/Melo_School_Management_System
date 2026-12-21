@@ -2,6 +2,8 @@
 
 import { cleanPhoneInput } from "@school/shared";
 import type { ReactNode } from "react";
+import { workspaceInputClass } from "@school/ui";
+import { studentTextButtonClass } from "./studentEditorStyles";
 import type { ClassSummary } from "./types";
 
 interface StudentProfileFormFieldsProps {
@@ -69,41 +71,41 @@ export function StudentProfileFormFields({
 }: StudentProfileFormFieldsProps) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {section !== "placement" && <>{!structuredName ? <Field label="Full name"><input value={fullName} onChange={event => onFullNameChange(event.target.value)} className={fieldInputClassName} /><button type="button" onClick={() => onStructuredNameChange(true)}>Enter name parts</button></Field> : <>
-      <p className="text-xs text-ui-fg-muted sm:col-span-2">Recorded name: {fullName}<button type="button" className="ml-2 underline" onClick={() => onStructuredNameChange(false)}>Use full name</button></p>
-      <Field label="First Name">
+      {section !== "placement" && <>{!structuredName ? <div className="space-y-1 sm:col-span-2"><Field label="Full name"><input value={fullName} onChange={event => onFullNameChange(event.target.value)} className={workspaceInputClass} /></Field><button type="button" className={studentTextButtonClass} onClick={() => onStructuredNameChange(true)}>Enter name parts</button></div> : <>
+      <p className="flex flex-wrap items-center gap-x-2 text-xs text-ui-fg-muted sm:col-span-2">Recorded name: {fullName}<button type="button" className={studentTextButtonClass} onClick={() => onStructuredNameChange(false)}>Use full name</button></p>
+      <Field label="First name">
         <input
           onBlur={onNameBlur}
           value={firstName}
           onChange={(event) => onFirstNameChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="First name"
         />
       </Field>
-      <Field label="Middle name (optional)"><input value={middleName} onChange={event => onMiddleNameChange(event.target.value)} onBlur={onNameBlur} className={fieldInputClassName} /></Field>
-      <Field label="Last Name">
+      <Field label="Middle name (optional)"><input value={middleName} onChange={event => onMiddleNameChange(event.target.value)} onBlur={onNameBlur} className={workspaceInputClass} /></Field>
+      <Field label="Last name">
         <input
           value={lastName}
           onChange={(event) => onLastNameChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="Last name"
         />
       </Field>
       </>}
-      <Field label="Admission ID">
+      <Field label="Admission number">
         <input
           value={admissionNumber}
           onChange={(event) => onAdmissionNumberChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="4A-..."
         />
       </Field></>}
-      {section !== "identity" && <><Field label="Active Class">
+      {section !== "identity" && <><Field label="Active class">
         <select
           value={classId}
           disabled={placementDisabled}
           onChange={(event) => onClassIdChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
         >
           {classes.map((classDoc) => (
             <option key={classDoc._id} value={classDoc._id}>
@@ -112,11 +114,11 @@ export function StudentProfileFormFields({
           ))}
         </select>
       </Field>
-      <Field label="House Group">
+      <Field label="House group">
         <input
           value={houseName}
           onChange={(event) => onHouseNameChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="e.g. Blue House"
         />
       </Field></>}
@@ -124,49 +126,49 @@ export function StudentProfileFormFields({
         <select
           value={gender}
           onChange={(event) => onGenderChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
         >
           <option value="">Select</option>
           <option value="Male">Male</option>
           <option value="Female">Female</option>
         </select>
       </Field>
-      <Field label="Birth Date">
+      <Field label="Date of birth">
         <input
           type="date"
           max={new Date().toISOString().split("T")[0]}
           value={dateOfBirth}
           onChange={(event) => onDateOfBirthChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
         />
       </Field>
-      <Field label="Emergency contact source"><select value={emergencyContactMode} onChange={event => onEmergencyContactModeChange(event.target.value === "primary" ? "primary" : event.target.value === "override" ? "override" : "legacy")} className={fieldInputClassName}><option value="primary">Household primary contact</option><option value="override">Different emergency contact</option><option value="legacy">Previously recorded guardian details</option></select></Field>
+      <Field label="Emergency contact source"><select value={emergencyContactMode} onChange={event => onEmergencyContactModeChange(event.target.value === "primary" ? "primary" : event.target.value === "override" ? "override" : "legacy")} className={workspaceInputClass}><option value="primary">Household primary contact</option><option value="override">Different emergency contact</option><option value="legacy">Previously recorded guardian details</option></select></Field>
       {emergencyContactMode === "legacy" && <p className="text-xs text-ui-fg-muted">Previously recorded guardian details are separate from the linked contact. Unrelated edits retain them.</p>}
-      {emergencyContactMode !== "primary" && <><Field label="Guardian Name">
+      {emergencyContactMode !== "primary" && <><Field label="Guardian name">
         <input
           value={guardianName}
           onChange={(event) => onGuardianNameChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="Parent/Guardian"
         />
       </Field>
-      <Field label="Contact Phone">
+      <Field label="Contact phone">
         <input
           type="tel"
           inputMode="tel"
           value={guardianPhone}
           onChange={(event) => onGuardianPhoneChange(cleanPhoneInput(event.target.value))}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="+234..."
         />
       </Field>
       </>}
-      <Field label="Address source"><select className={fieldInputClassName} value={addressMode} onChange={event => onAddressModeChange(event.target.value === "residential" ? "residential" : event.target.value === "different" ? "different" : "legacy")}><option value="residential">Household residential address</option><option value="different">Different address</option><option value="legacy">Retain recorded address</option></select></Field>
-      {addressMode !== "residential" && <Field label="Living Address">
+      <Field label="Address source"><select className={workspaceInputClass} value={addressMode} onChange={event => onAddressModeChange(event.target.value === "residential" ? "residential" : event.target.value === "different" ? "different" : "legacy")}><option value="residential">Household residential address</option><option value="different">Different address</option><option value="legacy">Retain recorded address</option></select></Field>
+      {addressMode !== "residential" && <Field label="Living address">
         <input
           value={address}
           onChange={(event) => onAddressChange(event.target.value)}
-          className={fieldInputClassName}
+          className={workspaceInputClass}
           placeholder="Residential address"
         />
       </Field>}</>}
@@ -182,14 +184,11 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="space-y-1.5">
-      <span className="block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
+    <label className="block space-y-1">
+      <span className="block text-xs font-extrabold text-ui-fg">
         {label}
       </span>
       {children}
     </label>
   );
 }
-
-const fieldInputClassName =
-  "h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-border placeholder:text-ui-fg-muted";

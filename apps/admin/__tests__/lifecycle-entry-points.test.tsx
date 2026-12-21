@@ -39,29 +39,31 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.mobile = false; mocks.can
 
 it("opens an inactive student profile with no setup context and retains it after filter change", async () => {
   render(<StudentEditorPage />);
-  fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
+  fireEvent.change(await screen.findByLabelText("Enrollment status"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
-  fireEvent.click(await screen.findByRole("button", { name: "Enrollment history" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Enrollment history" }));
+  expect(screen.getByRole("tab", { name: "Enrollment history" })).toHaveAttribute("aria-selected", "true");
   await screen.findByRole("heading", { name: "Enrollment: Withdrawn" });
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Enrollment filter"), { target: { value: "suspended" } });
+  fireEvent.change(screen.getByLabelText("Enrollment status"), { target: { value: "suspended" } });
   expect(screen.getByRole("heading", { name: "Enrollment: Withdrawn" })).toBeInTheDocument();
   expect(mocks.query.mock.calls.filter(([name]) => name.endsWith(":getClassStudentSubjectMatrix")).every(([, args]) => args === "skip")).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Placement" }));
-  expect(screen.getByLabelText("Active Class")).toBeDisabled();
+  fireEvent.click(screen.getByRole("tab", { name: "Placement" }));
+  expect(screen.getByLabelText("Active class")).toBeDisabled();
 });
 
 it("keeps the dedicated editor available on phones without offering subject writes for inactive students", async () => {
   mocks.mobile = true;
   render(<StudentEditorPage />);
-  fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
+  fireEvent.change(await screen.findByLabelText("Enrollment status"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
   expect(await screen.findByRole("heading", { name: "Ada Student" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Enrollment history" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Enrollment history" }));
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Back to Students" })).toHaveAttribute("href", expect.stringContaining("studentId=student"));
+  expect(screen.queryByRole("link", { name: "Back to students" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Back to directory" }));
-  expect(screen.getByRole("button", { name: /Ada Student.*001/i })).toHaveFocus();
+  expect(await screen.findByRole("button", { name: /Ada Student.*001/i })).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Back to students" })).toHaveAttribute("href", expect.not.stringContaining("studentId"));
   expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
   expect(mocks.mutation).not.toHaveBeenCalled();
 });
