@@ -62,6 +62,8 @@ export const listSubaccounts = internalQuery({
   },
 });
 
+const MAX_LEDGER_ROWS_PER_REF = 20;
+
 async function findMatches(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">, evidence: SettlementEvidence[], observedAt: number) {
   const byRef = new Map<string, SettlementEvidence[]>();
   for (const item of evidence) {
@@ -71,9 +73,10 @@ async function findMatches(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">,
   }
   const matches = [];
   for (const [ref, items] of byRef) {
+    // Match the subaccount and currency among a bounded set of raw rows; fail closed only past the bound.
     const rows = await ctx.db.query("settlementLedgers").withIndex("by_school_and_ref", q =>
-      q.eq("schoolId", schoolId).eq("transactionRef", ref)).take(3);
-    if (rows.length === 3) continue;
+      q.eq("schoolId", schoolId).eq("transactionRef", ref)).take(MAX_LEDGER_ROWS_PER_REF + 1);
+    if (rows.length > MAX_LEDGER_ROWS_PER_REF) continue;
     const candidates = rows.filter(row => row.providerMode === "live" && row.routingMode === "mode_b_split" &&
       items.some(item => item.subaccount === row.destinationAccount && item.currency === row.currency));
     if (candidates.length !== 1) continue;

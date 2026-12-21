@@ -138,6 +138,39 @@
   --melo-nav-selected: #2b4238;
 }
 
+/* Native form controls shared with Apply, which doesn't use Tailwind. */
+.melo-field-label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--melo-fg-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.melo-field-control {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--melo-fg-muted);
+  border-color: color-mix(in srgb, var(--melo-fg-muted) 75%, var(--melo-border));
+  border-radius: 0.5rem;
+  padding-inline: 0.75rem;
+  background-color: var(--melo-surface);
+  color: var(--melo-fg);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.melo-field-control:focus-visible {
+  outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
+  outline-offset: 2px;
+}
+
+.melo-field-control option {
+  background-color: var(--melo-surface);
+  color: var(--melo-fg);
+}
+
 /* Shared by workspace and public headers, including Apply (which doesn't use Tailwind). */
 .melo-connection-indicator:not(:empty) {
   display: inline-flex;

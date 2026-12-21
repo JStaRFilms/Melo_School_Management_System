@@ -99,6 +99,23 @@ it("leaves missing, ambiguous, test, legacy, other subaccount and other currency
   }
 });
 
+it("matches the one eligible ledger row among other rows for the same reference", async () => {
+  const { t, operator, ids, scope } = await fixture({ shared: {} });
+  const others = await t.run(async ctx => {
+    const row = await ctx.db.get(ids.shared);
+    if (!row) throw new Error("fixture row missing");
+    const { _id, _creationTime, ...fields } = row;
+    return Promise.all([{ providerMode: "test" as const }, { destinationAccount: "ACCT_other" }, { currency: "USD" }]
+      .map(details => ctx.db.insert("settlementLedgers", { ...fields, ...details })));
+  });
+  provider([batch], { "401": [{ reference: "shared" }] });
+  const preview = await operator.action(sync.previewSettlementSync, scope);
+  expect(preview.matches.map(({ transactionRef }) => transactionRef)).toEqual(["shared"]);
+  await operator.action(sync.syncSettlements, { ...scope, previewFingerprint: preview.previewFingerprint, idempotencyKey: key });
+  expect((await t.run(ctx => ctx.db.get(ids.shared)))?.status).toBe("settled");
+  for (const id of others) expect((await t.run(ctx => ctx.db.get(id)))?.status).toBe("pending_clearing");
+});
+
 it("fails closed if a page fails or only a test credential is configured, and requires Platform RBAC", async () => {
   const { t, operator, ids, scope } = await fixture({ paid: {} });
   const fetcher = provider([batch], { "401": [{ reference: "paid" }] });

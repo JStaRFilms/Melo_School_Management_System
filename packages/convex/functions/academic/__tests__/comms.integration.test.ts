@@ -8,15 +8,9 @@ import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/sr
 import { cancelCampaignBySourceOrIdHelper, enqueueCampaign, enqueueParentCampaignHelper } from "../comms";
 import { formatEmailFrom, formatEmailReplyTo, resolveConfiguredEmailSender } from "../emailSender";
 import { billingNoticeMessage } from "../commsTemplates";
-import { eligibleBillingDeliveries, noticeAudience, noticeInvoiceVersion } from "../../billingNoticeEligibility";
+import { eligibleBillingDeliveries, noticeAudience, noticeInvoiceVersion, readBillingEmailSettings } from "../../billingNoticeEligibility";
 import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 import { readEventContribution } from "../../eventContributions";
-
-const billingRollout = vi.hoisted(() => ({ enabled: false }));
-vi.mock("../../billingNoticeEligibility", async importOriginal => ({
-  ...await importOriginal<typeof import("../../billingNoticeEligibility")>(),
-  get billingNoticeDeliveryEnabled() { return billingRollout.enabled; },
-}));
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**/*.ts", "!../../../**/*.test.ts"]))
@@ -53,6 +47,7 @@ beforeEach(() => {
   vi.stubEnv("PORTAL_BASE_URL", "https://families.example.test");
   vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "");
   vi.stubEnv("RESEND_MONTHLY_QUOTA_LIMIT", "");
+  vi.stubEnv("MELO_BILLING_EMAILS_DISABLED", "");
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, request) => {
     if (url !== "https://api.resend.com/emails/batch") throw new Error("Unexpected HTTP request");
     const count = parseBatch(request).length;
@@ -161,43 +156,43 @@ async function billingNoticeFixture() {
       const address = user.email.toLowerCase();
       const personId = await ctx.db.insert("persons", { ...stamp, name: user.name, email: address, status: "active", authTokenIdentifier: user.authTokenIdentifier });
       await ctx.db.patch("users", id, { personId });
-      await ctx.db.insert("guardianBillingEmailChoices", { schoolId, guardianId: id, choices: {
-        new_bill: { enabled: true, address, revision: 1 }, fee_reminder: { enabled: true, address, revision: 1 },
-      } });
       await ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId: id, isDefaultBranch: true, status: "active", joinedAt: 1, updatedAt: 1 });
     }
     await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("billing-only").tokenIdentifier, ["finance.reports.view"]);
     await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("mail-only").tokenIdentifier, ["comms.parents.send"]);
     return { invoiceIds, applicationId };
   });
-  return { ...f, family, other, invoiceIds, applicationId };
+  const settingsArgs = { schoolId };
+  const setBillingEmails = async (enabled: boolean) => {
+    const current = await f.admin.query(notices.getBillingEmailSettings, settingsArgs);
+    return f.admin.mutation(notices.saveBillingEmailSettings, { ...settingsArgs, enabled, expectedRevision: current.revision });
+  };
+  return { ...f, family, other, invoiceIds, applicationId, setBillingEmails };
 }
 
 it("queues a reviewed cancellation notice only for cancelled issued bills and never duplicates it on retry", async () => {
   const f = await billingNoticeFixture();
   const args = { feePlanApplicationId: f.applicationId, sendNotices: true };
-  try {
-    billingRollout.enabled = true;
-    const preview = await f.admin.query(api.functions.billing.previewCancelFeePlanBatch, args);
-    expect(preview).toMatchObject({ counts: { cancellable: 1, paid: 1 }, noticeCount: 1 });
-    const request = { ...args, reviewedVersion: preview.reviewedVersion, reason: "Internal staff note", idempotencyKey: crypto.randomUUID() };
-    const cancel = () => f.admin.mutation(api.functions.billing.cancelFeePlanBatch, request);
-    expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
-    expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
-    const guardian = f.t.withIdentity(identity("fee-family-parent-0"));
-    const portal = await guardian.query(api.functions.portal.getBillingData, { studentId: f.family.students[0] });
-    expect(portal.invoices.find(invoice => invoice.invoiceId === f.invoiceIds[0])).toMatchObject({ status: "cancelled", canPayOnline: false, subtotal: 100 });
-    await f.t.run(async ctx => {
-      const campaign = await ctx.db.query("commsCampaigns").unique();
-      if (!campaign) throw new Error("Missing queued cancellation");
-      expect(campaign).toMatchObject({ triggerKind: "bill_cancelled", totalRecipients: 1,
-        billingNoticeSnapshot: { invoices: [{ invoiceId: f.invoiceIds[0] }] } });
-      expect(campaign.billingNoticeSnapshot?.invoices).toHaveLength(1);
-      expect(campaign.billingNoticeSnapshot?.message.text).not.toContain("Internal staff note");
-      const rows = await ctx.db.query("commsDeliveries").collect();
-      expect(await eligibleBillingDeliveries(ctx, campaign, "bill_cancelled", rows)).toHaveLength(1);
-    });
-  } finally { billingRollout.enabled = false; }
+  await f.setBillingEmails(true);
+  const preview = await f.admin.query(api.functions.billing.previewCancelFeePlanBatch, args);
+  expect(preview).toMatchObject({ counts: { cancellable: 1, paid: 1 }, noticeCount: 1 });
+  const request = { ...args, reviewedVersion: preview.reviewedVersion, reason: "Internal staff note", idempotencyKey: crypto.randomUUID() };
+  const cancel = () => f.admin.mutation(api.functions.billing.cancelFeePlanBatch, request);
+  expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
+  expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
+  const guardian = f.t.withIdentity(identity("fee-family-parent-0"));
+  const portal = await guardian.query(api.functions.portal.getBillingData, { studentId: f.family.students[0] });
+  expect(portal.invoices.find(invoice => invoice.invoiceId === f.invoiceIds[0])).toMatchObject({ status: "cancelled", canPayOnline: false, subtotal: 100 });
+  await f.t.run(async ctx => {
+    const campaign = await ctx.db.query("commsCampaigns").unique();
+    if (!campaign) throw new Error("Missing queued cancellation");
+    expect(campaign).toMatchObject({ triggerKind: "bill_cancelled", totalRecipients: 1,
+      billingNoticeSnapshot: { invoices: [{ invoiceId: f.invoiceIds[0] }] } });
+    expect(campaign.billingNoticeSnapshot?.invoices).toHaveLength(1);
+    expect(campaign.billingNoticeSnapshot?.message.text).not.toContain("Internal staff note");
+    const rows = await ctx.db.query("commsDeliveries").take(2);
+    expect(await eligibleBillingDeliveries(ctx, campaign, "bill_cancelled", rows)).toHaveLength(1);
+  });
 });
 
 async function seedReviewedBillingCampaign(f: Awaited<ReturnType<typeof billingNoticeFixture>>,
@@ -211,10 +206,11 @@ async function seedReviewedBillingCampaign(f: Awaited<ReturnType<typeof billingN
       .flatMap(row => row ? [row] : []);
     const audience = await noticeAudience(ctx, f.schoolId, kind, invoices);
     const scope = kind === "new_bill" ? ["batch", f.applicationId] : ["class", f.classId, f.termId];
+    const settingsRevision = (await readBillingEmailSettings(ctx, f.schoolId))?.billingEmailsRevision ?? 0;
     return enqueueCampaign(ctx, school, {
       createdBy: f.adminId, audienceKind: "parents", templateKey: kind, triggerKind: kind,
       sourceType: "billing_notice", sourceId: key, billingNoticeReview: JSON.stringify([kind, scope, version]),
-      billingNoticeSnapshot: { classId: f.classId, termId: f.termId, sessionId: f.sessionId, message,
+      billingNoticeSnapshot: { settingsRevision, classId: f.classId, termId: f.termId, sessionId: f.sessionId, message,
         invoices: invoices.map(row => ({ invoiceId: row._id, version: noticeInvoiceVersion(row) })) },
       recipients: audience.filter(row => row.bindings.length).map(({ recipient, bindings }) => ({ ...recipient, billingEmailBindings: bindings })),
       skippedNoEmailCount: 0, scheduledFor: fixtureTime,
@@ -238,7 +234,7 @@ it("billing notice gate blocks new queue work and preserves only exact authorize
     await ctx.db.query("auditEvents").take(3), await ctx.db.system.query("_scheduled_functions").take(3),
   ]);
   const before = await writes();
-  await expect(f.admin.mutation(notices.queueBillingNotice, request)).rejects.toThrow(/not available to send yet/);
+  await expect(f.admin.mutation(notices.queueBillingNotice, request)).rejects.toThrow(/turned off or paused/);
   expect(await writes()).toEqual(before);
   const campaignId = await seedReviewedBillingCampaign(f, "new_bill", request.idempotencyKey, request.reviewedVersion);
   const seeded = await writes();
@@ -257,8 +253,61 @@ it("billing notice gate blocks new queue work and preserves only exact authorize
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("audits school-scoped settings and rechecks the school switch and emergency pause before sending", async () => {
+  const f = await billingNoticeFixture();
+  const school = { schoolId: f.schoolId };
+  const enable = { ...school, enabled: true, expectedRevision: 0 };
+  const guardian = f.t.withIdentity(identity("fee-family-parent-0"));
+  for (const actor of [f.otherAdmin, guardian, f.platform, f.t.withIdentity(identity("mail-only"))]) {
+    await expect(actor.query(notices.getBillingEmailSettings, school)).rejects.toThrow();
+    await expect(actor.mutation(notices.saveBillingEmailSettings, enable)).rejects.toThrow();
+  }
+  expect(await f.admin.query(notices.getBillingEmailSettings, school)).toMatchObject({ billingEmailsEnabled: false, revision: 0 });
+  const args = { ...school, kind: "new_bill" as const, scope: { kind: "batch" as const, applicationId: f.applicationId } };
+  const review = () => f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
+  const queueNotice = (reviewedVersion: string) => f.admin.mutation(notices.queueBillingNotice, {
+    ...args, reviewedVersion, idempotencyKey: crypto.randomUUID(),
+  });
+  const offReview = await review();
+  expect(await f.admin.mutation(notices.saveBillingEmailSettings, enable)).toMatchObject({ billingEmailsEnabled: true, revision: 1 });
+  expect(await f.admin.mutation(notices.saveBillingEmailSettings, enable)).toMatchObject({ billingEmailsEnabled: true, revision: 1 });
+  expect(await f.t.run(ctx => readBillingEmailSettings(ctx, f.schoolId))).not.toHaveProperty("defaultDueDays");
+  await expect(queueNotice(offReview.reviewedVersion)).rejects.toThrow(/Review them again/);
+  const onReview = await review();
+  expect(onReview).toMatchObject({ deliveryEnabled: true, recipientCount: 1 });
+  const first = await queueNotice(onReview.reviewedVersion);
+  await f.t.action(worker, { campaignId: first.campaignId });
+  expect(await f.campaign(first.campaignId)).toMatchObject({ sentCount: 1, status: "completed" });
+  const [[, request]] = vi.mocked(fetch).mock.calls;
+  expect(parseBatch(request)).toMatchObject([{ to: ["shared@family.example"], text: expect.stringContaining("https://families.example.test/billing") }]);
+  const content = parseBatch(request).map(({ subject, text, html }) => [subject, text, html].join(" ")).join(" ");
+  expect(content).not.toMatch(/fee-family-student|INVOICE-PRIVATE|₦|bank/i);
+
+  const paused = await queueNotice(onReview.reviewedVersion);
+  vi.stubEnv("MELO_BILLING_EMAILS_DISABLED", "true");
+  expect(await review()).toMatchObject({ billingEmailsEnabled: true, deliveryEnabled: false });
+  await expect(queueNotice(onReview.reviewedVersion)).rejects.toThrow(/turned off or paused/);
+  await f.t.action(worker, { campaignId: paused.campaignId });
+  expect(await f.campaign(paused.campaignId)).toMatchObject({ status: "cancelled", sentCount: 0 });
+  vi.stubEnv("MELO_BILLING_EMAILS_DISABLED", "");
+
+  const staleCampaign = await queueNotice(onReview.reviewedVersion);
+  await f.setBillingEmails(false);
+  expect(await review()).toMatchObject({ billingEmailsEnabled: false, deliveryEnabled: false });
+  await f.setBillingEmails(true);
+  await expect(queueNotice(onReview.reviewedVersion)).rejects.toThrow(/Review them again/);
+  await f.t.action(worker, { campaignId: staleCampaign.campaignId });
+  expect(await f.campaign(staleCampaign.campaignId)).toMatchObject({ status: "cancelled", sentCount: 0 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const events = await f.t.run(ctx => ctx.db.query("auditEvents").take(10));
+  expect(events.filter(event => event.targetType === "schoolBillingSettings").map(event => [event.schoolId, event.action])).toEqual([
+    [f.schoolId, "enabled_billing_emails"], [f.schoolId, "disabled_billing_emails"], [f.schoolId, "enabled_billing_emails"],
+  ]);
+});
+
 it("reviews and queues a payment reminder for exactly one invoice", async () => {
   const f = await billingNoticeFixture();
+  await f.setBillingEmails(true);
   const invoiceId = f.invoiceIds[1];
   const args = { schoolId: f.schoolId, kind: "fee_reminder" as const, scope: { kind: "invoice" as const, invoiceId } };
   const preview = await f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
@@ -267,15 +316,12 @@ it("reviews and queues a payment reminder for exactly one invoice", async () => 
   const newBill = await f.admin.query(notices.previewBillingNotice, { ...args, kind: "new_bill", utcDate });
   expect(newBill.reviewedVersion).not.toBe(preview.reviewedVersion);
   const queue = (reviewedVersion: string) => f.admin.mutation(notices.queueBillingNotice, { ...args, reviewedVersion, idempotencyKey: crypto.randomUUID() });
-  try {
-    billingRollout.enabled = true;
-    await expect(queue(newBill.reviewedVersion)).rejects.toThrow(/Review them again/);
-    const queued = await queue(preview.reviewedVersion);
-    expect(await f.campaign(queued.campaignId)).toMatchObject({ triggerKind: "fee_reminder",
-      billingNoticeSnapshot: { invoices: [{ invoiceId }] } });
-    await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status: "paid", balanceDue: 0 }));
-    await expect(queue(preview.reviewedVersion)).rejects.toThrow(/Review them again/);
-  } finally { billingRollout.enabled = false; }
+  await expect(queue(newBill.reviewedVersion)).rejects.toThrow(/Review them again/);
+  const queued = await queue(preview.reviewedVersion);
+  expect(await f.campaign(queued.campaignId)).toMatchObject({ triggerKind: "fee_reminder",
+    billingNoticeSnapshot: { invoices: [{ invoiceId }] } });
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status: "paid", balanceDue: 0 }));
+  await expect(queue(preview.reviewedVersion)).rejects.toThrow(/Review them again/);
 });
 
 it("billing notice rejects foreign and missing invoice terms", async () => {
@@ -294,6 +340,7 @@ it("billing notice rejects foreign and missing invoice terms", async () => {
 
 it("billing notice retry previews only unchanged reviewed invoices and exact content, but cannot add work while disabled", async () => {
   const f = await billingNoticeFixture();
+  await f.setBillingEmails(true);
   const campaignId = await seedReviewedBillingCampaign(f, "fee_reminder", crypto.randomUUID(), "1".repeat(64));
   const args = { schoolId: f.schoolId, campaignId };
   await f.t.run(async ctx => {
@@ -305,8 +352,10 @@ it("billing notice retry previews only unchanged reviewed invoices and exact con
     await ctx.db.patch("studentInvoices", f.invoiceIds[0], { status: "paid", balanceDue: 0 });
   });
   const preview = () => f.admin.query(notices.previewBillingNoticeRetry, args);
+  expect(await preview()).toMatchObject({ eligibleCount: 1, unconfirmedCount: 1, deliveryEnabled: true });
+  vi.stubEnv("MELO_BILLING_EMAILS_DISABLED", "true");
   const initial = await preview();
-  expect(initial).toMatchObject({ eligibleCount: 1, unconfirmedCount: 1, deliveryEnabled: false });
+  expect(initial).toMatchObject({ eligibleCount: 0, unconfirmedCount: 1, deliveryEnabled: false });
   const exact = { ...args, reviewedVersion: initial.reviewedVersion, idempotencyKey: crypto.randomUUID() };
   const prior = await f.deliveries(campaignId);
   const unchanged = await f.campaign(campaignId);
@@ -316,13 +365,14 @@ it("billing notice retry previews only unchanged reviewed invoices and exact con
     await expect(actor.mutation(notices.retryBillingNotice, exact)).rejects.toThrow();
   }
   await expect(f.admin.mutation(comms.retryFailedCommsDeliveries, args)).rejects.toThrow(/separate review/);
-  await expect(f.admin.mutation(notices.retryBillingNotice, exact)).rejects.toThrow(/not available to send yet/);
+  await expect(f.admin.mutation(notices.retryBillingNotice, exact)).rejects.toThrow(/turned off or paused/);
   expect(await f.deliveries(campaignId)).toEqual(prior);
   expect(await f.campaign(campaignId)).toEqual(unchanged);
   const retryWork = () => f.t.run(async ctx => [await ctx.db.query("billingNoticeRetryReceipts").take(2),
     await ctx.db.query("auditEvents").take(2), await ctx.db.system.query("_scheduled_functions").take(2)]);
   const untouched = await retryWork();
-  expect(untouched.slice(0, 2)).toEqual([[], []]);
+  expect(untouched[0]).toEqual([]);
+  expect(untouched[1]).toHaveLength(1);
   await f.t.run(ctx => ctx.db.insert("billingNoticeRetryReceipts", { ...exact, actorId: f.adminId, requeuedCount: 1, unconfirmedCount: 1 }));
   const withReceipt = await retryWork();
   expect(await f.admin.mutation(notices.retryBillingNotice, exact)).toEqual({ requeuedCount: 1, unconfirmedCount: 1 });
@@ -330,6 +380,7 @@ it("billing notice retry previews only unchanged reviewed invoices and exact con
   expect(await f.campaign(campaignId)).toEqual(unchanged);
   await expect(f.admin.mutation(notices.retryBillingNotice, { ...exact, reviewedVersion: "0".repeat(64) })).rejects.toThrow(/different review/);
 
+  vi.stubEnv("MELO_BILLING_EMAILS_DISABLED", "");
   await f.t.run(ctx => ctx.db.patch("studentInvoices", f.invoiceIds[1], { balanceDue: 79, amountPaid: 21 }));
   expect(await preview()).toMatchObject({ eligibleCount: 0, unconfirmedCount: 1 });
   await f.t.run(ctx => ctx.db.patch("studentInvoices", f.invoiceIds[1], { balanceDue: 80, amountPaid: 20 }));
@@ -343,24 +394,63 @@ it("billing notice retry previews only unchanged reviewed invoices and exact con
 
 it("billing notice includes linked staff guardians in shared mailbox consent without changing academic audiences", async () => {
   const f = await billingNoticeFixture();
+  await f.setBillingEmails(true);
   const staffGuardian = f.family.parents[1];
   await f.t.run(ctx => ctx.db.patch("users", staffGuardian, { role: "teacher" }));
   const args = { schoolId: f.schoolId, kind: "new_bill" as const, scope: { kind: "batch" as const, applicationId: f.applicationId }, utcDate };
   expect(await f.admin.query(notices.previewBillingNotice, args)).toMatchObject({ guardianCount: 2, recipientCount: 1 });
   const campaignId = await seedReviewedBillingCampaign(f, "new_bill", crypto.randomUUID(), "1".repeat(64));
   await f.t.run(async ctx => {
-    const choice = await ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q =>
-      q.eq("schoolId", f.schoolId).eq("guardianId", staffGuardian)).unique();
-    if (!choice) throw new Error("Missing fixture choice");
-    await ctx.db.patch("guardianBillingEmailChoices", choice._id, { choices: { ...choice.choices, new_bill: undefined } });
+    await ctx.db.insert("guardianBillingEmailChoices", { schoolId: f.schoolId, guardianId: staffGuardian, choices: {
+      new_bill: { enabled: false, address: "shared@family.example", revision: 1 },
+    } });
     const campaign = await ctx.db.get("commsCampaigns", campaignId);
     if (!campaign) throw new Error("Missing fixture campaign");
     const rows = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", q => q.eq("campaignId", campaignId).eq("state", "pending")).take(2);
     expect(await eligibleBillingDeliveries(ctx, campaign, "new_bill", rows)).toEqual([]);
   });
-  expect(await f.admin.query(notices.previewBillingNotice, args)).toMatchObject({ recipientCount: 0 });
+  expect(await f.admin.query(notices.previewBillingNotice, args)).toMatchObject({ recipientCount: 0, optedOutGuardianCount: 1 });
   expect(await f.admin.query(comms.previewParentEmailAudience, { schoolId: f.schoolId, utcDate,
     scope: { kind: "students", studentIds: f.family.students } })).toMatchObject({ deliverableGuardianCount: 1, uniqueEmailCount: 1 });
+});
+
+it("keeps a guardian's opt-out out of review, queue and provider dispatch, even for a shared address", async () => {
+  const f = await billingNoticeFixture();
+  await f.setBillingEmails(true);
+  const preferences = api.functions.guardianBillingEmail;
+  const guardian = f.t.withIdentity(identity("fee-family-parent-1"));
+  await f.t.run(ctx => ctx.db.patch("users", f.family.parents[1], { role: "teacher" }));
+  const schoolId = f.schoolId;
+  const args = { schoolId, kind: "fee_reminder" as const, scope: { kind: "class" as const, classId: f.classId, termId: f.termId } };
+  const review = () => f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
+  const queueNotice = (reviewedVersion: string) => f.admin.mutation(notices.queueBillingNotice, {
+    ...args, reviewedVersion, idempotencyKey: crypto.randomUUID(),
+  });
+  const setPreference = async (enabled: boolean) => {
+    const prefs = await guardian.query(preferences.getOwnBillingEmailChoices, { schoolId });
+    const choice = prefs?.choices.find(row => row.category === "fee_reminder");
+    if (!choice) throw new Error("Missing guardian preference");
+    return guardian.mutation(preferences.setOwnBillingEmailChoice, { schoolId, ...choice, enabled, idempotencyKey: crypto.randomUUID() });
+  };
+
+  const before = await review();
+  expect(before).toMatchObject({ recipientCount: 2, optedOutGuardianCount: 0 });
+  const queued = await queueNotice(before.reviewedVersion);
+  await setPreference(false);
+  const after = await review();
+  expect(after).toMatchObject({ recipientCount: 1, optedOutGuardianCount: 1, skippedStudentCount: 2 });
+  expect(JSON.stringify(after)).not.toContain("shared@family.example");
+  await expect(queueNotice(before.reviewedVersion)).rejects.toThrow(/Review them again/);
+  expect(await queueNotice(after.reviewedVersion)).toMatchObject({ recipientCount: 1 });
+  await f.t.action(worker, { campaignId: queued.campaignId });
+  expect(await f.campaign(queued.campaignId)).toMatchObject({ billingSkippedCount: 1, sentCount: 1 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(parseBatch(vi.mocked(fetch).mock.calls[0][1])).toMatchObject([{ to: ["other@family.example"] }]);
+
+  await setPreference(true);
+  const restored = await review();
+  expect(restored).toMatchObject({ recipientCount: 2, optedOutGuardianCount: 0 });
+  expect(restored.reviewedVersion).not.toBe(before.reviewedVersion);
 });
 
 it("lets guardians save versioned school choices without reviving pending or rejected billing mail", async () => {
@@ -379,10 +469,6 @@ it("lets guardians save versioned school choices without reviving pending or rej
     await ctx.db.patch("users", foreign.parents[0], { personId: user.personId, authId: user.authId, authTokenIdentifier: user.authTokenIdentifier });
     await ctx.db.insert("branchMemberships", { ...otherSchool, personId: user.personId, legacyUserId: foreign.parents[0], isDefaultBranch: false,
       status: "active", joinedAt: 1, updatedAt: 1 });
-    const choice = await ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q =>
-      q.eq("schoolId", f.schoolId).eq("guardianId", guardianId)).unique();
-    if (!choice) throw new Error("Missing fixture choice");
-    await ctx.db.delete("guardianBillingEmailChoices", choice._id);
     return user.personId;
   });
   const schools = (studentId: Id<"students">) => actor.query(preferences.listOwnBillingEmailSchools, { studentId });
@@ -408,7 +494,7 @@ it("lets guardians save versioned school choices without reviving pending or rej
   };
   const initial = await own();
   expect(initial).toMatchObject({ canSave: true, deliveryEnabled: false,
-    choices: [{ category: "new_bill", enabled: false }, { category: "fee_reminder", enabled: false }, { category: "school_contributions", enabled: false }] });
+    choices: [{ category: "new_bill", enabled: true }, { category: "fee_reminder", enabled: true }, { category: "school_contributions", enabled: false }] });
   expect(JSON.stringify(initial)).not.toContain("shared@family.example");
   const on = { ...school, ...initial.choices[0], enabled: true, idempotencyKey: crypto.randomUUID() };
   await expect(f.admin.mutation(preferences.setOwnBillingEmailChoice, on)).rejects.toThrow();
@@ -416,8 +502,9 @@ it("lets guardians save versioned school choices without reviving pending or rej
   await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...on, ...otherSchool })).rejects.toThrow(/changed/);
   expect(await coGuardian.query(preferences.getOwnBillingEmailChoices, otherSchool)).toBeNull();
   expect(await actor.mutation(preferences.setOwnBillingEmailChoice, on)).toEqual({ revision: 1 });
-  expect((await own(otherSchool)).choices.every(row => !row.enabled)).toBe(true);
-  expect((await own()).choices.map(row => row.enabled)).toEqual([true, false, false]);
+  expect((await own(otherSchool)).choices.map(row => row.enabled)).toEqual([true, true, false]);
+  expect((await own()).choices.map(row => row.enabled)).toEqual([true, true, false]);
+  await f.setBillingEmails(true);
 
   const campaignId = await seedReviewedBillingCampaign(f, "new_bill", crypto.randomUUID(), "1".repeat(64));
   const pendingEligible = () => f.t.run(async ctx => {
@@ -431,6 +518,9 @@ it("lets guardians save versioned school choices without reviving pending or rej
   const off = { ...school, ...(await own()).choices[0], enabled: false, idempotencyKey: crypto.randomUUID() };
   expect(await actor.mutation(preferences.setOwnBillingEmailChoice, off)).toEqual({ revision: 2 });
   expect(await pendingEligible()).toBe(0);
+  expect((await own(otherSchool)).choices[0].enabled).toBe(true);
+  expect(await f.t.run(ctx => ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q =>
+    q.eq("schoolId", f.schoolId).eq("guardianId", guardianId)).unique())).toMatchObject({ updatedAt: fixtureTime, updatedByUserId: guardianId });
   await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...on, enabled: false })).rejects.toThrow(/different choice/);
   expect(await actor.mutation(preferences.setOwnBillingEmailChoice, on)).toEqual({ revision: 1 });
   expect((await own()).choices[0].enabled).toBe(false);
@@ -458,7 +548,8 @@ it("lets guardians save versioned school choices without reviving pending or rej
   await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...school, ...oldAddressReview, enabled: true,
     idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/changed/);
   expect((await own()).choices[0].enabled).toBe(false);
-  expect(await f.t.run(ctx => ctx.db.query("auditEvents").take(5))).toMatchObject(Array.from({ length: 3 }, () => ({
+  const events = await f.t.run(ctx => ctx.db.query("auditEvents").take(5));
+  expect(events.filter(event => event.action === "updated_own_billing_email_choice")).toMatchObject(Array.from({ length: 3 }, () => ({
     schoolId: f.schoolId, actorPersonId: personId, action: "updated_own_billing_email_choice",
   })));
   expect(fetch).not.toHaveBeenCalled();
@@ -513,7 +604,12 @@ it("required contribution reviews only its exact issued bill and loses eligibili
   expect(reviewed.body).not.toContain("Private school event");
   const { utcDate: _day, asOf: _time, ...queueScope } = notice;
   await expect(f.staff.mutation(notices.queueBillingNotice, { ...queueScope, reviewedVersion: reviewed.reviewedVersion,
-    idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/not available to send/);
+    idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/turned off or paused/);
+  const { revision: settingsRevision } = await f.setBillingEmails(true);
+  const enabled = await f.staff.query(notices.previewBillingNotice, notice);
+  expect(enabled).toMatchObject({ billingEmailsEnabled: true, deliveryEnabled: false, recipientCount: 1 });
+  await expect(f.staff.mutation(notices.queueBillingNotice, { ...queueScope, reviewedVersion: enabled.reviewedVersion,
+    idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/turned off or paused/);
   const campaignId = await f.t.run(async ctx => {
     const [school, invoice] = await Promise.all([ctx.db.get("schools", f.schoolId), ctx.db.get("studentInvoices", selection.invoiceId)]);
     if (!school || !invoice) throw new Error("Missing required contribution fixture");
@@ -523,7 +619,7 @@ it("required contribution reviews only its exact issued bill and loses eligibili
     expect(JSON.stringify(message)).not.toContain(invoice.invoiceNumber);
     const audience = await noticeAudience(ctx, f.schoolId, kind, [invoice]);
     return enqueueCampaign(ctx, school, { createdBy: f.adminId, audienceKind: "parents", templateKey: kind, triggerKind: kind,
-      sourceType: "billing_notice", sourceId: "fixture-required", billingNoticeSnapshot: { message, contributionId,
+      sourceType: "billing_notice", sourceId: "fixture-required", billingNoticeSnapshot: { settingsRevision, message, contributionId,
         invoices: [{ invoiceId: invoice._id, version: noticeInvoiceVersion(invoice) }] },
       recipients: audience.filter(row => row.bindings.length).map(({ recipient, bindings }) => ({ ...recipient, billingEmailBindings: bindings })),
       skippedNoEmailCount: 0, scheduledFor: fixtureTime });
@@ -1101,15 +1197,15 @@ it("billing notice recovery and quota resume skip gated campaigns without crowdi
   });
   const paused = await f.campaign(billing);
   expect(await f.t.mutation(queue.resumeSinglePausedCampaign, { campaignId: billing })).toBe(false);
-  expect(await f.platform.mutation(observability.resumePausedCommsQueue, {})).toMatchObject({ scheduledCount: 1, hasMore: false });
+  // Page past disabled schools instead of claiming that this first page resumed the queue.
+  expect(await f.platform.mutation(observability.resumePausedCommsQueue, {})).toMatchObject({ scheduledCount: 0, hasMore: true });
   await f.t.mutation(queue.recoverCommsQueue, {});
-  const jobs = await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").take(100));
-  expect(jobs.filter(job => job.state.kind === "pending").map(job => job.args[0])).toEqual([{ campaignId: ordinary }, { campaignId: ordinary }]);
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.campaign(billing)).toEqual(paused);
   expect((await f.deliveries(billing))[0].state).toBe("paused_quota");
-  expect(await f.campaign(ordinary)).toMatchObject({ status: "completed", sentCount: expect.any(Number) });
-  expect(vi.mocked(fetch).mock.calls.flatMap(([, init]) => parseBatch(init)).every(email => /calendar/i.test(email.subject))).toBe(true);
+  expect(await f.campaign(ordinary)).toMatchObject({ status: "completed", sentCount: 2 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(parseBatch(vi.mocked(fetch).mock.calls[0][1])[0].subject).toMatch(/calendar/i);
 });
 
 it("rejects unsafe sender configuration and formats display names and optional replies without injecting headers", async () => {

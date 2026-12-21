@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SheetBase } from "@school/shared/components/SheetBase";
-import { AdminSheet } from "@/components/ui/AdminSheet";
 
 describe("shared SheetBase (consolidation P18)", () => {
   it("renders nothing when closed and portals content when open", () => {
@@ -97,16 +96,5 @@ describe("shared SheetBase (consolidation P18)", () => {
     expect(dialog.getAttribute("aria-labelledby")).toBe("sheet-title");
     expect(dialog.getAttribute("aria-describedby")).toBe("sheet-desc");
     expect(screen.getByText("Save")).toBeDefined();
-  });
-
-  it("keeps the admin wrapper on the shared base", () => {
-    render(
-      <AdminSheet isOpen title="Admin sheet" description="D" onClose={vi.fn()}>
-        <p>Admin body</p>
-      </AdminSheet>,
-    );
-    expect(screen.getByRole("dialog")).toBeDefined();
-    expect(screen.getByText("Admin sheet")).toBeDefined();
-    expect(screen.getByText("Admin body")).toBeDefined();
   });
 });

@@ -9,17 +9,19 @@ import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import type { AdmissionContact } from "./admissionContact";
 import { RelationshipField } from "@school/shared";
 import { QueryErrorBoundary } from "./QueryErrorBoundary";
-import { PortalStateLabel } from "./PortalStateLabel";
+import { workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { PortalStateBadge } from "./PortalStateLabel";
+import { studentTextButtonClass } from "./studentEditorStyles";
 
-const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg";
+const inputClass = `${workspaceInputClass} mt-1`;
 
-type ContactFieldsProps = { schoolId?: Id<"schools">; value: AdmissionContact; onChange: (value: AdmissionContact) => void };
+type ContactFieldsProps = { schoolId?: Id<"schools">; value: AdmissionContact; onChange: (value: AdmissionContact) => void; showHeading?: boolean };
 
 export function AdmissionContactFields(props: ContactFieldsProps) {
   return <QueryErrorBoundary key={props.value.contactChoice} message="Could not load contacts or check portal access."><AdmissionContactFieldsContent {...props} /></QueryErrorBoundary>;
 }
 
-function AdmissionContactFieldsContent({ schoolId, value, onChange }: ContactFieldsProps) {
+function AdmissionContactFieldsContent({ schoolId, value, onChange, showHeading = true }: ContactFieldsProps) {
   const [search, setSearch] = useState("");
   const [searchField, setSearchField] = useState<"name" | "email">("name");
   const [cursor, setCursor] = useState<string | null>(null);
@@ -32,8 +34,8 @@ function AdmissionContactFieldsContent({ schoolId, value, onChange }: ContactFie
   const state = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, selected ? { schoolId, userId: selected.userId } : "skip");
   const patch = (changes: Partial<AdmissionContact>) => onChange({ ...value, ...changes });
   const choose = (userId: string, email: string) => patch({ contactChoice: "existing", selectedContactId: userId, parentEmail: email, isParentPrimaryContact: false, confirmPrimaryChange: false });
-  return <section className="space-y-4 border-t border-ui-border pt-4">
-    <h3 className="text-sm font-bold text-ui-fg">Parents and guardians</h3>
+  return <section className={showHeading ? "space-y-4 border-t border-ui-border pt-4" : "space-y-4"}>
+    {showHeading && <h3 className="text-sm font-bold text-ui-fg">Parents and guardians</h3>}
     <label className="block text-xs font-semibold text-ui-fg-muted">Contact choice
       <select className={inputClass} value={value.contactChoice} onChange={event => {
         const contactChoice = event.target.value;
@@ -52,23 +54,23 @@ function AdmissionContactFieldsContent({ schoolId, value, onChange }: ContactFie
         <input className={inputClass} maxLength={100} value={search} onChange={event => { setSearch(event.target.value); setCursor(null); }} />
       </label>
       <p className="text-xs text-ui-fg-muted">Matches word prefixes, not text inside a word.</p>
-      {contacts === undefined ? <p role="status">Loading contacts...</p> : <>
-        {!contacts.page.length && <p>{contacts.isDone ? "No matching contacts." : "No matching contacts on this page."}</p>}
-        {contacts.page.map(contact => <button type="button" key={contact.userId} onClick={() => choose(contact.userId, contact.email)} className="block w-full break-words rounded-lg border border-ui-border p-3 text-left text-xs">
-          <span className="block font-semibold">{contact.displayName}</span><span className="block">{contact.email}{contact.phone ? ` · ${contact.phone}` : ""}</span>
-          <span className="block">{contact.households.map(family => family.name).join(", ") || "No household"}</span><PortalStateLabel state={contact.portalState} />
+      {contacts === undefined ? <p role="status" className="text-xs text-ui-fg-muted">Loading contacts…</p> : <>
+        {!contacts.page.length && <p className="text-xs text-ui-fg-muted">{contacts.isDone ? "No matching contacts." : "No matching contacts on this page."}</p>}
+        {contacts.page.map(contact => <button type="button" key={contact.userId} onClick={() => choose(contact.userId, contact.email)} className="block w-full space-y-0.5 break-words rounded-lg border border-ui-border bg-ui-surface p-3 text-left text-xs text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+          <span className="block font-extrabold">{contact.displayName}</span><span className="block">{contact.email}{contact.phone ? ` · ${contact.phone}` : ""}</span>
+          <span className="block text-ui-fg-muted">{contact.households.map(family => family.name).join(", ") || "No household"}</span><PortalStateBadge state={contact.portalState} />
         </button>)}
-        {!contacts.isDone && <button type="button" onClick={() => setCursor(contacts.continueCursor)}>Next contact page</button>}
+        {!contacts.isDone && <button type="button" className={workspaceControlClass} onClick={() => setCursor(contacts.continueCursor)}>Next contact page</button>}
       </>}
     </div>}
-    {value.contactChoice === "existing" && value.selectedContactId && <div className="space-y-2 rounded-lg border border-ui-border p-3 text-xs">
-      {review === undefined ? <p role="status">Checking selected contact...</p> : !selected ? <p role="alert">This contact is no longer available. Change contact before submitting.</p> : <>
-        <p className="font-bold">{selected.name}</p><p className="break-words">{selected.email}{selected.phone ? ` · ${selected.phone}` : ""}</p><PortalStateLabel state={state?.state} />
+    {value.contactChoice === "existing" && value.selectedContactId && <div className="space-y-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg">
+      {review === undefined ? <p role="status">Checking selected contact…</p> : !selected ? <p role="alert" className="text-status-error-fg">This contact is no longer available. Change contact before submitting.</p> : <>
+        <p className="font-extrabold">{selected.name}</p><p className="break-words">{selected.email}{selected.phone ? ` · ${selected.phone}` : ""}</p><PortalStateBadge state={state?.state} />
         <p>Linking this contact will not change their details or reset their credentials.</p>
         <p>Household label: {household?.name ?? "A new household will be created"}</p>
-        {household && <><p>Residential address: {household.residentialAddress || "Not recorded"}. Linking another child will not replace it.</p><p>Primary contact: {household.primaryContact?.name ?? "Not selected"}</p><p>Contact address: {household.contactAddress || "Not recorded"} · {household.contactAddressSource}</p></>}
+        {household && <><p>Residential address: {household.residentialAddress || "Not recorded"}. Linking another child will not replace it.</p><p>Primary contact: {household.primaryContact?.name ?? "Not selected"}</p><p>Contact address: {household.contactAddressSource === "residential" ? "Uses the household address" : household.contactAddress || "No address added"}</p></>}
       </>}
-      <button type="button" onClick={() => patch({ selectedContactId: "", confirmPrimaryChange: false })}>Change contact</button>
+      <button type="button" className={workspaceControlClass} onClick={() => patch({ selectedContactId: "", confirmPrimaryChange: false })}>Change contact</button>
     </div>}
     {value.contactChoice === "new" && <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -81,9 +83,9 @@ function AdmissionContactFieldsContent({ schoolId, value, onChange }: ContactFie
       </div>
       <label className="block text-xs font-semibold text-ui-fg-muted">Contact email<input className={inputClass} type="email" required value={value.parentEmail} onChange={event => patch({ parentEmail: cleanEmailInput(event.target.value) })} /></label>
       <label className="block text-xs font-semibold text-ui-fg-muted">Contact phone (optional)<input className={inputClass} type="tel" value={value.parentPhone} onChange={event => patch({ parentPhone: cleanPhoneInput(event.target.value) })} /></label>
-      {review?.matches.map(match => <div key={match.userId} className="space-y-1 text-xs">
-        <p>{match.name} · {match.email} · {match.families.map(family => family.name).join(", ")}</p>
-        {match.isArchived || match.role === "student" ? <p role="alert">This account cannot be linked as a contact.</p> : <button type="button" onClick={() => choose(match.userId, match.email)}>Use stored contact, keep their details</button>}
+      {review?.matches.map(match => <div key={match.userId} className="space-y-1 rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg">
+        <p className="break-words">{[match.name, match.email, match.families.map(family => family.name).join(", ")].filter(Boolean).join(" · ")}</p>
+        {match.isArchived || match.role === "student" ? <p role="alert">This account cannot be linked as a contact.</p> : <button type="button" className={studentTextButtonClass} onClick={() => choose(match.userId, match.email)}>Use stored contact, keep their details</button>}
       </div>)}
       <label className="block text-xs font-semibold text-ui-fg-muted">Contact address
         <select className={inputClass} value={value.parentAddressMode} onChange={event => patch({ parentAddressMode: event.target.value === "different" ? "different" : "residential" })}><option value="residential">Same residential address</option><option value="different">Different address</option></select>
@@ -92,8 +94,8 @@ function AdmissionContactFieldsContent({ schoolId, value, onChange }: ContactFie
     </>}
     {value.contactChoice !== "none" && <>
       <RelationshipField value={value.parentRelationship} onChange={parentRelationship => patch({ parentRelationship })} />
-      <label className="flex gap-2 text-xs"><input type="checkbox" checked={value.isParentPrimaryContact} onChange={event => patch({ isParentPrimaryContact: event.target.checked, confirmPrimaryChange: false })} />Use this contact as the household primary contact</label>
-      {value.isParentPrimaryContact && household?.primaryContact && household.primaryContact.userId !== value.selectedContactId && <label className="flex gap-2 text-xs"><input required type="checkbox" checked={value.confirmPrimaryChange} onChange={event => patch({ confirmPrimaryChange: event.target.checked })} />I confirm replacing {household.primaryContact.name} as primary contact for all students in this household.</label>}
+      <label className="flex min-h-11 items-center gap-2 text-xs font-semibold text-ui-fg"><input type="checkbox" checked={value.isParentPrimaryContact} onChange={event => patch({ isParentPrimaryContact: event.target.checked, confirmPrimaryChange: false })} />Use this contact as the household primary contact</label>
+      {value.isParentPrimaryContact && household?.primaryContact && household.primaryContact.userId !== value.selectedContactId && <label className="flex min-h-11 items-center gap-2 text-xs font-semibold text-ui-fg"><input required type="checkbox" checked={value.confirmPrimaryChange} onChange={event => patch({ confirmPrimaryChange: event.target.checked })} />I confirm replacing {household.primaryContact.name} as primary contact for all students in this household.</label>}
     </>}
   </section>;
 }

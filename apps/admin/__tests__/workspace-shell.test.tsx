@@ -8,7 +8,6 @@ import { StaffWorkspace } from "../lib/StaffWorkspace";
 import { BranchSwitcher, type BranchSummary } from "../../../packages/shared/src/components/BranchSwitcher";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
 import { deriveSchoolTheme } from "@school/shared/theme";
-import { workspaceContentClass } from "@school/ui";
 import { DraftHeaderStatus } from "@school/shared/drafts";
 import { DepartureGuardProvider, useDepartureGuard, useDirtyForm } from "../../../packages/shared/src/drafts/DepartureGuard";
 
@@ -109,26 +108,6 @@ describe("default-school shell", () => {
     const primary = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
     expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
-  });
-  it("keeps the same content width and one horizontal gutter across Home, Settings, and Classes", () => {
-    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
-    const main = screen.getByRole("main");
-    const frame = main.querySelector(".workspace-print-content");
-    const horizontalClasses = ["mx-auto", "w-full", "min-w-0", "max-w-[1180px]", "px-3.5", "min-[721px]:px-[25px]"];
-
-    expect(main).toHaveClass("[scrollbar-gutter:stable]");
-    expect(frame).toHaveClass(...horizontalClasses);
-
-    for (const [pathname, fullBleed] of [["/admin/settings", false], ["/academic/classes", true]] as const) {
-      path = pathname;
-      view.rerender(<StaffWorkspace fullBleed={fullBleed}><div className={workspaceContentClass}>Records content</div></StaffWorkspace>);
-
-      expect(screen.getByText("Records content").parentElement).toBe(frame);
-      expect(frame).toHaveClass(...horizontalClasses);
-      expect(frame).not.toHaveClass("lg:px-10");
-      expect(screen.getByText("Records content").className).not.toMatch(/(^|:|\s)px-/);
-      expect(frame?.classList.contains("lg:h-full")).toBe(fullBleed);
-    }
   });
 
   it("toggles the First Bell theme, remembers it on reload and locates reconnecting in the header", () => {

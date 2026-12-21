@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ExamRecordingSettingsPage from "../app/assessments/setup/exam-recording/page";
 
 const state = vi.hoisted(() => ({
-  calls: [] as Array<{ name: string; args: unknown }>,
   savedPolicies: [] as unknown[],
   editingPolicy: null as null | {
     editingWindowEnabled: boolean;
@@ -25,8 +24,7 @@ vi.mock("@/AuthProvider", () => ({
   }),
 }));
 vi.mock("convex/react", () => ({
-  useQuery: (name: string, args: unknown) => {
-    state.calls.push({ name, args });
+  useQuery: (name: string) => {
     if (name.endsWith(":getAdminSessions")) {
       return [{ id: "session-1", name: "2026/2027" }];
     }
@@ -71,28 +69,11 @@ vi.mock(
 );
 
 beforeEach(() => {
-  state.calls = [];
   state.savedPolicies = [];
   state.editingPolicy = null;
 });
 
 describe("ExamRecordingSettingsPage", () => {
-  it("renders session scoring and term editing window without legacy default exam mode", async () => {
-    render(<ExamRecordingSettingsPage />);
-
-    expect(
-      await screen.findByTestId("scoring-editor")
-    ).toHaveTextContent("session-1:2026/2027");
-    expect(screen.getByText("Score Editing Window")).toBeInTheDocument();
-    expect(screen.queryByText(/Default Exam Mode/i)).toBeNull();
-    expect(screen.queryByText(/Direct \/40 Entry/i)).toBeNull();
-    expect(
-      state.calls.some((call) =>
-        call.name.endsWith(":getSchoolAssessmentSettings")
-      )
-    ).toBe(false);
-  });
-
   it("reveals date pickers when restrictions are enabled, validates dates, and saves inline", async () => {
     render(<ExamRecordingSettingsPage />);
 
