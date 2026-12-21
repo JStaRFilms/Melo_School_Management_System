@@ -28,22 +28,26 @@ beforeEach(() => {
     if (name === "getFamilyRecordProfile") return {
       family: { name: "Kuro family" },
       parents: [
-        { _id: "primary", name: "Mina Kuro", email: "mina@example.test", relationship: "Parent", isPrimaryContact: true },
-        { _id: "alternate", name: "Tunde Kuro", email: "tunde@example.test", relationship: "Parent" },
+        { _id: "primary", name: "Mina Kuro", email: " mina+family@example.test ", phone: "+234 (803) 123-4567", relationship: "Parent", isPrimaryContact: true },
+        { _id: "alternate", name: "Tunde Kuro", email: "mina@example.test?bcc=other@example.test", phone: null, relationship: "Parent" },
+        { _id: "no-contact", name: "Sade Kuro", email: " ", phone: null },
       ],
       students: [
-        { _id: "student", studentName: "Naya", admissionNumber: "001", className: "Primary 4" },
-        { _id: "sibling", studentName: "Timi", admissionNumber: "002", className: "Primary 2" },
-        { _id: "graduated", studentName: "Zara", admissionNumber: "003", className: "Primary 6" },
+        { _id: "student", studentName: "Naya", admissionNumber: "001", classId: "class", className: "Primary 4" },
+        { _id: "sibling", studentName: "Timi", admissionNumber: "002", classId: "sibling-class", className: "Primary 2" },
+        { _id: "graduated", studentName: "Zara", admissionNumber: "003", classId: "former-class", className: "Primary 6" },
       ],
     };
-    if (name === "listCollectionTerms") return { currency: "NGN", terms: [{ termId: "term", sessionId: "session", termName: "First Term", sessionName: "2026/27", active: true }] };
+    if (name === "listCollectionTerms") return { currency: "NGN", terms: [
+      { termId: "term", sessionId: "session", termName: "First Term", sessionName: "2026/27", active: true },
+      { termId: "earlier-term", sessionId: "earlier-session", termName: "Third Term", sessionName: "2025/26", active: false },
+    ] };
     if (name === "getFamilyTermAppliedFees") return {
       currency: "NGN",
       students: [
-        { studentId: "student", hasIssuedInvoices: true, collectedMinor: 1250000 },
-        { studentId: "sibling", hasIssuedInvoices: true, collectedMinor: 0 },
-        { studentId: "graduated", hasIssuedInvoices: false, collectedMinor: 0 },
+        { studentId: "student", hasIssuedInvoices: true, collectedMinor: 1250000, outstandingMinor: 0, billedMinor: 1250000 },
+        { studentId: "sibling", hasIssuedInvoices: true, collectedMinor: 0, outstandingMinor: 6450000, billedMinor: 6450000 },
+        { studentId: "graduated", hasIssuedInvoices: false, collectedMinor: 0, outstandingMinor: 0, billedMinor: 0 },
       ],
     };
   });
@@ -52,14 +56,27 @@ afterEach(cleanup);
 
 it("selects a linked guardian and keeps Finance data out of an enrollment-only view", () => {
   render(<FamilyPage />);
-  expect(screen.getByText("mina@example.test")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "mina+family@example.test" })).toHaveAttribute("href", "mailto:mina%2Bfamily@example.test");
+  expect(screen.getByRole("link", { name: "+234 (803) 123-4567" })).toHaveAttribute("href", "tel:+2348031234567");
   expect(mocks.query).toHaveBeenCalledWith("getFamilyRecordProfile", { schoolId: "school", studentId: "student" });
   fireEvent.click(screen.getByRole("button", { name: /Tunde Kuro/ }));
-  expect(screen.getByText("tunde@example.test")).toBeInTheDocument();
-  expect(screen.queryByText("mina@example.test")).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Collected by student" })).not.toBeInTheDocument();
+  expect(screen.getByText("mina@example.test?bcc=other@example.test")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /example\.test/ })).not.toBeInTheDocument();
+  expect(screen.getByText("No phone listed")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Sade Kuro/ }));
+  expect(screen.getByText("No email listed")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Fee balance by student" })).not.toBeInTheDocument();
   expect(mocks.query).not.toHaveBeenCalledWith("listCollectionTerms", expect.anything());
   expect(screen.getByRole("link", { name: "Back to student profile" })).toHaveAttribute("href", "/admin/records/student?schoolId=school&studentId=student&termId=term&classId=class&sessionId=session");
+});
+
+it("links each student and their own class while keeping the selected school and period", () => {
+  render(<FamilyPage />);
+  const students = within(screen.getByRole("region", { name: "Linked students" }));
+  expect(students.getByRole("link", { name: "Timi" })).toHaveAttribute("href",
+    "/admin/records/student?schoolId=school&classId=sibling-class&sessionId=session&termId=term&studentId=sibling");
+  expect(students.getByRole("link", { name: "Primary 2" })).toHaveAttribute("href",
+    "/academic/students?schoolId=school&classId=sibling-class&sessionId=session&termId=term");
 });
 
 it.each([
@@ -93,22 +110,29 @@ it("hides family fee queries when Collections module is unavailable even with fi
   mocks.capabilities.push("finance.reports.view");
   mocks.sections = [];
   render(<FamilyPage />);
-  expect(screen.queryByRole("region", { name: "Collected by student" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Fee balance by student" })).not.toBeInTheDocument();
   expect(mocks.query).not.toHaveBeenCalledWith("listCollectionTerms", expect.anything());
   expect(mocks.query).not.toHaveBeenCalledWith("getFamilyTermAppliedFees", expect.anything());
 });
 
-it("shows bounded per-student term totals including graduated siblings without scanning school payments", () => {
+it("shows owed before paid for each student, and fee links follow the fee term", () => {
   mocks.capabilities.push("finance.reports.view");
   render(<FamilyPage />);
-  const fees = within(screen.getByRole("region", { name: "Collected by student" }));
-  expect(fees.getByText(/12,500/)).toBeInTheDocument();
-  expect(fees.getByText("₦0")).toBeInTheDocument();
-  expect(fees.getByText("No issued fees in NGN")).toBeInTheDocument();
+  const fees = within(screen.getByRole("region", { name: "Fee balance by student" }));
+  const [paid, unpaid, noFees] = fees.getAllByRole("listitem").map(row => within(row));
+  expect(paid.getByText("₦0 owed")).toBeInTheDocument();
+  expect(paid.getByText("₦12,500 paid")).toBeInTheDocument();
+  expect(unpaid.getByText("₦64,500 owed").nextElementSibling).toBe(unpaid.getByText("₦0 paid"));
+  expect(noFees.getByText("No issued fees in NGN")).toBeInTheDocument();
   expect(mocks.query).toHaveBeenCalledWith("getFamilyTermAppliedFees", {
     schoolId: "school", anchorStudentId: "student", sessionId: "session", termId: "term", currency: "NGN",
   });
   expect(mocks.query).not.toHaveBeenCalledWith("listStudentInvoicesAndPayments", expect.anything());
+  fireEvent.change(fees.getByRole("combobox", { name: "Fee term" }), { target: { value: "earlier-term" } });
+  expect(fees.getByRole("link", { name: "Timi" })).toHaveAttribute("href",
+    "/admin/records/student?schoolId=school&classId=sibling-class&sessionId=earlier-session&termId=earlier-term&studentId=sibling");
+  expect(fees.getByRole("link", { name: "Primary 2" })).toHaveAttribute("href",
+    "/academic/students?schoolId=school&classId=sibling-class&sessionId=earlier-session&termId=earlier-term");
 });
 
 it.each(["wrong branch", "no enrollment access"])("does not request family records with %s", condition => {

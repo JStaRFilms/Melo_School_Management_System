@@ -61,7 +61,7 @@ describe("student lifecycle UI", () => {
     const student = screen.getByRole("button", { name: /Ada Student/ });
     fireEvent.click(student);
     expect(select).toHaveBeenCalledWith("student", student);
-    fireEvent.change(screen.getByLabelText("Enrollment filter"), { target: { value: "suspended" } });
+    fireEvent.change(screen.getByLabelText("Enrollment status"), { target: { value: "suspended" } });
     expect(change).toHaveBeenCalledWith("suspended");
   });
 

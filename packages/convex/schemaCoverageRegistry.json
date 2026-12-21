@@ -4978,7 +4978,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1065:342133a8:13f452ae"
+    "shape": "1208:26eec50c:efda08b4"
   },
   "schoolCapabilityGrants": {
     "ownership": "direct-indexed",
@@ -6932,7 +6932,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4186:69ca13fe:19e476e8"
+    "shape": "4253:7e605d43:74c9c147"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
@@ -7057,11 +7057,16 @@
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "updatedByUserId",
+        "target": "users",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1012:9c24fe02:2d415240"
+    "shape": "1154:c5a2b0bb:d26c23d1"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",

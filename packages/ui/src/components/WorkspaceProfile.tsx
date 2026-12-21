@@ -20,11 +20,13 @@ export function WorkspaceProfileIdentity({ name, photoUrl, title, badge, detail,
   </div>;
 }
 
-export function WorkspaceTabStrip<T extends string>({ id, label, tabs, active, onSelect }: {
+export function WorkspaceTabStrip<T extends string>({ id, label, tabs, active, onSelect, fill = false }: {
   id: string; label: string; tabs: readonly { value: T; label: string }[]; active: T; onSelect: (value: T) => void;
+  /** Share the full width: two tabs per row on phones, one row from 721px. */
+  fill?: boolean;
 }) {
   const buttons = useRef(new Map<T, HTMLButtonElement>());
-  return <div role="tablist" aria-label={label} className="flex gap-0.5 overflow-x-auto" onKeyDown={event => {
+  return <div role="tablist" aria-label={label} className={fill ? "flex flex-wrap" : "flex gap-0.5 overflow-x-auto"} onKeyDown={event => {
     const index = tabs.findIndex(tab => buttons.current.get(tab.value) === event.target);
     if (index < 0) return;
     const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft"
@@ -39,7 +41,7 @@ export function WorkspaceTabStrip<T extends string>({ id, label, tabs, active, o
         if (element) buttons.current.set(value, element);
         else buttons.current.delete(value);
       }} onClick={() => onSelect(value)}
-      className={`min-h-11 shrink-0 border-b-2 px-2.5 text-xs font-extrabold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${value === active ? "border-ui-accent-fg bg-[color:var(--melo-nav-selected)] text-ui-fg" : "border-transparent text-ui-fg-muted hover:bg-ui-surface-subtle"}`}>{text}</button>)}
+      className={`min-h-11 ${fill ? "grow basis-1/2 min-[721px]:basis-0" : "shrink-0"} border-b-2 px-2.5 text-xs font-extrabold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${value === active ? "border-ui-accent-fg bg-[color:var(--melo-nav-selected)] text-ui-fg" : "border-transparent text-ui-fg-muted hover:bg-ui-surface-subtle"}`}>{text}</button>)}
   </div>;
 }
 

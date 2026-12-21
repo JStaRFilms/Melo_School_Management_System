@@ -27,6 +27,7 @@ export const billingEmailBinding = v.object({
 });
 
 export const billingNoticeSnapshot = v.object({
+  settingsRevision: v.optional(v.number()),
   classId: v.optional(v.id("classes")), termId: v.optional(v.id("academicTerms")), sessionId: v.optional(v.id("academicSessions")),
   contributionId: v.optional(v.id("eventContributions")),
   invoices: v.array(v.object({ invoiceId: v.id("studentInvoices"), version: v.string() })),
@@ -61,5 +62,7 @@ export const v2BillingEmail = {
     schoolId: v.id("schools"),
     guardianId: v.id("users"),
     choices: guardianBillingEmailPreferences,
+    updatedAt: v.optional(v.number()),
+    updatedByUserId: v.optional(v.id("users")),
   }).index("by_school", ["schoolId"]).index("by_school_and_guardian", ["schoolId", "guardianId"]),
 };

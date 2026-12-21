@@ -185,19 +185,32 @@ export async function activeTermResultHoldCount(
   }
 
   const heldStudents = new Set<Id<"students">>();
+  // A hold only needs the release evidence for this student, not the class roster. Read each
+  // (publication, student) pair once and in parallel; the exclusion cap bounds the reads.
+  const releaseEvidence = new Map<string, Promise<boolean>>();
+  const evidenceChecks: Promise<void>[] = [];
   for (const ex of exclusions) {
     if (!isActiveExclusion(ex) || isPolicyExclusion(ex) || heldStudents.has(ex.studentId)) continue;
     const pub = releasedPubByClass.get(ex.classId);
-    if (pub) {
-      if (!exclusionFrozenFor(ex, pub)) continue;
-      // A hold only needs the release evidence for this student, not the class roster.
-      const inclusion = await ctx.db.query("classResultPublicationStudents")
-        .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id).eq("studentId", ex.studentId))
-        .first();
-      if (inclusion?.schoolId === schoolId) continue;
+    if (!pub) {
+      heldStudents.add(ex.studentId);
+      continue;
     }
-    heldStudents.add(ex.studentId);
+    if (!exclusionFrozenFor(ex, pub)) continue;
+    const key = `${pub._id}:${ex.studentId}`;
+    let released = releaseEvidence.get(key);
+    if (!released) {
+      released = ctx.db.query("classResultPublicationStudents")
+        .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id).eq("studentId", ex.studentId))
+        .first()
+        .then((inclusion) => inclusion?.schoolId === schoolId);
+      releaseEvidence.set(key, released);
+      evidenceChecks.push(released.then((isReleased) => {
+        if (!isReleased) heldStudents.add(ex.studentId);
+      }));
+    }
   }
+  await Promise.all(evidenceChecks);
   return heldStudents.size;
 }
 
