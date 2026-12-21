@@ -1,7 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { FilterBuilder, GenericTableInfo } from "convex/server";
-import { billingNoticeDeliveryEnabled, isBillingNotice } from "../billingNoticeEligibility";
-import { billingNoticeKinds } from "../../schema/v2BillingEmail";
+import { billingNoticeDeliveryState, billingNoticeTemplateReleased, isBillingNotice } from "../billingNoticeEligibility";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../../_generated/server";
@@ -12,14 +10,11 @@ const RECOVERY_LIMIT = 50;
 const RECOVERY_SCAN_LIMIT = RECOVERY_LIMIT * 10;
 const CANCEL_CAMPAIGN_BATCH = 5;
 
-function canScheduleCampaign(campaign: Doc<"commsCampaigns">) {
-  return billingNoticeDeliveryEnabled || (!isBillingNotice(campaign.triggerKind) && !isBillingNotice(campaign.templateKey));
-}
-
-function schedulable(q: FilterBuilder<GenericTableInfo>) {
-  return billingNoticeDeliveryEnabled || q.and(
-    ...billingNoticeKinds.flatMap(kind => [q.neq(q.field("triggerKind"), kind), q.neq(q.field("templateKey"), kind)]),
-  );
+async function canResumeCampaign(ctx: QueryCtx, campaign: Doc<"commsCampaigns">) {
+  if (!isBillingNotice(campaign.triggerKind) && !isBillingNotice(campaign.templateKey)) return true;
+  if (!billingNoticeTemplateReleased(campaign.triggerKind) || campaign.templateKey !== campaign.triggerKind) return false;
+  const state = await billingNoticeDeliveryState(ctx, campaign.schoolId);
+  return state.deliveryEnabled && campaign.billingNoticeSnapshot?.settingsRevision === state.revision;
 }
 export const CANCEL_DELIVERY_BUDGET = 500;
 
@@ -215,7 +210,7 @@ export async function cancelScheduledBatch(ctx: MutationCtx, campaign: Doc<"comm
 
 export async function resumePausedCampaign(ctx: MutationCtx, campaignId: Id<"commsCampaigns">) {
   const campaign = await ctx.db.get(campaignId);
-  if (campaign?.status !== "paused_quota" || !canScheduleCampaign(campaign)) return false;
+  if (campaign?.status !== "paused_quota" || !await canResumeCampaign(ctx, campaign)) return false;
   const now = Date.now();
   await cancelScheduledBatch(ctx, campaign);
   for (const { _id } of await campaignDeliveries(ctx, campaignId, "paused_quota")) {
@@ -236,14 +231,17 @@ export const resumeSinglePausedCampaign = internalMutation({
 export async function requestPausedQueueResume(ctx: MutationCtx, cursor: string | null) {
   // Page on the original schedule; a resumed campaign may pause again with a new resume time.
   const page = await ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", (q) =>
-    q.eq("status", "paused_quota")).filter(schedulable).paginate({ cursor, numItems: RECOVERY_LIMIT, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+    q.eq("status", "paused_quota")).paginate({ cursor, numItems: RECOVERY_LIMIT, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+  let scheduledCount = 0;
   for (const campaign of page.page) {
+    if (!await canResumeCampaign(ctx, campaign)) continue;
     await ctx.scheduler.runAfter(0, internal.functions.academic.commsQueue.resumeSinglePausedCampaign, { campaignId: campaign._id });
+    scheduledCount++;
   }
   if (!page.isDone) {
     await ctx.scheduler.runAfter(0, internal.functions.academic.commsQueue.resumePausedCampaignPage, { cursor: page.continueCursor });
   }
-  return { scheduledCount: page.page.length, hasMore: !page.isDone };
+  return { scheduledCount, hasMore: !page.isDone };
 }
 
 export const resumePausedCampaignPage = internalMutation({
@@ -262,8 +260,10 @@ export const readDueCampaignRecoveryPage = internalQuery({
       ? ctx.db.query("commsCampaigns").withIndex("by_status_and_pauseResumeAt", q =>
         q.eq("status", status).gt("pauseResumeAt", undefined).lte("pauseResumeAt", asOf))
       : ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", q => q.eq("status", status).lte("scheduledFor", asOf));
-    const page = await due.filter(schedulable).paginate({ cursor, numItems: remaining, maximumRowsRead: RECOVERY_SCAN_LIMIT });
-    return { ids: page.page.map(row => row._id), cursor: page.isDone ? null : page.continueCursor };
+    const page = await due.paginate({ cursor, numItems: remaining, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+    const allowed = await Promise.all(page.page.map(row => canResumeCampaign(ctx, row)));
+    // Continue past disabled schools without spending the recovery budget for ordinary email.
+    return { ids: page.page.filter((_, index) => allowed[index]).map(row => row._id), cursor: page.isDone ? null : page.continueCursor };
   },
 });
 

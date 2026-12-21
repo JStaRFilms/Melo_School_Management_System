@@ -20,6 +20,7 @@ import { feePlanSignature, feePlanValidation } from "./fee-plan-validation";
 import { BillingGuide } from "./components/BillingGuide";
 import { BatchCancellation } from "./components/BatchCancellation";
 import { BillingOverview } from "./components/BillingOverview";
+import { BillingEmailSettings } from "./components/BillingEmailSettings";
 import { BillingNoticeReview, type BillingNoticeScope } from "./components/BillingNoticeReview";
 import { InvoiceDetails, isPayable, PaymentDetails, supportsSingleInvoicePayment } from "./components/BillingRecordDetails";
 import { BillingTabs, type BillingTab } from "./components/BillingTabs";
@@ -723,6 +724,8 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
           <ReductionPolicySettings key={`direct:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
           <SiblingPolicySettings key={`sibling:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
         </>}
+        {tab === "settings" && schoolId && canManageFeePlans && features?.collectionsV2 && features.familyPortal &&
+          <BillingEmailSettings key={schoolId} schoolId={schoolId} connected={draftConnection.connected && draftConnection.authenticated} />}
         {tab === "settings" && canShowPaymentSettings && <SettingsPanel canEditInvoiceDefaults={canManageFeePlans} settingsDraft={billingSettingsDraft}
           onSettingsChange={setBillingSettingsDraft} onSaveSettings={handleSaveBillingSettings} gatewayOverview={data.paymentGateway}
           gatewayConfigDraft={gatewayConfigDraft} onGatewayConfigChange={setGatewayConfigDraft} onSaveGatewayConfig={handleSaveGatewayConfig}
@@ -857,7 +860,8 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             canReviewNotice={canReviewNotices} />
         </WorkspaceDialog>}
         {inspector?.kind === "notice" && schoolId === inspector.schoolId && canReviewNotices && <BillingNoticeReview key={`${schoolId}:${inspector.source?.kind === "invoice" ? inspector.source.invoiceId : inspector.source?.applicationId ?? "class"}`}
-          schoolId={inspector.schoolId} branchName={data.school.name} source={inspector.source} onClose={() => setInspector(null)} />}
+          schoolId={inspector.schoolId} branchName={data.school.name} source={inspector.source} onClose={() => setInspector(null)}
+          canConfigure={canManageFeePlans} onOpenSettings={() => { setInspector(null); setActiveTab("settings"); setSearch(""); }} />}
         {!context && canManageFeePlans && inspector?.kind === "plan" && (!feePlanCopy || copyOwner === accountId) && <FeePlanDialog key={feePlanDraftInstanceKey}
           draft={feePlanDraft} onChange={draft => { setFeePlanDraft(draft); setFeePlanError(undefined); }}
           onSubmit={handleCreateFeePlan} classes={classes} plans={data.feePlans} isCopy={feePlanCopy}

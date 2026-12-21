@@ -1271,7 +1271,7 @@ it.each([
   expect(setup.getByText(mode === "live" ? "Live" : "Test", { exact: true })).toBeVisible();
   expect(setup.getByText(description)).toBeVisible();
   expect(screen.getByText(/does not prove that the bank received a payout/)).toBeVisible();
-  expect(screen.getByText(/billing emails are not available/i)).toBeVisible();
+  expect(screen.getByText(/billing emails are turned off or paused/i)).toBeVisible();
   expect(screen.queryByText(/ACCT_|sk_(test|live)_/)).toBeNull();
 });
 

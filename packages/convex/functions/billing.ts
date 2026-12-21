@@ -54,7 +54,8 @@ import {
 } from "./billingShared";
 import { enqueueCampaign } from "./academic/comms";
 import { billingNoticeMessage } from "./academic/commsTemplates";
-import { billingNoticeDeliveryEnabled, maxNoticeInvoices, noticeAudience, noticeInvoiceVersion } from "./billingNoticeEligibility";
+import { resolveConfiguredEmailSender } from "./academic/emailSender";
+import { billingEmailsPaused, billingNoticeDeliveryState, maxNoticeInvoices, noticeAudience, noticeInvoiceVersion } from "./billingNoticeEligibility";
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey, isDefinitiveBillingGatewayRejection, type PaymentLinkResult } from "./billingGateway";
 import {
@@ -790,7 +791,7 @@ function billingSettingsDocToReturn(settings: any) {
     schoolId: settings.schoolId,
     invoicePrefix: settings.invoicePrefix,
     defaultCurrency: settings.defaultCurrency,
-    defaultDueDays: settings.defaultDueDays,
+    defaultDueDays: settings.defaultDueDays ?? 14,
     preferredProvider: settings.preferredProvider,
     paymentProviderMode: settings.paymentProviderMode ?? "test",
     allowManualPayments: settings.allowManualPayments,
@@ -1524,7 +1525,7 @@ export const getBillingGuideContext = query({
     const onlinePaymentsEnabled = settings?.allowOnlinePayments === true && settings.preferredProvider === "paystack";
     return { routingMode: routing.routingMode, mode: settings?.paymentProviderMode ?? "test",
       onlinePaymentsEnabled, partialPaymentsAllowed: routing.allowPartialPayments,
-      billingEmailEnabled: billingNoticeDeliveryEnabled && modules.billing && modules.familyPortal && modules.collectionsV2,
+      billingEmailEnabled: settings?.billingEmailsEnabled === true && !billingEmailsPaused() && modules.billing && modules.familyPortal && modules.collectionsV2,
       oldestFirstEnabled: onlinePaymentsEnabled && modules.familyPortal && modules.collectionsV2 &&
         oldestFirstPaymentsEnabled() && routing.routingMode === "mode_b_split" };
   },
@@ -2653,19 +2654,20 @@ async function reviewFeePlanBatchCancellation(ctx: QueryCtx, schoolId: Id<"schoo
   const cancellable = rows.filter(row => row.state === "cancellable").map(row => row.invoice);
   const modules = resolveSchoolModuleFeatures(school.features);
   const noticeInvoices = cancellable.filter(invoice => invoice.status !== "draft");
-  const canSend = billingNoticeDeliveryEnabled && modules.billing && modules.familyPortal && modules.collectionsV2 &&
+  const { deliveryEnabled, revision: settingsRevision } = await billingNoticeDeliveryState(ctx, schoolId);
+  const canSend = deliveryEnabled && modules.billing && modules.familyPortal && modules.collectionsV2 &&
     noticeInvoices.length > 0 && noticeInvoices.length <= maxNoticeInvoices &&
     Boolean(await requireCapability(ctx, schoolId, "comms.parents.send").catch(() => null));
-  const message = canSend ? billingNoticeMessage(school, "bill_cancelled") : null;
+  const message = canSend && resolveConfiguredEmailSender().apiKey ? billingNoticeMessage(school, "bill_cancelled") : null;
   const recipients = message && args.sendNotices ? await noticeAudience(ctx, schoolId, "bill_cancelled", noticeInvoices) : [];
   const deliveries = recipients.filter(row => row.bindings.length);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
     batch._id, args.sendNotices, rows.map(({ invoice, state }) => [invoice._id, invoiceVersion(invoice), state]),
-    deliveries.map(row => [row.email, row.bindings]), message,
+    deliveries.map(row => [row.email, row.bindings]), args.sendNotices ? [message, settingsRevision] : null,
   ])));
   const counts = { cancellable: cancellable.length, paid: 0, in_flight: 0, already_cancelled: 0, unchanged: 0 };
   for (const row of rows) if (row.state !== "cancellable") counts[row.state]++;
-  return { batch, school, cancellable, noticeInvoices, deliveries, message, preview: {
+  return { batch, school, cancellable, noticeInvoices, deliveries, message, settingsRevision, preview: {
     schoolName: school.name, planName: plan.name, className: klass.name, termName: term.name, issuedAt: batch.createdAt, counts,
     bills: rows.map(({ invoice, state }) => ({ id: invoice._id, reference: invoice.invoiceNumber, state })),
     noticeCount: deliveries.length, noticesAvailable: Boolean(message),
@@ -2694,7 +2696,7 @@ export const cancelFeePlanBatch = mutation({
       if (previous.request !== request || !previous.batchCancellation) throw new ConvexError("This request reference was already used.");
       return previous.batchCancellation;
     }
-    const { batch, school, cancellable, noticeInvoices, deliveries, message, preview } = await reviewFeePlanBatchCancellation(ctx, schoolId, args);
+    const { batch, school, cancellable, noticeInvoices, deliveries, message, settingsRevision, preview } = await reviewFeePlanBatchCancellation(ctx, schoolId, args);
     if (args.reviewedVersion !== preview.reviewedVersion) throw new ConvexError("The batch changed. Review it again before cancelling.");
     if (!cancellable.length) throw new ConvexError("There are no unpaid invoices to cancel in this batch.");
     const actor = { userId, role: "school_finance" } as const;
@@ -2711,7 +2713,7 @@ export const cancelFeePlanBatch = mutation({
       }));
       await enqueueCampaign(ctx, school, { createdBy: userId, triggerKind: "bill_cancelled", templateKey: "bill_cancelled", audienceKind: "parents",
         sourceType: "billing_notice", sourceId: key, billingNoticeReview: request, scheduledFor: Date.now(), skippedNoEmailCount: 0,
-        billingNoticeSnapshot: { message, invoices, classId: batch.classId, termId: batch.termId, sessionId: batch.sessionId },
+        billingNoticeSnapshot: { settingsRevision, message, invoices, classId: batch.classId, termId: batch.termId, sessionId: batch.sessionId },
         recipients: deliveries.map(({ recipient, bindings }) => ({ ...recipient, billingEmailBindings: bindings })) });
     }
     const result = { cancelledCount: cancellable.length, noticeCount: deliveries.length };
