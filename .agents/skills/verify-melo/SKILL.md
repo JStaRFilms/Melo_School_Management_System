@@ -16,7 +16,7 @@ Project-local command wrapper. Use the existing QA runner rather than constructi
 2. Open the screenshots in `.qa/runs/<run-id>/`, fix what's wrong, and rerun. Repeat until it looks and behaves right.
 3. Commit, push, open the PR, then run `pnpm qa:evidence --publish`. It reruns your last QA command on the committed code if needed, posts the captures to the PR (failures too) and sets the `melo-qa` check.
 
-If a command reports no QA profile, run `pnpm setup:qa` once on this machine. If this machine can't run QA (setup fails, or there isn't enough memory for the apps and a browser), commit and push, then call `t3_thread_handoff` to MSI with the remaining work as `continuationPrompt`. The same agent carries on there with its context.
+On Akanni, check `python3 scripts/heavy-work.py --status` before opening QA. Avoid overlapping a browser run with a large build or test. Let the QA runner own its supervisor and cleanup; don't put it under a generic command timeout or leave persistent servers on a shared host by default. If setup is missing, use `pnpm setup:qa` once when the machine has the scoped identity. If it can't run QA, preserve the branch and use `t3_thread_handoff` with the remaining work to a linked, prepared machine. Check that the destination is available; never substitute copied-data Preview.
 
 The steps below are reference for feature acceptance, custom journeys, writes and maintenance. Read the [feature map](features/README.md) and the matching recipe when the change touches a mapped feature.
 

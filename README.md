@@ -233,6 +233,8 @@ pnpm convex:codegen      # Regenerate Convex API/types
 pnpm convex:deploy       # Deploy Convex backend
 ```
 
+App typechecks generate Next.js route types without running a production build. For a cached, targeted check use `pnpm exec turbo run typecheck --filter=@school/admin --concurrency=1`. This does not replace a release build, tests or browser verification. On Akanni, see the [operator guide](docs/operations/akanni.md) before starting memory-heavy work.
+
 Run one app directly:
 
 ```bash
