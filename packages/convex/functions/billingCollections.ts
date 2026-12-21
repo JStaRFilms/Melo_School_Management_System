@@ -263,7 +263,7 @@ export const getStudentTermFees = query({
   },
 });
 
-/** Bounded per-student applied fee totals for one authorized household in a term and currency. */
+/** Bounded per-student issued fee totals for one authorized household in a term and currency. */
 export const getFamilyTermAppliedFees = query({
   args: { ...scope, anchorStudentId: v.id("students") },
   returns: v.object({
@@ -272,6 +272,8 @@ export const getFamilyTermAppliedFees = query({
       studentId: v.id("students"),
       hasIssuedInvoices: v.boolean(),
       collectedMinor: v.number(),
+      outstandingMinor: v.number(),
+      billedMinor: v.number(),
     })),
   }),
   handler: async (ctx, { schoolId, anchorStudentId, sessionId, termId, currency }) => {
@@ -327,6 +329,8 @@ export const getFamilyTermAppliedFees = query({
           studentId: student._id,
           hasIssuedInvoices: issued.length > 0,
           collectedMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.amountPaid), 0),
+          outstandingMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.balanceDue), 0),
+          billedMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.totalAmount), 0),
         };
       }),
     );
