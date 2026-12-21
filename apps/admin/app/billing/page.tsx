@@ -58,7 +58,7 @@ import { useBillingSortPreferences } from "./hooks/useBillingSortPreferences";
 import type { BillingSettingsDraft, DashboardFilters, FeePlanApplicationDraft, FeePlanSortKey, InvoiceSortKey, PaymentSortKey, PaystackGatewayConfigDraft } from "./types";
 import { buildBillingSettingsDraft, duplicateFeePlan, initialBillingSettingsDraft, initialFeePlanApplicationDraft, initialFeePlanDraft, initialPaystackGatewayConfigDraft, matchesSearch, sortFeePlans, sortInvoiceRows, sortPaymentRows, toggleSortDirection } from "./utils";
 
-const billingDescription: Record<BillingTab, string> = {
+const billingDescription: Record<Exclude<BillingTab, "guide">, string> = {
   overview: "A snapshot of invoices, balances and recorded payment activity.",
   invoices: "Find a learner's invoice and see what is still due.",
   payments: "Record and review school fee payments.",
@@ -67,7 +67,6 @@ const billingDescription: Record<BillingTab, string> = {
   approvals: "Review requests to reduce unpaid fees.",
   "my-requests": "Track the fee reductions you requested.",
   sponsors: "Review sponsor deposits, credit and allocations.",
-  guide: "How billing and payments work for your school.",
 };
 
 const unfiltered: DashboardFilters = { classId: "", sessionId: "", termId: "", status: "", search: "" };
@@ -609,8 +608,10 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     <div id="settings" className={workspaceContentClass}>
       {context ? <ClassWorkspaceContext {...context} eyebrow="Finance / Billing & Invoices" actions={
         <Link href="/billing" className={workspaceControlClass}>All-school Billing</Link>
-      } /> : <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
-        title="Billing & Invoices" description={billingDescription[tab]} />}
+      } /> : tab === "guide" ? <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing</>}
+        className="[&_h1]:text-2xl min-[721px]:[&_h1]:text-3xl" title="Billing guide" description="How school fees, payments and payouts work." />
+        : <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
+          title="Billing & Invoices" description={billingDescription[tab]} />}
       {!context && canManageFeePlans && !feePlanCopy && inspector?.kind !== "plan" && (
         <PersistentFormDraftControls draft={persistentFeePlanDraft} formTitle="fee plan" isDirty={feePlanDirty} onDiscard={discardFeePlan}
           excludedFieldsNotice="The draft saves your fee settings and bank account choice, not bank details or payment records." />
