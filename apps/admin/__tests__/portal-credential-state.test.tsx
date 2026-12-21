@@ -13,12 +13,12 @@ const props = { title: "Portal access", userId: "user-one", userName: "Synthetic
 
 it("reopens persisted provisioned state and actual login without a password replay or action", () => {
   render(<PortalCredentialPanel {...props} />);
-  expect(screen.getByText("Provisioned")).toBeInTheDocument();
+  expect(screen.getByText("Access set up")).toBeInTheDocument();
   expect(screen.getByText("stable@school.local")).toBeInTheDocument();
   expect(screen.getByText("stable@school.local").className).toContain("break-all");
   expect(screen.getByRole("button", { name: "Copy login ID" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Reset password" })).toBeEnabled();
-  expect(screen.getByLabelText("Temporary Password")).toHaveValue("");
+  expect(screen.getByLabelText("Temporary password")).toHaveValue("");
   expect(mocks.action).not.toHaveBeenCalled();
 });
 
@@ -34,24 +34,24 @@ it("shows query failure rather than claiming unprovisioned", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   render(<PortalCredentialPanel {...props} />);
   expect(screen.getByRole("alert")).toHaveTextContent("Could not check portal access.");
-  expect(screen.queryByText("Not provisioned")).not.toBeInTheDocument();
+  expect(screen.queryByText("Not set up")).not.toBeInTheDocument();
 });
 
 it.each(["set another password", "change target"])("clears a successful credential before staff %s", async (nextStep) => {
   mocks.action.mockResolvedValue({ userId: "user-one", email: "stable@school.local", temporaryPassword: "CurrentOnly!123", operationId: "op-one" });
   const view = render(<PortalCredentialPanel {...props} />);
-  fireEvent.change(screen.getByLabelText("Temporary Password"), { target: { value: "CurrentOnly!123" } });
+  fireEvent.change(screen.getByLabelText("Temporary password"), { target: { value: "CurrentOnly!123" } });
   fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
   await screen.findByText("CurrentOnly!123");
   expect(screen.getByRole("button", { name: "Copy login ID" })).toBeEnabled();
   expect(mocks.action).toHaveBeenCalledWith({ userId: "user-one", temporaryPassword: "CurrentOnly!123", requestKey: expect.any(String) });
   if (nextStep === "set another password") {
-    fireEvent.click(screen.getByRole("button", { name: "Set Another Temporary Password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set another temporary password" }));
   } else {
     view.rerender(<PortalCredentialPanel {...props} userId="user-two" />);
   }
   await waitFor(() => expect(screen.queryByText("CurrentOnly!123")).not.toBeInTheDocument());
-  expect(screen.getByLabelText("Temporary Password")).toHaveValue("");
+  expect(screen.getByLabelText("Temporary password")).toHaveValue("");
 });
 
 it("shows self-managed forgot-password guidance instead of admin reset form for self-managed provisioned accounts", () => {

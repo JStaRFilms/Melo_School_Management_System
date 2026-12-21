@@ -14,6 +14,7 @@ import {
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
+import { workspaceIdentityLinkClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import {
@@ -57,8 +58,11 @@ function actionButtonClass(action: Action) {
 
 export function StudentLifecyclePanel({
   profile,
+  historyOpen = false,
 }: {
   profile: StudentLifecycleProfile;
+  /** Expand enrollment periods and history on first render. */
+  historyOpen?: boolean;
 }) {
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
@@ -105,7 +109,7 @@ export function StudentLifecyclePanel({
               Read-only source-school record. The source account remains archived. Use the transfer workflow for any reversal.
             </p>
             <Link
-              className="inline-flex items-center font-semibold text-brand-primary underline-offset-2 hover:underline"
+              className={`${workspaceIdentityLinkClass} inline-flex min-h-11 items-center font-semibold`}
               href="/academic/students/transfers"
             >
               Open transfer workflow
@@ -147,6 +151,7 @@ export function StudentLifecyclePanel({
         <StudentEnrollmentHistory
           studentId={profile._id}
           inactive={profile.enrollmentStatus !== "active"}
+          defaultOpen={historyOpen}
         />
       )}
 
@@ -207,9 +212,11 @@ export function StudentLifecyclePanel({
 export function StudentEnrollmentHistory({
   studentId,
   inactive,
+  defaultOpen = false,
 }: {
   studentId: Id<"students">;
   inactive: boolean;
+  defaultOpen?: boolean;
 }) {
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
@@ -228,7 +235,7 @@ export function StudentEnrollmentHistory({
   if (!allowed) return null;
 
   return (
-    <details className="group rounded-xl border border-ui-border bg-ui-surface-subtle">
+    <details open={defaultOpen} className="group rounded-xl border border-ui-border bg-ui-surface-subtle">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-semibold text-ui-fg hover:text-ui-fg">
         <span className="inline-flex items-center gap-2">
           <History className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />

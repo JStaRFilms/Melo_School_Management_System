@@ -16,11 +16,31 @@ type Binding = Infer<typeof billingEmailBinding>;
 export const maxNoticeInvoices = 100;
 export const maxNoticeRecipients = 150;
 
-// Release only after guardians can manage their choices in Family Portal and the complete path is reviewed.
-export const billingNoticeDeliveryEnabled: boolean = false;
 export const isContributionNotice = (kind: string) => kind === "required_contribution" || kind === "optional_contribution";
 export const isBillingNotice = (kind: string): kind is BillingNoticeKind => billingNoticeKinds.some(candidate => candidate === kind);
-export const billingNoticeUnavailable = "Billing emails are not available to send yet.";
+// Event contribution notices remain preview-only until their separate send flow is approved.
+export const billingNoticeTemplateReleased = (kind: string) => isBillingNotice(kind) && !isContributionNotice(kind);
+export const billingNoticeUnavailable = "Billing emails are turned off or paused. Check Billing Settings before sending.";
+
+export function readBillingEmailSettings(ctx: QueryCtx, schoolId: Id<"schools">) {
+  return ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();
+}
+
+export function billingEmailsPaused() {
+  return process.env.MELO_BILLING_EMAILS_DISABLED === "true";
+}
+
+export async function billingNoticeDeliveryState(ctx: QueryCtx, schoolId: Id<"schools">) {
+  const settings = await readBillingEmailSettings(ctx, schoolId);
+  const billingEmailsEnabled = settings?.billingEmailsEnabled === true;
+  const paused = billingEmailsPaused();
+  return { billingEmailsEnabled, paused, deliveryEnabled: billingEmailsEnabled && !paused,
+    revision: settings?.billingEmailsRevision ?? 0 };
+}
+
+export async function isBillingNoticeDeliveryEnabled(ctx: QueryCtx, schoolId: Id<"schools">) {
+  return (await billingNoticeDeliveryState(ctx, schoolId)).deliveryEnabled;
+}
 
 export function noticeInvoiceVersion(invoice: Doc<"studentInvoices">) {
   return JSON.stringify([invoiceVersion(invoice), invoice.studentId, invoice.feePlanApplicationId, invoice.issuedAt, invoice.revokedAt, invoice.dueDate]);
@@ -40,9 +60,9 @@ async function guardianConsent(ctx: QueryCtx, kind: BillingNoticeKind, schoolId:
   ]);
   const category = kind === "bill_cancelled" ? "new_bill"
     : kind === "new_bill" || kind === "fee_reminder" ? kind : "school_contributions";
-  const choice = preferences.length === 1 ? preferences[0].choices[category] : undefined;
   if (!user || user.schoolId !== schoolId || user.isArchived || user.role === "student" || !user.personId || !user.authTokenIdentifier ||
-    normalizeDeliverableEmail(user.email) !== email || !choice?.enabled || choice.address !== email) return null;
+    normalizeDeliverableEmail(user.email) !== email || preferences.length > 1) return null;
+  const choice = preferences[0]?.choices[category];
   const personId = user.personId;
   const [person, memberships, identities] = await Promise.all([
     ctx.db.get("persons", personId),
@@ -54,7 +74,19 @@ async function guardianConsent(ctx: QueryCtx, kind: BillingNoticeKind, schoolId:
     memberships.length !== 1 || memberships[0].status !== "active" || memberships[0].legacyUserId !== id) return null;
   try { if (await getPortalRole(ctx, user) !== "parent") return null; }
   catch (error) { if (error instanceof ConvexError) return null; throw error; }
-  return { personId, preferenceRevision: choice.revision };
+  return { personId, preferenceRevision: choice?.revision ?? 0,
+    enabled: guardianBillingEmailEnabled(category, choice, email), optedOut: choice?.enabled === false };
+}
+
+export function guardianBillingEmailEnabled(
+  category: keyof Doc<"guardianBillingEmailChoices">["choices"],
+  choice: { enabled: boolean; address: string } | undefined,
+  confirmedAddress: string | undefined,
+) {
+  if (!confirmedAddress) return false;
+  if (!choice) return category !== "school_contributions";
+  // Choices to turn emails off survive address changes; re-enabling requires a confirmed address.
+  return choice.enabled && choice.address === confirmedAddress;
 }
 
 export function noticeAudience(ctx: QueryCtx, schoolId: Id<"schools">, kind: BillingNoticeKind, invoices: Doc<"studentInvoices">[]) {
@@ -77,11 +109,12 @@ export async function scopedNoticeAudience(ctx: QueryCtx, schoolId: Id<"schools"
     const byUser = new Map(users.map((id, i) => [id, consents[i]]));
     const bindings = links.flatMap(({ userId, familyId, studentId }) => {
       const consent = byUser.get(userId);
-      if (!consent || !familyId) return [];
-      return (byStudent.get(studentId) ?? []).map((target): Binding => ({ ...consent,
+      if (!consent?.enabled || !familyId) return [];
+      return (byStudent.get(studentId) ?? []).map((target): Binding => ({ personId: consent.personId, preferenceRevision: consent.preferenceRevision,
         ...(target.invoiceId ? { invoiceId: target.invoiceId } : { studentId }), guardianId: userId, familyId }));
     });
-    return { email, users, bindings: consents.every(Boolean) ? bindings : [], recipient: links[0] };
+    const optedOut = users.filter(id => byUser.get(id)?.optedOut);
+    return { email, users, optedOut, bindings: consents.every(consent => consent?.enabled) ? bindings : [], recipient: links[0] };
   }));
 }
 
@@ -90,9 +123,12 @@ export async function eligibleBillingDeliveries(ctx: QueryCtx,
   if (!deliveries.length) return [];
   const snapshot = campaign.billingNoticeSnapshot;
   if (!snapshot || snapshot.invoices.length > maxNoticeInvoices) return [];
-  const school = await ctx.db.get("schools", campaign.schoolId);
+  const [school, delivery] = await Promise.all([
+    ctx.db.get("schools", campaign.schoolId), billingNoticeDeliveryState(ctx, campaign.schoolId),
+  ]);
   const features = resolveSchoolModuleFeatures(school?.features);
   if (school?.status !== "active" || !features.billing || !features.collectionsV2 || !features.familyPortal ||
+    !delivery.deliveryEnabled || snapshot.settingsRevision !== delivery.revision ||
     !matchesBillingNoticeMessage(campaign, school, kind)) return [];
   const unchanged = new Set<Id<"studentInvoices"> | Id<"students">>();
   let targets: { studentId: Id<"students">; invoiceId?: Id<"studentInvoices"> }[];
@@ -139,7 +175,7 @@ export async function eligibleBillingDeliveries(ctx: QueryCtx,
     // Never let an opt-out on a shared mailbox be bypassed by choosing another guardian.
     const allChoicesCurrent = (await Promise.all([...priorGuardians].map(async id => {
       const currentChoice = await guardianConsent(ctx, kind, campaign.schoolId, id, delivery.recipientEmail);
-      return currentChoice && reviewed.some(binding => binding.guardianId === id && binding.personId === currentChoice.personId &&
+      return currentChoice?.enabled && reviewed.some(binding => binding.guardianId === id && binding.personId === currentChoice.personId &&
         binding.preferenceRevision === currentChoice.preferenceRevision);
     }))).every(Boolean);
     if (delivery.schoolId === campaign.schoolId && allChoicesCurrent && row?.users.every(id => priorGuardians.has(id)) &&

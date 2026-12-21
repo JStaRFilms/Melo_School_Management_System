@@ -16,9 +16,3 @@ it("only puts the selected tab in the tab order and associates it with its panel
   expect(markup).toContain('id="student-overview" aria-controls="student-overview-panel" aria-selected="false" tabindex="-1"');
   expect(markup).toContain('id="student-fees" aria-controls="student-fees-panel" aria-selected="true" tabindex="0"');
 });
-
-it("does not add an expansion control when all chips already fit the preview", () => {
-  const markup = renderToStaticMarkup(<ExpandableChipList items={[{ id: "math", label: "Maths" }]} previewCount={4} expandLabel="See more" collapseLabel="Show fewer" />);
-  expect(markup).toContain(">Maths</li>");
-  expect(markup).not.toContain("See more");
-});

@@ -43,6 +43,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### Billing email rollout
+
+- **Branch:** `feat/v2-billing-emails-preferences-and-toggle`.
+- **Decision:** Verify with schema, Convex integration, and component tests. This task forbids dev servers and deployment; no live email or hosted browser check is authorized.
+- **Follow-up:** Run the [billing email browser acceptance checks](../features/ParentEmailNotifications.md#billing-email-browser-acceptance) on isolated synthetic QA before enabling any live school.
+
 #### Admin subscription records (#294)
 
 - **Branch:** `feat/v2-subscription-records`.
@@ -156,3 +162,19 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Rule overridden:** Browser verification for `OldestFirstCheckoutReview` and end-to-end multi-bill / multi-term oldest-first Paystack checkout.
 - **Risk:** Automated tests do not verify phone layout, native modal keyboard focus, or live Paystack redirect behavior in a real browser.
 - **Decision and follow-up:** Verify with focused Convex integration tests, schema coverage checks, React Testing Library UI tests, TypeScript, ESLint, and theme token audits for the `v2` PR. Defer browser QA to isolated QA before rollout. No dev server, deployment, or live payment changes are part of this work.
+
+### DEV-004 — Guardian default for billing emails
+
+- **Branch:** `feat/v2-billing-emails-preferences-and-toggle`.
+- **Rule overridden:** The prior [billing email release plan](../features/ParentEmailNotifications.md#school-billing-emails-03g) required each guardian to opt in to an email category.
+- **Risk raised:** A verified guardian with no saved preference can receive a notice once the school enables billing email.
+- **Human decision:** Use guardian opt-out for bill updates and fee reminders. Schools must still enable sending, staff must review each send, and saved opt-outs remain in force. School contribution preferences remain opt-in and their notices are not released by this change.
+- **Reversibility:** Turn sending off by school or pause it for all schools with `MELO_BILLING_EMAILS_DISABLED=true`. Restore strict opt-in by changing the default for an absent choice. Stored choices do not need a data migration.
+- **Audit status:** Pending review.
+
+### DEV-003 — Pilot UI walkthrough after deployment
+
+- **Date and scope:** 2026-12-17, `release/pilot-ui-93e5353b`, Pilot Admin, Portal, Platform and Teacher only.
+- **Rule overridden:** For this release only, defer the agent browser checks in `AGENTS.md` and `verify-melo` until after Pilot deployment. DEV-002 alone did not authorize this.
+- **Decision:** Architecture recommended isolated QA first because automated tests cannot establish phone layout, keyboard focus or Gate recovery. John requested deployment to Pilot for his own walkthrough. The walkthrough remains open. No Production or Preview deployment, backend change or live test writes are authorized by this exception.
+- **Follow-up:** Check the affected phone and desktop workflows, restricted roles, Gate expiry and recovery. Use the previous verified Pilot deployment for each affected app if rollback is approved. Normal QA requirements resume on the next release.
