@@ -68,7 +68,9 @@ export default function AdminDashboardPage() {
   const activeTerm = terms?.find(item => item.isActive);
   const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewClasses ? { schoolId } : "skip");
   const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { schoolId, fromTimestamp: eventsFromTimestamp } : "skip");
-  const billing = useQuery(api.functions.billing.getBillingDashboard, canViewBilling ? { schoolId } : "skip");
+  const billing = useQuery(api.functions.billing.getBillingDashboard,
+    // Home never renders payment attempts or gateway events; their counts still arrive in the summary.
+    canViewBilling ? { schoolId, omitDiagnosticRows: true } : "skip");
   const focus = getAdminHomeFocus(access);
   const admissionsSchoolId = focus === "admissions" && access?.state === "ready" && access.membership && canOpen("/admin/admissions") && can("enrollment.applications.list")
     ? access.branch.schoolId as Id<"schools"> : undefined;

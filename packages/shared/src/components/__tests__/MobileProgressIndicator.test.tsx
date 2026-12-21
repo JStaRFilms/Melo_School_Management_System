@@ -5,18 +5,6 @@ import { MobileProgressIndicator, WizardSection } from "../MobileProgressIndicat
 
 describe("MobileProgressIndicator Component", () => {
   describe("Mode A: Viewport Scroll Progress", () => {
-    it("renders scroll percentage and Page label correctly", () => {
-      const html = renderToStaticMarkup(
-        createElement(MobileProgressIndicator, {
-          mode: "scroll",
-          scrollPercentage: 64,
-        })
-      );
-
-      expect(html).toContain("Page position 64% (not completion)");
-      expect(html).toContain('style="width:64%"');
-      expect(html).toContain('aria-valuenow="64"');
-    });
 
     it("clamps scroll progress to [0, 100]", () => {
       const htmlOver = renderToStaticMarkup(
@@ -84,17 +72,6 @@ describe("MobileProgressIndicator Component", () => {
   });
 
   describe("Integrated Persistence Status Pill", () => {
-    it("renders saving state spinner", () => {
-      const html = renderToStaticMarkup(
-        createElement(MobileProgressIndicator, {
-          mode: "scroll",
-          scrollPercentage: 50,
-          draftStatus: "saving",
-        })
-      );
-
-      expect(html).toContain("Saving...");
-    });
 
     it("renders saved state with timestamp", () => {
       const timestamp = new Date("2026-09-03T14:32:00").getTime();

@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { BillingNoticeReview } from "../app/billing/components/BillingNoticeReview";
 
@@ -21,9 +21,11 @@ const quote = {
   invoices: [{ invoiceId: "invoice", number: "INV-1", state: "eligible" }, { invoiceId: "paid", number: "INV-2", state: "cleared" }],
   eligibleCount: 1, recipientCount: 1, guardianCount: 2, skippedStudentCount: 0, remainingDailyQuota: 30,
   subject: "Reminder: school fees are outstanding", body: "Sign in to the Family Portal to check your current balance and payment options.",
-  senderName: "Maple Campus", emailConfigured: true, deliveryEnabled: false, reviewedVersion: "scope-version",
+  senderName: "Maple Campus", emailConfigured: true, billingEmailsEnabled: false, deliveryEnabled: false, paused: false,
+  optedOutGuardianCount: 0, reviewedVersion: "scope-version",
 };
 
+afterEach(cleanup);
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -32,13 +34,17 @@ beforeEach(() => {
 });
 
 it("uses the server's reminder scope and review counts without enabling delivery", async () => {
-  render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" onClose={() => undefined} />);
+  mocks.preview.mockResolvedValue({ ...quote, optedOutGuardianCount: 2 });
+  render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" canConfigure onClose={() => undefined} />);
   const dialog = within(screen.getByRole("dialog", { name: "Review outstanding-fee reminder" }));
   fireEvent.change(dialog.getByLabelText("Term"), { target: { value: "term" } });
   fireEvent.change(dialog.getByLabelText("Class"), { target: { value: "class" } });
   fireEvent.click(dialog.getByRole("button", { name: "Preview invoices and recipients" }));
   expect(await dialog.findByRole("button", { name: "Queue 1 email" })).toBeDisabled();
-  expect(dialog.getByRole("status")).toHaveTextContent("Billing emails are not available to send yet.");
+  expect(dialog.getByRole("status")).toHaveTextContent("Billing emails are turned off for this school.");
+  expect(dialog.getByRole("link", { name: "Billing Settings" })).toHaveAttribute("href", "/billing#settings");
+  const audience = within(dialog.getByRole("region", { name: "Who can receive this email" }));
+  expect(audience.getByText("Guardians who turned off these emails").parentElement).toHaveTextContent("2");
   expect(dialog.getByText("Balance cleared")).toBeInTheDocument();
   expect(mocks.preview.mock.calls[0][1]).toEqual({ schoolId, kind: "fee_reminder", scope: { kind: "class", classId: "class", termId: "term" }, utcDate: expect.any(String) });
   expect(mocks.queue).not.toHaveBeenCalled();
@@ -50,8 +56,19 @@ it("reviews exactly the completed issue batch without queueing or changing the b
   render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" source={source} onClose={() => undefined} />);
   expect(screen.getByRole("status")).toHaveTextContent("Reviewing invoices and recipients");
   expect(await screen.findByText("Invoices that already existed")).toBeInTheDocument();
+  expect(screen.queryByText("Guardians who turned off these emails")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Billing Settings" })).not.toBeInTheDocument();
   expect(mocks.preview.mock.calls[0][1]).toEqual({ schoolId, kind: "new_bill", scope: source, utcDate: expect.any(String) });
   expect(mocks.queue).not.toHaveBeenCalled();
+});
+
+it("distinguishes an emergency pause from a school that has not enabled sending", async () => {
+  const source = { kind: "invoice" as const, invoiceId: "invoice" as Id<"studentInvoices"> };
+  mocks.preview.mockResolvedValue({ ...quote, billingEmailsEnabled: true, paused: true });
+  render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" source={source} canConfigure onClose={() => undefined} />);
+  expect(await screen.findByText("Sending billing emails is paused. Try again later.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Queue 1 email" })).toBeDisabled();
+  expect(screen.queryByRole("link", { name: "Billing Settings" })).not.toBeInTheDocument();
 });
 
 it("opens an invoice reminder with a preview and queues only the refreshed review", async () => {

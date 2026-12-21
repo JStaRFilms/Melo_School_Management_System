@@ -1266,15 +1266,40 @@ it.each([
   } : undefined);
   render(<BillingPage />);
   fireEvent.click(screen.getByRole("button", { name: "Billing guide" }));
-  const setup = within(screen.getByRole("region", { name: "Routing and Test or Live" }));
-  expect(setup.getAllByText(routing)).toHaveLength(2);
-  expect(setup.getByText(mode === "live" ? "Live" : "Test", { exact: true })).toBeVisible();
-  expect(setup.getByText(description)).toBeVisible();
+  const setup = screen.getByRole("region", { name: "Current school billing setup" });
+  expect(setup).toHaveClass("bg-ui-surface-subtle");
+  expect(within(setup).getByText(routing)).toHaveClass("text-ui-fg");
+  expect(within(setup).getByText(mode === "live" ? "Live" : "Test", { exact: true })).toBeVisible();
+  expect(within(setup).getByText("Online fee payments are turned off.")).toBeVisible();
+  expect(within(setup).queryByRole("button")).not.toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Payment routing" })).getByText(description)).toBeVisible();
   expect(screen.getByText(/does not prove that the bank received a payout/)).toBeVisible();
-  expect(screen.getByText(/billing emails are not available/i)).toBeVisible();
+  expect(screen.getByText(/billing emails are turned off or paused/i)).toBeVisible();
   expect(screen.queryByText(/ACCT_|sk_(test|live)_/)).toBeNull();
 });
 
+it("gives the Billing guide its own heading and jump links without implying a setup while loading", () => {
+  render(<BillingPage />);
+  expect(screen.getByRole("heading", { level: 1, name: "Billing & Invoices" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Billing guide" }));
+  expect(screen.getByRole("heading", { level: 1, name: "Billing guide" })).toBeVisible();
+  expect(screen.queryByRole("heading", { level: 1, name: "Billing & Invoices" })).not.toBeInTheDocument();
+  const setup = within(screen.getByRole("region", { name: "Current school billing setup" }));
+  expect(setup.getByRole("status")).toHaveTextContent("Checking this school's payment setup");
+  expect(setup.queryByText("Test")).not.toBeInTheDocument();
+  expect(setup.queryByText("Live")).not.toBeInTheDocument();
+
+  const links = within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("link");
+  expect(links).toHaveLength(6);
+  for (const link of links) {
+    const heading = screen.getByRole("heading", { level: 2, name: link.textContent ?? "" });
+    expect(link).toHaveAttribute("href", `#${heading.id}`);
+    expect(link).toHaveClass("text-ui-accent-fg");
+    expect(link).not.toHaveClass("bg-ui-surface");
+  }
+  expect(screen.getByRole("link", { name: "Open Collections" })).toHaveAttribute("href", "/billing/collections");
+  expect(screen.queryByRole("link", { name: "View settlement records" })).not.toBeInTheDocument();
+});
 
 it("opens cancellation on the invoice's exact batch and confirms only the reviewed version", async () => {
   mocks.capabilities.push("finance.fee_plans.manage", "finance.invoices.issue");

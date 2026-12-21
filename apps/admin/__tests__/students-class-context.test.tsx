@@ -143,8 +143,8 @@ it("returns from phone editing to the selected row at the same scroll position w
   mocks.isMobile = true;
   render(<main><StudentEditorPage /></main>);
   const scroller = screen.getByRole("main");
-  const search = screen.getByRole("searchbox", { name: "Search students" });
-  const filter = screen.getByLabelText("Enrollment filter");
+  const search = screen.getByRole("searchbox", { name: "Find a student" });
+  const filter = screen.getByLabelText("Enrollment status");
   fireEvent.change(filter, { target: { value: "suspended" } });
   fireEvent.change(search, { target: { value: "Kuro" } });
   const student = screen.getByRole("button", { name: /Naya Kuro/ });
@@ -153,7 +153,7 @@ it("returns from phone editing to the selected row at the same scroll position w
   const editor = await screen.findByRole("region", { name: "Student editor" });
   expect(editor).toHaveFocus();
   expect(within(editor).getByPlaceholderText("First name")).toHaveValue("Naya");
-  expect(screen.queryByRole("searchbox", { name: "Search students" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("searchbox", { name: "Find a student" })).not.toBeInTheDocument();
   expect(scroller.scrollTop).toBe(0);
 
   const back = screen.getByRole("button", { name: "Back to directory" });
@@ -164,11 +164,36 @@ it("returns from phone editing to the selected row at the same scroll position w
   fireEvent.click(back);
   await waitFor(() => expect(student).toHaveFocus());
   expect(student).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("searchbox", { name: "Search students" })).toBe(search);
+  expect(screen.getByRole("searchbox", { name: "Find a student" })).toBe(search);
   expect(search).toHaveValue("Kuro");
   expect(filter).toHaveValue("suspended");
   expect(scroller.scrollTop).toBe(320);
   expect(window.location.search).toBe(`?${scope}&studentId=learner`);
+});
+
+it("opens the editor on a selected tab with a class-aware back link and guards tab departures", async () => {
+  routeTo(`${scope}&studentId=learner`);
+  const view = render(<StudentEditorPage />);
+  expect(screen.getByRole("heading", { level: 1, name: "Student editor" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Student record" })).toHaveTextContent("Naya Kuro");
+  expect(screen.queryByRole("region", { name: "Subject assignment context" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Term for related pages")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to class" })).toHaveAttribute("href", "/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first");
+  expect(screen.getByRole("region", { name: "Student directory" })).toHaveTextContent("Primary 4 A · 2026/27");
+  const identity = screen.getByRole("tab", { name: "Identity & photo" });
+  const family = screen.getByRole("tab", { name: "Parents & contacts" });
+  expect(identity).toHaveAttribute("aria-selected", "true");
+  mocks.requestDeparture.mockResolvedValueOnce(false);
+  fireEvent.click(family);
+  await waitFor(() => expect(mocks.requestDeparture).toHaveBeenCalledWith({ kind: "close" }));
+  expect(identity).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(family);
+  await waitFor(() => expect(family).toHaveAttribute("aria-selected", "true"));
+  expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "student-editor-family");
+
+  routeTo("schoolId=school&sessionId=old&classId=&studentId=learner");
+  view.rerender(<StudentEditorPage />);
+  expect(screen.getByRole("link", { name: "Back to students" })).toHaveAttribute("href", "/academic/students?schoolId=school&sessionId=old&termId=first");
 });
 
 it.each([
@@ -203,7 +228,7 @@ it.each(["mobile", "desktop"])("opens the same read-only profile drawer from the
   expect(table).toBeInTheDocument();
   expect(within(dialog).getByRole("link", { name: "Edit student profile" })).toHaveAttribute("href",
     "/academic/students/edit?schoolId=school&classId=p4&sessionId=old&termId=first&studentId=learner");
-  expect(within(dialog).queryByLabelText("First Name")).not.toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("First name")).not.toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(dialog).not.toBeInTheDocument();
