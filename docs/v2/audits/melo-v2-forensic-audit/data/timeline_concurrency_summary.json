@@ -1,0 +1,599 @@
+{
+  "timezone": "Africa/Lagos (WAT, UTC+1)",
+  "kickoff_meeting_wat": "2026-11-28T15:02:00+01:00",
+  "first_ai_planning_wat": "2026-11-29T00:56:34+01:00",
+  "first_v2_design_wat": "2026-11-29T01:44:42+01:00",
+  "first_v2_commit_wat": "2026-11-29T16:02:05+01:00",
+  "last_v2_release_wat": "2026-12-21T15:42:34+01:00",
+  "calendar_days_from_kickoff": 23.028,
+  "calendar_days_from_first_ai": 22.615,
+  "active_days_ai_or_git": 20,
+  "active_days_human": 20,
+  "inactive_days": [
+    "2026-11-28",
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-19"
+  ],
+  "human_active_time": {
+    "threshold_5m": {
+      "sessions": 382,
+      "active_minutes_strict": 992.9,
+      "active_minutes_with_entry": 1374.9,
+      "longest_session_minutes": 24.1,
+      "longest_session_start_wat": "2026-12-04T18:49:02.559000+01:00",
+      "longest_session_end_wat": "2026-12-04T19:13:10.388000+01:00"
+    },
+    "threshold_15m": {
+      "sessions": 205,
+      "active_minutes_strict": 2332.3,
+      "active_minutes_with_entry": 2537.3,
+      "longest_session_minutes": 108.1,
+      "longest_session_start_wat": "2026-12-11T03:07:56.432000+01:00",
+      "longest_session_end_wat": "2026-12-11T04:56:02.340000+01:00"
+    },
+    "threshold_30m": {
+      "sessions": 128,
+      "active_minutes_strict": 3898.9,
+      "active_minutes_with_entry": 4026.9,
+      "longest_session_minutes": 187.6,
+      "longest_session_start_wat": "2026-12-05T18:00:54.079000+01:00",
+      "longest_session_end_wat": "2026-12-05T21:08:29.174000+01:00"
+    }
+  },
+  "agent_concurrency_all_runs": {
+    "peak": 8,
+    "peak_at_wat": "2026-12-15T12:07:59.947000+01:00",
+    "avg_when_active": 1.509,
+    "union_ms": 447379129,
+    "aggregate_ms": 674913444,
+    "parallel_ms": 162013575,
+    "sequential_ms": 285365554,
+    "union_hrs": 124.27,
+    "aggregate_hrs": 187.48,
+    "parallel_hrs": 45.0,
+    "sequential_hrs": 79.27
+  },
+  "agent_concurrency_parent_runs": {
+    "union_hrs": 93.67,
+    "aggregate_hrs": 123.38,
+    "peak": 6
+  },
+  "agent_concurrency_child_runs": {
+    "union_hrs": 48.01,
+    "aggregate_hrs": 64.1,
+    "peak": 3
+  },
+  "hourly_wat": {
+    "0": {
+      "human_msgs": 38,
+      "runs": 76,
+      "requests": 1877,
+      "tokens": 390005843
+    },
+    "1": {
+      "human_msgs": 35,
+      "runs": 49,
+      "requests": 998,
+      "tokens": 203004378
+    },
+    "2": {
+      "human_msgs": 19,
+      "runs": 24,
+      "requests": 327,
+      "tokens": 79859712
+    },
+    "3": {
+      "human_msgs": 31,
+      "runs": 35,
+      "requests": 492,
+      "tokens": 109508909
+    },
+    "4": {
+      "human_msgs": 34,
+      "runs": 69,
+      "requests": 1310,
+      "tokens": 281600087
+    },
+    "5": {
+      "human_msgs": 12,
+      "runs": 49,
+      "requests": 1248,
+      "tokens": 226547316
+    },
+    "6": {
+      "human_msgs": 6,
+      "runs": 26,
+      "requests": 529,
+      "tokens": 112538878
+    },
+    "7": {
+      "human_msgs": 5,
+      "runs": 5,
+      "requests": 171,
+      "tokens": 24006481
+    },
+    "8": {
+      "human_msgs": 10,
+      "runs": 31,
+      "requests": 696,
+      "tokens": 157439342
+    },
+    "9": {
+      "human_msgs": 17,
+      "runs": 41,
+      "requests": 828,
+      "tokens": 127148408
+    },
+    "10": {
+      "human_msgs": 11,
+      "runs": 33,
+      "requests": 869,
+      "tokens": 150811197
+    },
+    "11": {
+      "human_msgs": 39,
+      "runs": 77,
+      "requests": 1837,
+      "tokens": 360208314
+    },
+    "12": {
+      "human_msgs": 52,
+      "runs": 96,
+      "requests": 2129,
+      "tokens": 423425010
+    },
+    "13": {
+      "human_msgs": 40,
+      "runs": 73,
+      "requests": 1081,
+      "tokens": 251193974
+    },
+    "14": {
+      "human_msgs": 48,
+      "runs": 101,
+      "requests": 2039,
+      "tokens": 437405907
+    },
+    "15": {
+      "human_msgs": 38,
+      "runs": 117,
+      "requests": 2525,
+      "tokens": 463239073
+    },
+    "16": {
+      "human_msgs": 27,
+      "runs": 71,
+      "requests": 1578,
+      "tokens": 292662454
+    },
+    "17": {
+      "human_msgs": 25,
+      "runs": 33,
+      "requests": 1058,
+      "tokens": 188771974
+    },
+    "18": {
+      "human_msgs": 30,
+      "runs": 44,
+      "requests": 1065,
+      "tokens": 187943220
+    },
+    "19": {
+      "human_msgs": 22,
+      "runs": 61,
+      "requests": 1104,
+      "tokens": 236978890
+    },
+    "20": {
+      "human_msgs": 41,
+      "runs": 73,
+      "requests": 1607,
+      "tokens": 289089668
+    },
+    "21": {
+      "human_msgs": 37,
+      "runs": 74,
+      "requests": 1664,
+      "tokens": 328805450
+    },
+    "22": {
+      "human_msgs": 57,
+      "runs": 123,
+      "requests": 2312,
+      "tokens": 408882446
+    },
+    "23": {
+      "human_msgs": 28,
+      "runs": 72,
+      "requests": 1408,
+      "tokens": 246212354
+    }
+  },
+  "daily_timeline": [
+    {
+      "wat_date": "2026-11-28",
+      "human_msgs": 0,
+      "human_active_min_15m": 0.0,
+      "agent_runs": 0,
+      "agent_wall_clock_hrs": 0.0,
+      "agent_aggregate_hrs": 0.0,
+      "peak_concurrency": 0,
+      "requests": 0,
+      "total_tokens": 0,
+      "api_cost_usd": 0,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-11-29",
+      "human_msgs": 8,
+      "human_active_min_15m": 35.1,
+      "agent_runs": 19,
+      "agent_wall_clock_hrs": 1.05,
+      "agent_aggregate_hrs": 1.09,
+      "peak_concurrency": 4,
+      "requests": 68,
+      "total_tokens": 14985536,
+      "api_cost_usd": 10.6328,
+      "git_commits": 2,
+      "git_gross_add": 38116,
+      "git_app_source_add": 721,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-11-30",
+      "human_msgs": 0,
+      "human_active_min_15m": 0.0,
+      "agent_runs": 0,
+      "agent_wall_clock_hrs": 0.0,
+      "agent_aggregate_hrs": 0.0,
+      "peak_concurrency": 0,
+      "requests": 0,
+      "total_tokens": 0,
+      "api_cost_usd": 0,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-01",
+      "human_msgs": 0,
+      "human_active_min_15m": 0.0,
+      "agent_runs": 0,
+      "agent_wall_clock_hrs": 0.0,
+      "agent_aggregate_hrs": 0.0,
+      "peak_concurrency": 0,
+      "requests": 0,
+      "total_tokens": 0,
+      "api_cost_usd": 0,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-02",
+      "human_msgs": 4,
+      "human_active_min_15m": 21.0,
+      "agent_runs": 21,
+      "agent_wall_clock_hrs": 4.89,
+      "agent_aggregate_hrs": 5.23,
+      "peak_concurrency": 2,
+      "requests": 160,
+      "total_tokens": 35573441,
+      "api_cost_usd": 11.0877,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-03",
+      "human_msgs": 19,
+      "human_active_min_15m": 73.1,
+      "agent_runs": 46,
+      "agent_wall_clock_hrs": 2.74,
+      "agent_aggregate_hrs": 5.28,
+      "peak_concurrency": 4,
+      "requests": 1133,
+      "total_tokens": 146064736,
+      "api_cost_usd": 47.6006,
+      "git_commits": 1,
+      "git_gross_add": 65,
+      "git_app_source_add": 19,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-04",
+      "human_msgs": 91,
+      "human_active_min_15m": 301.9,
+      "agent_runs": 98,
+      "agent_wall_clock_hrs": 7.72,
+      "agent_aggregate_hrs": 10.49,
+      "peak_concurrency": 3,
+      "requests": 2100,
+      "total_tokens": 299169026,
+      "api_cost_usd": 78.4707,
+      "git_commits": 3,
+      "git_gross_add": 3410,
+      "git_app_source_add": 2323,
+      "prs_merged": 3
+    },
+    {
+      "wat_date": "2026-12-05",
+      "human_msgs": 65,
+      "human_active_min_15m": 238.4,
+      "agent_runs": 103,
+      "agent_wall_clock_hrs": 6.33,
+      "agent_aggregate_hrs": 9.06,
+      "peak_concurrency": 5,
+      "requests": 1982,
+      "total_tokens": 332281373,
+      "api_cost_usd": 103.3093,
+      "git_commits": 13,
+      "git_gross_add": 5567,
+      "git_app_source_add": 4081,
+      "prs_merged": 7
+    },
+    {
+      "wat_date": "2026-12-06",
+      "human_msgs": 51,
+      "human_active_min_15m": 195.5,
+      "agent_runs": 82,
+      "agent_wall_clock_hrs": 6.52,
+      "agent_aggregate_hrs": 10.65,
+      "peak_concurrency": 5,
+      "requests": 1845,
+      "total_tokens": 375391861,
+      "api_cost_usd": 123.8581,
+      "git_commits": 19,
+      "git_gross_add": 8479,
+      "git_app_source_add": 6531,
+      "prs_merged": 7
+    },
+    {
+      "wat_date": "2026-12-07",
+      "human_msgs": 1,
+      "human_active_min_15m": 2.0,
+      "agent_runs": 10,
+      "agent_wall_clock_hrs": 1.09,
+      "agent_aggregate_hrs": 1.82,
+      "peak_concurrency": 4,
+      "requests": 299,
+      "total_tokens": 61569274,
+      "api_cost_usd": 15.9317,
+      "git_commits": 3,
+      "git_gross_add": 340,
+      "git_app_source_add": 211,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-08",
+      "human_msgs": 9,
+      "human_active_min_15m": 30.6,
+      "agent_runs": 13,
+      "agent_wall_clock_hrs": 1.61,
+      "agent_aggregate_hrs": 1.74,
+      "peak_concurrency": 3,
+      "requests": 224,
+      "total_tokens": 34799445,
+      "api_cost_usd": 11.4221,
+      "git_commits": 2,
+      "git_gross_add": 83,
+      "git_app_source_add": 38,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-09",
+      "human_msgs": 11,
+      "human_active_min_15m": 23.1,
+      "agent_runs": 16,
+      "agent_wall_clock_hrs": 4.8,
+      "agent_aggregate_hrs": 5.97,
+      "peak_concurrency": 4,
+      "requests": 510,
+      "total_tokens": 122398959,
+      "api_cost_usd": 31.4035,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 2
+    },
+    {
+      "wat_date": "2026-12-10",
+      "human_msgs": 43,
+      "human_active_min_15m": 194.3,
+      "agent_runs": 153,
+      "agent_wall_clock_hrs": 5.71,
+      "agent_aggregate_hrs": 14.04,
+      "peak_concurrency": 7,
+      "requests": 1895,
+      "total_tokens": 437570005,
+      "api_cost_usd": 144.5538,
+      "git_commits": 17,
+      "git_gross_add": 18870,
+      "git_app_source_add": 12112,
+      "prs_merged": 6
+    },
+    {
+      "wat_date": "2026-12-11",
+      "human_msgs": 93,
+      "human_active_min_15m": 305.6,
+      "agent_runs": 165,
+      "agent_wall_clock_hrs": 16.48,
+      "agent_aggregate_hrs": 22.4,
+      "peak_concurrency": 4,
+      "requests": 3242,
+      "total_tokens": 647603784,
+      "api_cost_usd": 232.2266,
+      "git_commits": 23,
+      "git_gross_add": 6558,
+      "git_app_source_add": 5177,
+      "prs_merged": 11
+    },
+    {
+      "wat_date": "2026-12-12",
+      "human_msgs": 63,
+      "human_active_min_15m": 258.6,
+      "agent_runs": 198,
+      "agent_wall_clock_hrs": 13.17,
+      "agent_aggregate_hrs": 22.04,
+      "peak_concurrency": 7,
+      "requests": 4525,
+      "total_tokens": 1130082717,
+      "api_cost_usd": 366.9013,
+      "git_commits": 4,
+      "git_gross_add": 4465,
+      "git_app_source_add": 3028,
+      "prs_merged": 6
+    },
+    {
+      "wat_date": "2026-12-13",
+      "human_msgs": 35,
+      "human_active_min_15m": 105.8,
+      "agent_runs": 126,
+      "agent_wall_clock_hrs": 10.73,
+      "agent_aggregate_hrs": 19.32,
+      "peak_concurrency": 4,
+      "requests": 3970,
+      "total_tokens": 666060948,
+      "api_cost_usd": 141.7338,
+      "git_commits": 32,
+      "git_gross_add": 25974,
+      "git_app_source_add": 18881,
+      "prs_merged": 34
+    },
+    {
+      "wat_date": "2026-12-14",
+      "human_msgs": 62,
+      "human_active_min_15m": 177.7,
+      "agent_runs": 63,
+      "agent_wall_clock_hrs": 4.65,
+      "agent_aggregate_hrs": 6.0,
+      "peak_concurrency": 3,
+      "requests": 964,
+      "total_tokens": 233371432,
+      "api_cost_usd": 74.066,
+      "git_commits": 6,
+      "git_gross_add": 3571,
+      "git_app_source_add": 2024,
+      "prs_merged": 14
+    },
+    {
+      "wat_date": "2026-12-15",
+      "human_msgs": 75,
+      "human_active_min_15m": 326.0,
+      "agent_runs": 144,
+      "agent_wall_clock_hrs": 10.95,
+      "agent_aggregate_hrs": 18.49,
+      "peak_concurrency": 8,
+      "requests": 3179,
+      "total_tokens": 603601097,
+      "api_cost_usd": 153.5794,
+      "git_commits": 20,
+      "git_gross_add": 14329,
+      "git_app_source_add": 9421,
+      "prs_merged": 31
+    },
+    {
+      "wat_date": "2026-12-16",
+      "human_msgs": 36,
+      "human_active_min_15m": 133.8,
+      "agent_runs": 112,
+      "agent_wall_clock_hrs": 10.06,
+      "agent_aggregate_hrs": 13.38,
+      "peak_concurrency": 4,
+      "requests": 2592,
+      "total_tokens": 478634480,
+      "api_cost_usd": 130.3801,
+      "git_commits": 21,
+      "git_gross_add": 8043,
+      "git_app_source_add": 5045,
+      "prs_merged": 28
+    },
+    {
+      "wat_date": "2026-12-17",
+      "human_msgs": 19,
+      "human_active_min_15m": 52.7,
+      "agent_runs": 42,
+      "agent_wall_clock_hrs": 10.67,
+      "agent_aggregate_hrs": 13.46,
+      "peak_concurrency": 5,
+      "requests": 1142,
+      "total_tokens": 180535635,
+      "api_cost_usd": 52.9305,
+      "git_commits": 3,
+      "git_gross_add": 1031,
+      "git_app_source_add": 669,
+      "prs_merged": 7
+    },
+    {
+      "wat_date": "2026-12-18",
+      "human_msgs": 4,
+      "human_active_min_15m": 11.2,
+      "agent_runs": 4,
+      "agent_wall_clock_hrs": 0.45,
+      "agent_aggregate_hrs": 0.45,
+      "peak_concurrency": 1,
+      "requests": 84,
+      "total_tokens": 7477619,
+      "api_cost_usd": 5.207,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 2
+    },
+    {
+      "wat_date": "2026-12-19",
+      "human_msgs": 0,
+      "human_active_min_15m": 0.0,
+      "agent_runs": 0,
+      "agent_wall_clock_hrs": 0.0,
+      "agent_aggregate_hrs": 0.0,
+      "peak_concurrency": 0,
+      "requests": 0,
+      "total_tokens": 0,
+      "api_cost_usd": 0,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-20",
+      "human_msgs": 1,
+      "human_active_min_15m": 2.0,
+      "agent_runs": 1,
+      "agent_wall_clock_hrs": 0.02,
+      "agent_aggregate_hrs": 0.02,
+      "peak_concurrency": 1,
+      "requests": 4,
+      "total_tokens": 870608,
+      "api_cost_usd": 0.8425,
+      "git_commits": 0,
+      "git_gross_add": 0,
+      "git_app_source_add": 0,
+      "prs_merged": 0
+    },
+    {
+      "wat_date": "2026-12-21",
+      "human_msgs": 12,
+      "human_active_min_15m": 39.3,
+      "agent_runs": 37,
+      "agent_wall_clock_hrs": 5.05,
+      "agent_aggregate_hrs": 6.54,
+      "peak_concurrency": 4,
+      "requests": 834,
+      "total_tokens": 169247309,
+      "api_cost_usd": 42.0852,
+      "git_commits": 7,
+      "git_gross_add": 4765,
+      "git_app_source_add": 3060,
+      "prs_merged": 9
+    }
+  ]
+}

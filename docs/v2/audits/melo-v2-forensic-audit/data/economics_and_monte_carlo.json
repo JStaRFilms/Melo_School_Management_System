@@ -1,0 +1,2013 @@
+{
+  "fx_rates": {
+    "date": "2026-12-21",
+    "official_cbn_nfem_ngn_per_usd": 1399.0,
+    "parallel_market_ngn_per_usd": 1525.0,
+    "source": "CBN NFEM official window (~NGN 1,396-1,399/USD) and Lagos parallel market (~NGN 1,520-1,530/USD)"
+  },
+  "actual_v2_baseline_metrics": {
+    "elapsed_days_from_kickoff": 23.028,
+    "elapsed_weeks_from_kickoff": 3.29,
+    "human_chat_hrs_5m": 22.92,
+    "human_chat_hrs_15m": 42.29,
+    "human_chat_hrs_30m": 67.11,
+    "john_total_inferred_hrs": 66.8,
+    "workstation_v2_allocation_share": 0.666,
+    "month_proration_factor": 0.7676
+  },
+  "four_economic_scenarios": {
+    "A_actual_cash_expenditure": {
+      "status": "Estimated (observed plan tiers + published Dec 2026 rates + measured 63.95% workstation API-cost share; actual billing invoices unavailable locally)",
+      "allocated_low_usd": 102.29,
+      "allocated_mid_usd": 224.98,
+      "allocated_high_usd": 409.02,
+      "allocated_mid_ngn_official": 314747.0,
+      "allocated_mid_ngn_parallel": 343094.0,
+      "unallocated_full_month_subs_plus_infra_usd": 410,
+      "breakdown_mid_usd": {
+        "ai_subscriptions_allocated": 173.82,
+        "infra_vps_convex_vercel_allocated": 51.17
+      }
+    },
+    "B_equivalent_commercial_api": {
+      "status": "Derived from directly measured per-request token logs and dated 2026-12-21 commercial API rate table",
+      "v2_core_api_usd": 1778.22,
+      "v2_core_api_ngn_official": 2487733.0,
+      "v2_core_api_ngn_parallel": 2711789.0,
+      "v2_plus_overlap_api_usd": 1846.86,
+      "prompt_cache_savings_usd": 15501.9,
+      "uncached_hypothetical_api_usd": 17280.13,
+      "subscription_arbitrage_multiplier": 10.23
+    },
+    "C_fully_loaded_ai_development": {
+      "status": "Derived from measured time/usage + estimated off-chat human hours & opportunity cost rates",
+      "remaining_qa_ai_assisted_usd": 6350.0,
+      "remaining_qa_conventional_ng_usd": 24732.4,
+      "by_founder_hourly_rate": [
+        {
+          "rate_label": "Lagos Mid-Market Founder/Lead ($25/hr)",
+          "hourly_rate_usd": 25.0,
+          "john_inferred_hrs": 66.8,
+          "john_labour_usd": 1670.0,
+          "remaining_qa_usd_at_rate": 3350.0,
+          "fully_loaded_achieved_cash_usd": 1894.98,
+          "fully_loaded_achieved_cash_ngn": 2651077.0,
+          "fully_loaded_achieved_api_usd": 3499.39,
+          "fully_loaded_prod_ready_cash_usd": 5244.98,
+          "fully_loaded_prod_ready_cash_ngn": 7337727.0
+        },
+        {
+          "rate_label": "Senior Remote Product Engineer ($50/hr)",
+          "hourly_rate_usd": 50.0,
+          "john_inferred_hrs": 66.8,
+          "john_labour_usd": 3340.0,
+          "remaining_qa_usd_at_rate": 6350.0,
+          "fully_loaded_achieved_cash_usd": 3564.98,
+          "fully_loaded_achieved_cash_ngn": 4987407.0,
+          "fully_loaded_achieved_api_usd": 5169.39,
+          "fully_loaded_prod_ready_cash_usd": 9914.98,
+          "fully_loaded_prod_ready_cash_ngn": 13871057.0
+        },
+        {
+          "rate_label": "Principal/Staff Tech Lead ($100/hr)",
+          "hourly_rate_usd": 100.0,
+          "john_inferred_hrs": 66.8,
+          "john_labour_usd": 6680.0,
+          "remaining_qa_usd_at_rate": 12350.0,
+          "fully_loaded_achieved_cash_usd": 6904.98,
+          "fully_loaded_achieved_cash_ngn": 9660067.0,
+          "fully_loaded_achieved_api_usd": 8509.39,
+          "fully_loaded_prod_ready_cash_usd": 19254.98,
+          "fully_loaded_prod_ready_cash_ngn": 26937717.0
+        },
+        {
+          "rate_label": "US Venture Founder Opportunity Cost ($150/hr)",
+          "hourly_rate_usd": 150.0,
+          "john_inferred_hrs": 66.8,
+          "john_labour_usd": 10020.0,
+          "remaining_qa_usd_at_rate": 18350.0,
+          "fully_loaded_achieved_cash_usd": 10244.98,
+          "fully_loaded_achieved_cash_ngn": 14332727.0,
+          "fully_loaded_achieved_api_usd": 11849.39,
+          "fully_loaded_prod_ready_cash_usd": 28594.98,
+          "fully_loaded_prod_ready_cash_ngn": 40004377.0
+        }
+      ]
+    },
+    "D_external_replacement_cost": {
+      "status": "Estimated via 10,000-trial PERT Monte Carlo WBS (excluding John as PO)",
+      "ng_well_funded_product_achieved_p50_usd": 69256.0,
+      "ng_agency_achieved_p50_usd": 103104.0,
+      "us_product_team_achieved_p50_usd": 334577.0,
+      "ng_agency_achieved_p50_ngn_official": 144242640.0
+    }
+  },
+  "wbs_disciplines": [
+    {
+      "discipline": "Requirements discovery",
+      "role_group": "pm_product",
+      "john_absorbable_pct": 90,
+      "achieved_O": 48,
+      "achieved_M": 72,
+      "achieved_P": 110,
+      "achieved_PERT_mean": 74.3,
+      "remaining_O": 8,
+      "remaining_M": 16,
+      "remaining_P": 28,
+      "remaining_PERT_mean": 16.7,
+      "total_prod_PERT_mean": 91.0,
+      "rationale": "Kickoff synthesis, 15+ Nigerian school finance/ops domain workflows, Mode B settlement rules, edge-case discovery"
+    },
+    {
+      "discipline": "Product management",
+      "role_group": "pm_product",
+      "john_absorbable_pct": 95,
+      "achieved_O": 55,
+      "achieved_M": 85,
+      "achieved_P": 130,
+      "achieved_PERT_mean": 87.5,
+      "remaining_O": 16,
+      "remaining_M": 28,
+      "remaining_P": 44,
+      "remaining_PERT_mean": 28.7,
+      "total_prod_PERT_mean": 116.2,
+      "rationale": "Prioritization across 167 PRs, phased pilot rollout, feature-flag gating, acceptance sign-off"
+    },
+    {
+      "discipline": "UI/UX design",
+      "role_group": "design",
+      "john_absorbable_pct": 50,
+      "achieved_O": 120,
+      "achieved_M": 180,
+      "achieved_P": 260,
+      "achieved_PERT_mean": 183.3,
+      "remaining_O": 16,
+      "remaining_M": 28,
+      "remaining_P": 45,
+      "remaining_PERT_mean": 28.8,
+      "total_prod_PERT_mean": 212.1,
+      "rationale": "First Bell design system, Forest & Cream rebrand, 57 Doop pages covering Admin/Portal/Teacher/Platform/WWW (1,473 frames incl. variants)"
+    },
+    {
+      "discipline": "Frontend development",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 320,
+      "achieved_M": 460,
+      "achieved_P": 680,
+      "achieved_PERT_mean": 473.3,
+      "remaining_O": 40,
+      "remaining_M": 72,
+      "remaining_P": 115,
+      "remaining_PERT_mean": 73.8,
+      "total_prod_PERT_mean": 547.1,
+      "rationale": "First Bell Admin shell + @school/ui primitives, Billing/Collections/One-off/Multi-class/Print UI, Gate, Admissions waitlists, Timetable/Cover/Maintenance/Payroll UI, Portal opens/prefs, WWW rebuild"
+    },
+    {
+      "discipline": "Backend development",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 240,
+      "achieved_M": 350,
+      "achieved_P": 520,
+      "achieved_PERT_mean": 360.0,
+      "remaining_O": 32,
+      "remaining_M": 60,
+      "remaining_P": 95,
+      "remaining_PERT_mean": 61.2,
+      "total_prod_PERT_mean": 421.2,
+      "rationale": "+334 net Convex queries/mutations/actions across 17 new V2 domains, RBAC route registry, feature flags, observability pulse, payload slimming"
+    },
+    {
+      "discipline": "Database engineering",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 75,
+      "achieved_M": 115,
+      "achieved_P": 175,
+      "achieved_PERT_mean": 118.3,
+      "remaining_O": 16,
+      "remaining_M": 28,
+      "remaining_P": 48,
+      "remaining_PERT_mean": 29.3,
+      "total_prod_PERT_mean": 147.6,
+      "rationale": "65 new Convex tables, +185 indexes, immutable kobo ledger schema, multi-branch isolation, backfill & migration scripts"
+    },
+    {
+      "discipline": "Business logic",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 130,
+      "achieved_M": 195,
+      "achieved_P": 290,
+      "achieved_PERT_mean": 200.0,
+      "remaining_O": 24,
+      "remaining_M": 42,
+      "remaining_P": 70,
+      "remaining_PERT_mean": 43.7,
+      "total_prod_PERT_mean": 243.7,
+      "rationale": "Oldest-first fee allocation, opening balances, fixed/percent waivers, sponsor payments, arrears resolution, Mode B split fee accounting, bulk certification drift rules"
+    },
+    {
+      "discipline": "Integration",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 70,
+      "achieved_M": 110,
+      "achieved_P": 170,
+      "achieved_PERT_mean": 113.3,
+      "remaining_O": 24,
+      "remaining_M": 45,
+      "remaining_P": 75,
+      "remaining_PERT_mean": 46.5,
+      "total_prod_PERT_mean": 159.8,
+      "rationale": "Per-school Paystack subaccounts & settlement sync, Resend billing email pipelines + guardian prefs, Gate offline replay queue, Agent MCP/Control pilot"
+    },
+    {
+      "discipline": "Testing",
+      "role_group": "qa",
+      "john_absorbable_pct": 15,
+      "achieved_O": 95,
+      "achieved_M": 145,
+      "achieved_P": 220,
+      "achieved_PERT_mean": 149.2,
+      "remaining_O": 80,
+      "remaining_M": 130,
+      "remaining_P": 210,
+      "remaining_PERT_mean": 135.0,
+      "total_prod_PERT_mean": 284.2,
+      "rationale": "Achieved: unit/integration Vitest suites + isolated QA runner + click-ripple GIFs. Remaining: live Paystack webhook soak, multi-tenant load, full UAT regression"
+    },
+    {
+      "discipline": "Code review",
+      "role_group": "engineering",
+      "john_absorbable_pct": 10,
+      "achieved_O": 85,
+      "achieved_M": 130,
+      "achieved_P": 195,
+      "achieved_PERT_mean": 133.3,
+      "remaining_O": 20,
+      "remaining_M": 36,
+      "remaining_P": 56,
+      "remaining_PERT_mean": 36.7,
+      "total_prod_PERT_mean": 170.0,
+      "rationale": "Equivalent peer review across 167 PRs (~45 min avg/PR including security/finance ledger checks)"
+    },
+    {
+      "discipline": "Bug fixing",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 110,
+      "achieved_M": 170,
+      "achieved_P": 260,
+      "achieved_PERT_mean": 175.0,
+      "remaining_O": 48,
+      "remaining_M": 85,
+      "remaining_P": 140,
+      "remaining_PERT_mean": 88.0,
+      "total_prod_PERT_mean": 263.0,
+      "rationale": "Rework, regressions caught in review/pilot, branch-scoping leaks, certification legacy compat, dark-mode & print fixes"
+    },
+    {
+      "discipline": "DevOps",
+      "role_group": "devops",
+      "john_absorbable_pct": 10,
+      "achieved_O": 35,
+      "achieved_M": 55,
+      "achieved_P": 85,
+      "achieved_PERT_mean": 56.7,
+      "remaining_O": 20,
+      "remaining_M": 36,
+      "remaining_P": 60,
+      "remaining_PERT_mean": 37.3,
+      "total_prod_PERT_mean": 94.0,
+      "rationale": "Multi-env branch promotion (v2 -> preview -> pilot -> master), Infisical secret wiring, Vercel skip/deploy orchestration, isolated QA automation"
+    },
+    {
+      "discipline": "Documentation",
+      "role_group": "engineering",
+      "john_absorbable_pct": 25,
+      "achieved_O": 36,
+      "achieved_M": 56,
+      "achieved_P": 85,
+      "achieved_PERT_mean": 57.5,
+      "remaining_O": 16,
+      "remaining_M": 28,
+      "remaining_P": 45,
+      "remaining_PERT_mean": 28.8,
+      "total_prod_PERT_mean": 86.3,
+      "rationale": "25+ feature architecture specs, billing guides, runbooks, release notes, operator documentation"
+    },
+    {
+      "discipline": "Meetings and communication",
+      "role_group": "overhead",
+      "john_absorbable_pct": 0,
+      "achieved_O": 80,
+      "achieved_M": 130,
+      "achieved_P": 210,
+      "achieved_PERT_mean": 135.0,
+      "remaining_O": 24,
+      "remaining_M": 40,
+      "remaining_P": 68,
+      "remaining_PERT_mean": 42.0,
+      "total_prod_PERT_mean": 177.0,
+      "rationale": "Standups, sprint planning, architecture reviews, design handoffs, pilot syncs (scales with team size)"
+    },
+    {
+      "discipline": "Project coordination",
+      "role_group": "pm_product",
+      "john_absorbable_pct": 70,
+      "achieved_O": 45,
+      "achieved_M": 72,
+      "achieved_P": 115,
+      "achieved_PERT_mean": 74.7,
+      "remaining_O": 16,
+      "remaining_M": 28,
+      "remaining_P": 45,
+      "remaining_PERT_mean": 28.8,
+      "total_prod_PERT_mean": 103.5,
+      "rationale": "Dependency tracking, PR queue management, release staging, cross-app contract coordination"
+    },
+    {
+      "discipline": "Deployment",
+      "role_group": "devops",
+      "john_absorbable_pct": 10,
+      "achieved_O": 24,
+      "achieved_M": 38,
+      "achieved_P": 60,
+      "achieved_PERT_mean": 39.3,
+      "remaining_O": 24,
+      "remaining_M": 42,
+      "remaining_P": 72,
+      "remaining_PERT_mean": 44.0,
+      "total_prod_PERT_mean": 83.3,
+      "rationale": "Preview & Pilot promotions (35 release PRs), schema rollout checks; remaining: full production cutover & rollback drills"
+    },
+    {
+      "discipline": "Post-release stabilisation",
+      "role_group": "engineering",
+      "john_absorbable_pct": 0,
+      "achieved_O": 16,
+      "achieved_M": 28,
+      "achieved_P": 48,
+      "achieved_PERT_mean": 29.3,
+      "remaining_O": 64,
+      "remaining_M": 110,
+      "remaining_P": 180,
+      "remaining_PERT_mean": 114.0,
+      "total_prod_PERT_mean": 143.3,
+      "rationale": "Achieved: initial pilot hotfixes (#375-#389). Remaining: 30-day production monitoring, live school onboarding support, edge-case patches"
+    }
+  ],
+  "wbs_totals": {
+    "achieved_O": 1584,
+    "achieved_M": 2391,
+    "achieved_P": 3613,
+    "achieved_PERT_mean": 2460.0,
+    "remaining_O": 488,
+    "remaining_M": 854,
+    "remaining_P": 1396,
+    "remaining_PERT_mean": 883.3,
+    "total_prod_PERT_mean": 3343.3
+  },
+  "monte_carlo_trials": 10000,
+  "monte_carlo_seed": 20261221,
+  "monte_carlo_correlation_rho": 0.65,
+  "team_models_metadata": [
+    {
+      "id": "1_solo_senior_fs",
+      "name": "1. One Experienced Full-Stack Developer",
+      "headcount": 1.0,
+      "dev_fte": 1.0,
+      "eff_parallelism": 1.0,
+      "meeting_factor": 0.2,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 45.0,
+      "rate_basis": "Experienced senior full-stack contractor (Lagos top-tier / global remote mid-rate: $45/hr fully loaded)",
+      "overhead_note": "Single-threaded execution; sequential bottleneck across backend, frontend, design, QA"
+    },
+    {
+      "id": "2_two_senior_fs",
+      "name": "2. Two Senior Full-Stack Developers",
+      "headcount": 2.0,
+      "dev_fte": 2.0,
+      "eff_parallelism": 1.76,
+      "meeting_factor": 0.55,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 48.0,
+      "rate_basis": "2 senior full-stack engineers ($48/hr blended fully loaded, ~$8,000/mo each)",
+      "overhead_note": "Backend/frontend split with moderate PR/sync overhead"
+    },
+    {
+      "id": "3_ng_small_startup",
+      "name": "3. Small Nigerian Startup Engineering Team",
+      "headcount": 4.0,
+      "dev_fte": 3.0,
+      "eff_parallelism": 2.95,
+      "meeting_factor": 0.85,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 16.5,
+      "rate_basis": "Lagos startup salaries (NGN 15M-24M/yr senior, NGN 10M-14M/yr mid/QA) + 22% statutory/tooling overhead = $16.50/hr blended",
+      "overhead_note": "Local NGN payroll; higher recruitment/ramp friction on specialized Convex+Next.js stack"
+    },
+    {
+      "id": "4_ng_well_funded_product",
+      "name": "4. Well-Funded Nigerian Product Team",
+      "headcount": 6.5,
+      "dev_fte": 4.0,
+      "eff_parallelism": 4.15,
+      "meeting_factor": 1.15,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 28.0,
+      "rate_basis": "Top-tier Lagos product team (Paystack/Flutterwave/global-indexed tier: ~$44k-$58k/yr TC + 25% employer overhead = $28/hr blended)",
+      "overhead_note": "Full cross-functional squad; sprint ceremonies, design handoffs, QA cycles"
+    },
+    {
+      "id": "5_ng_dev_agency",
+      "name": "5. Nigerian Software Development Agency",
+      "headcount": 5.0,
+      "dev_fte": 3.5,
+      "eff_parallelism": 3.35,
+      "meeting_factor": 1.05,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 42.0,
+      "rate_basis": "Lagos B2B software agency billable rate ($35-$45/hr for senior devs + PM/QA overhead & agency margin = $42/hr blended)",
+      "overhead_note": "Includes agency account management, discovery markups, and change-order friction"
+    },
+    {
+      "id": "6_intl_remote_team",
+      "name": "6. International Remote Engineering Team",
+      "headcount": 5.5,
+      "dev_fte": 3.5,
+      "eff_parallelism": 3.65,
+      "meeting_factor": 1.1,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 68.0,
+      "rate_basis": "Global remote engineering contractors (LATAM/Eastern Europe/UK nearshore: $60-$80/hr blended = $68/hr)",
+      "overhead_note": "Async timezone handoffs; strong senior talent pool"
+    },
+    {
+      "id": "7_us_product_team",
+      "name": "7. US-Based Product Engineering Team",
+      "headcount": 6.0,
+      "dev_fte": 4.0,
+      "eff_parallelism": 4.0,
+      "meeting_factor": 1.2,
+      "ai_speedup_factor": 1.0,
+      "blended_rate_usd_hr": 135.0,
+      "rate_basis": "US BLS/Levels.fyi senior product squad ($180k-$220k base + ~30% ECEC benefits/taxes + tooling = ~$260k/yr fully loaded = $135/hr)",
+      "overhead_note": "Excludes startup equity dilution; cash + statutory benefits + tooling only"
+    },
+    {
+      "id": "8_conv_team_with_ai_assist",
+      "name": "8. Conventional Team Using Modern AI Assistants",
+      "headcount": 4.5,
+      "dev_fte": 3.0,
+      "eff_parallelism": 3.2,
+      "meeting_factor": 0.9,
+      "ai_speedup_factor": 0.72,
+      "blended_rate_usd_hr": 52.0,
+      "rate_basis": "Remote product team ($52/hr blended) equipped with Copilot/Cursor/Claude Code (~28% net effort compression on engineering/docs)",
+      "overhead_note": "Accelerates coding & test boilerplate; still bound by human review queues, design cycles, and coordination"
+    },
+    {
+      "id": "9_hybrid_john_workflow",
+      "name": "9. Hybrid Human Team Using John's Agent Workflow",
+      "headcount": 2.5,
+      "dev_fte": 2.0,
+      "eff_parallelism": 2.1,
+      "meeting_factor": 0.35,
+      "ai_speedup_factor": 0.24,
+      "blended_rate_usd_hr": 45.0,
+      "rate_basis": "2.5 FTE senior orchestrators ($45/hr blended) + ~$2,200/mo AI subscriptions/compute running Takomi parallel multi-agent loops",
+      "overhead_note": "Adds explicit AI compute/subscription cost ($2,200) on top of human orchestration labour",
+      "extra_ai_cost_usd": 2200.0
+    }
+  ],
+  "comparisons": {
+    "achieved_with_john_po": [
+      {
+        "team_id": "1_solo_senior_fs",
+        "team_name": "1. One Experienced Full-Stack Developer",
+        "headcount": 1.0,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 1762.1,
+          "p50": 1992.2,
+          "p80": 2158.8,
+          "p90": 2244.5
+        },
+        "person_months_p50": 12.45,
+        "calendar_weeks": {
+          "p10": 51.83,
+          "p50": 58.59,
+          "p80": 63.5,
+          "p90": 66.01
+        },
+        "calendar_days_p50": 410.2,
+        "cost_usd": {
+          "p10": 79295.0,
+          "p50": 89647.0,
+          "p80": 97148.0,
+          "p90": 101002.0
+        },
+        "cost_ngn_official_p50": 125416744.0,
+        "cost_ngn_parallel_p50": 136712319.0
+      },
+      {
+        "team_id": "2_two_senior_fs",
+        "team_name": "2. Two Senior Full-Stack Developers",
+        "headcount": 2.0,
+        "blended_rate_usd_hr": 48.0,
+        "person_hours": {
+          "p10": 1814.9,
+          "p50": 2041.1,
+          "p80": 2212.6,
+          "p90": 2302.1
+        },
+        "person_months_p50": 12.76,
+        "calendar_weeks": {
+          "p10": 30.33,
+          "p50": 34.11,
+          "p80": 36.97,
+          "p90": 38.47
+        },
+        "calendar_days_p50": 238.8,
+        "cost_usd": {
+          "p10": 87114.0,
+          "p50": 97972.0,
+          "p80": 106204.0,
+          "p90": 110499.0
+        },
+        "cost_ngn_official_p50": 137062421.0,
+        "cost_ngn_parallel_p50": 149406856.0
+      },
+      {
+        "team_id": "3_ng_small_startup",
+        "team_name": "3. Small Nigerian Startup Engineering Team",
+        "headcount": 4.0,
+        "blended_rate_usd_hr": 16.5,
+        "person_hours": {
+          "p10": 1842.5,
+          "p50": 2082.9,
+          "p80": 2255.6,
+          "p90": 2340.1
+        },
+        "person_months_p50": 13.02,
+        "calendar_weeks": {
+          "p10": 18.37,
+          "p50": 20.77,
+          "p80": 22.49,
+          "p90": 23.33
+        },
+        "calendar_days_p50": 145.4,
+        "cost_usd": {
+          "p10": 30401.0,
+          "p50": 34367.0,
+          "p80": 37218.0,
+          "p90": 38611.0
+        },
+        "cost_ngn_official_p50": 48079849.0,
+        "cost_ngn_parallel_p50": 52410129.0
+      },
+      {
+        "team_id": "4_ng_well_funded_product",
+        "team_name": "4. Well-Funded Nigerian Product Team",
+        "headcount": 6.5,
+        "blended_rate_usd_hr": 28.0,
+        "person_hours": {
+          "p10": 1876.2,
+          "p50": 2121.7,
+          "p80": 2297.5,
+          "p90": 2384.9
+        },
+        "person_months_p50": 13.26,
+        "calendar_weeks": {
+          "p10": 13.3,
+          "p50": 15.04,
+          "p80": 16.28,
+          "p90": 16.9
+        },
+        "calendar_days_p50": 105.3,
+        "cost_usd": {
+          "p10": 52532.0,
+          "p50": 59407.0,
+          "p80": 64329.0,
+          "p90": 66778.0
+        },
+        "cost_ngn_official_p50": 83109931.0,
+        "cost_ngn_parallel_p50": 90595171.0
+      },
+      {
+        "team_id": "5_ng_dev_agency",
+        "team_name": "5. Nigerian Software Development Agency",
+        "headcount": 5.0,
+        "blended_rate_usd_hr": 42.0,
+        "person_hours": {
+          "p10": 1862.8,
+          "p50": 2107.3,
+          "p80": 2279.0,
+          "p90": 2368.5
+        },
+        "person_months_p50": 13.17,
+        "calendar_weeks": {
+          "p10": 16.35,
+          "p50": 18.5,
+          "p80": 20.01,
+          "p90": 20.79
+        },
+        "calendar_days_p50": 129.5,
+        "cost_usd": {
+          "p10": 78238.0,
+          "p50": 88508.0,
+          "p80": 95719.0,
+          "p90": 99477.0
+        },
+        "cost_ngn_official_p50": 123822842.0,
+        "cost_ngn_parallel_p50": 134974863.0
+      },
+      {
+        "team_id": "6_intl_remote_team",
+        "team_name": "6. International Remote Engineering Team",
+        "headcount": 5.5,
+        "blended_rate_usd_hr": 68.0,
+        "person_hours": {
+          "p10": 1870.2,
+          "p50": 2110.0,
+          "p80": 2287.2,
+          "p90": 2381.0
+        },
+        "person_months_p50": 13.19,
+        "calendar_weeks": {
+          "p10": 15.07,
+          "p50": 17.0,
+          "p80": 18.43,
+          "p90": 19.19
+        },
+        "calendar_days_p50": 119.0,
+        "cost_usd": {
+          "p10": 127177.0,
+          "p50": 143483.0,
+          "p80": 155527.0,
+          "p90": 161911.0
+        },
+        "cost_ngn_official_p50": 200732373.0,
+        "cost_ngn_parallel_p50": 218811200.0
+      },
+      {
+        "team_id": "7_us_product_team",
+        "team_name": "7. US-Based Product Engineering Team",
+        "headcount": 6.0,
+        "blended_rate_usd_hr": 135.0,
+        "person_hours": {
+          "p10": 1886.7,
+          "p50": 2129.9,
+          "p80": 2304.5,
+          "p90": 2395.3
+        },
+        "person_months_p50": 13.31,
+        "calendar_weeks": {
+          "p10": 13.87,
+          "p50": 15.66,
+          "p80": 16.94,
+          "p90": 17.61
+        },
+        "calendar_days_p50": 109.6,
+        "cost_usd": {
+          "p10": 254708.0,
+          "p50": 287540.0,
+          "p80": 311110.0,
+          "p90": 323368.0
+        },
+        "cost_ngn_official_p50": 402269090.0,
+        "cost_ngn_parallel_p50": 438499187.0
+      },
+      {
+        "team_id": "8_conv_team_with_ai_assist",
+        "team_name": "8. Conventional Team Using Modern AI Assistants",
+        "headcount": 4.5,
+        "blended_rate_usd_hr": 52.0,
+        "person_hours": {
+          "p10": 1380.9,
+          "p50": 1559.0,
+          "p80": 1690.3,
+          "p90": 1755.9
+        },
+        "person_months_p50": 9.74,
+        "calendar_weeks": {
+          "p10": 12.69,
+          "p50": 14.33,
+          "p80": 15.54,
+          "p90": 16.14
+        },
+        "calendar_days_p50": 100.3,
+        "cost_usd": {
+          "p10": 71805.0,
+          "p50": 81065.0,
+          "p80": 87896.0,
+          "p90": 91308.0
+        },
+        "cost_ngn_official_p50": 113410531.0,
+        "cost_ngn_parallel_p50": 123624775.0
+      },
+      {
+        "team_id": "9_hybrid_john_workflow",
+        "team_name": "9. Hybrid Human Team Using John's Agent Workflow",
+        "headcount": 2.5,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 513.1,
+          "p50": 579.9,
+          "p80": 627.0,
+          "p90": 652.4
+        },
+        "person_months_p50": 3.62,
+        "calendar_weeks": {
+          "p10": 7.19,
+          "p50": 8.12,
+          "p80": 8.78,
+          "p90": 9.14
+        },
+        "calendar_days_p50": 56.9,
+        "cost_usd": {
+          "p10": 25290.0,
+          "p50": 28297.0,
+          "p80": 30417.0,
+          "p90": 31557.0
+        },
+        "cost_ngn_official_p50": 39588102.0,
+        "cost_ngn_parallel_p50": 43153578.0
+      }
+    ],
+    "achieved_without_john_po": [
+      {
+        "team_id": "1_solo_senior_fs",
+        "team_name": "1. One Experienced Full-Stack Developer",
+        "headcount": 1.0,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 2079.6,
+          "p50": 2352.8,
+          "p80": 2545.7,
+          "p90": 2639.6
+        },
+        "person_months_p50": 14.71,
+        "calendar_weeks": {
+          "p10": 61.16,
+          "p50": 69.2,
+          "p80": 74.87,
+          "p90": 77.64
+        },
+        "calendar_days_p50": 484.4,
+        "cost_usd": {
+          "p10": 93580.0,
+          "p50": 105876.0,
+          "p80": 114556.0,
+          "p90": 118784.0
+        },
+        "cost_ngn_official_p50": 148120798.0,
+        "cost_ngn_parallel_p50": 161461198.0
+      },
+      {
+        "team_id": "2_two_senior_fs",
+        "team_name": "2. Two Senior Full-Stack Developers",
+        "headcount": 2.0,
+        "blended_rate_usd_hr": 48.0,
+        "person_hours": {
+          "p10": 2119.3,
+          "p50": 2391.7,
+          "p80": 2587.5,
+          "p90": 2688.9
+        },
+        "person_months_p50": 14.95,
+        "calendar_weeks": {
+          "p10": 35.42,
+          "p50": 39.97,
+          "p80": 43.24,
+          "p90": 44.94
+        },
+        "calendar_days_p50": 279.8,
+        "cost_usd": {
+          "p10": 101727.0,
+          "p50": 114800.0,
+          "p80": 124202.0,
+          "p90": 129068.0
+        },
+        "cost_ngn_official_p50": 160605222.0,
+        "cost_ngn_parallel_p50": 175070024.0
+      },
+      {
+        "team_id": "3_ng_small_startup",
+        "team_name": "3. Small Nigerian Startup Engineering Team",
+        "headcount": 4.0,
+        "blended_rate_usd_hr": 16.5,
+        "person_hours": {
+          "p10": 2153.8,
+          "p50": 2434.7,
+          "p80": 2628.8,
+          "p90": 2735.9
+        },
+        "person_months_p50": 15.22,
+        "calendar_weeks": {
+          "p10": 21.47,
+          "p50": 24.27,
+          "p80": 26.21,
+          "p90": 27.28
+        },
+        "calendar_days_p50": 169.9,
+        "cost_usd": {
+          "p10": 35538.0,
+          "p50": 40172.0,
+          "p80": 43375.0,
+          "p90": 45142.0
+        },
+        "cost_ngn_official_p50": 56200312.0,
+        "cost_ngn_parallel_p50": 61261955.0
+      },
+      {
+        "team_id": "4_ng_well_funded_product",
+        "team_name": "4. Well-Funded Nigerian Product Team",
+        "headcount": 6.5,
+        "blended_rate_usd_hr": 28.0,
+        "person_hours": {
+          "p10": 2193.4,
+          "p50": 2473.4,
+          "p80": 2672.2,
+          "p90": 2778.8
+        },
+        "person_months_p50": 15.46,
+        "calendar_weeks": {
+          "p10": 15.55,
+          "p50": 17.53,
+          "p80": 18.94,
+          "p90": 19.69
+        },
+        "calendar_days_p50": 122.7,
+        "cost_usd": {
+          "p10": 61416.0,
+          "p50": 69256.0,
+          "p80": 74823.0,
+          "p90": 77806.0
+        },
+        "cost_ngn_official_p50": 96888943.0,
+        "cost_ngn_parallel_p50": 105615181.0
+      },
+      {
+        "team_id": "5_ng_dev_agency",
+        "team_name": "5. Nigerian Software Development Agency",
+        "headcount": 5.0,
+        "blended_rate_usd_hr": 42.0,
+        "person_hours": {
+          "p10": 2185.2,
+          "p50": 2454.9,
+          "p80": 2653.2,
+          "p90": 2753.3
+        },
+        "person_months_p50": 15.34,
+        "calendar_weeks": {
+          "p10": 19.19,
+          "p50": 21.55,
+          "p80": 23.29,
+          "p90": 24.17
+        },
+        "calendar_days_p50": 150.9,
+        "cost_usd": {
+          "p10": 91777.0,
+          "p50": 103104.0,
+          "p80": 111436.0,
+          "p90": 115637.0
+        },
+        "cost_ngn_official_p50": 144242640.0,
+        "cost_ngn_parallel_p50": 157233757.0
+      },
+      {
+        "team_id": "6_intl_remote_team",
+        "team_name": "6. International Remote Engineering Team",
+        "headcount": 5.5,
+        "blended_rate_usd_hr": 68.0,
+        "person_hours": {
+          "p10": 2189.9,
+          "p50": 2467.6,
+          "p80": 2666.7,
+          "p90": 2768.3
+        },
+        "person_months_p50": 15.42,
+        "calendar_weeks": {
+          "p10": 17.65,
+          "p50": 19.88,
+          "p80": 21.49,
+          "p90": 22.31
+        },
+        "calendar_days_p50": 139.2,
+        "cost_usd": {
+          "p10": 148912.0,
+          "p50": 167797.0,
+          "p80": 181339.0,
+          "p90": 188242.0
+        },
+        "cost_ngn_official_p50": 234748266.0,
+        "cost_ngn_parallel_p50": 255890712.0
+      },
+      {
+        "team_id": "7_us_product_team",
+        "team_name": "7. US-Based Product Engineering Team",
+        "headcount": 6.0,
+        "blended_rate_usd_hr": 135.0,
+        "person_hours": {
+          "p10": 2192.9,
+          "p50": 2478.3,
+          "p80": 2684.0,
+          "p90": 2787.8
+        },
+        "person_months_p50": 15.49,
+        "calendar_weeks": {
+          "p10": 16.12,
+          "p50": 18.22,
+          "p80": 19.74,
+          "p90": 20.5
+        },
+        "calendar_days_p50": 127.6,
+        "cost_usd": {
+          "p10": 296037.0,
+          "p50": 334577.0,
+          "p80": 362343.0,
+          "p90": 376354.0
+        },
+        "cost_ngn_official_p50": 468072621.0,
+        "cost_ngn_parallel_p50": 510229269.0
+      },
+      {
+        "team_id": "8_conv_team_with_ai_assist",
+        "team_name": "8. Conventional Team Using Modern AI Assistants",
+        "headcount": 4.5,
+        "blended_rate_usd_hr": 52.0,
+        "person_hours": {
+          "p10": 1643.6,
+          "p50": 1851.8,
+          "p80": 2003.5,
+          "p90": 2083.2
+        },
+        "person_months_p50": 11.57,
+        "calendar_weeks": {
+          "p10": 15.11,
+          "p50": 17.02,
+          "p80": 18.41,
+          "p90": 19.15
+        },
+        "calendar_days_p50": 119.1,
+        "cost_usd": {
+          "p10": 85468.0,
+          "p50": 96293.0,
+          "p80": 104181.0,
+          "p90": 108325.0
+        },
+        "cost_ngn_official_p50": 134714265.0,
+        "cost_ngn_parallel_p50": 146847216.0
+      },
+      {
+        "team_id": "9_hybrid_john_workflow",
+        "team_name": "9. Hybrid Human Team Using John's Agent Workflow",
+        "headcount": 2.5,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 683.9,
+          "p50": 772.1,
+          "p80": 834.2,
+          "p90": 868.6
+        },
+        "person_months_p50": 4.83,
+        "calendar_weeks": {
+          "p10": 9.58,
+          "p50": 10.81,
+          "p80": 11.68,
+          "p90": 12.17
+        },
+        "calendar_days_p50": 75.7,
+        "cost_usd": {
+          "p10": 32976.0,
+          "p50": 36944.0,
+          "p80": 39740.0,
+          "p90": 41287.0
+        },
+        "cost_ngn_official_p50": 51684010.0,
+        "cost_ngn_parallel_p50": 56338896.0
+      }
+    ],
+    "prod_ready_with_john_po": [
+      {
+        "team_id": "1_solo_senior_fs",
+        "team_name": "1. One Experienced Full-Stack Developer",
+        "headcount": 1.0,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 2398.2,
+          "p50": 2727.3,
+          "p80": 2954.2,
+          "p90": 3072.9
+        },
+        "person_months_p50": 17.05,
+        "calendar_weeks": {
+          "p10": 70.53,
+          "p50": 80.22,
+          "p80": 86.89,
+          "p90": 90.38
+        },
+        "calendar_days_p50": 561.5,
+        "cost_usd": {
+          "p10": 107917.0,
+          "p50": 122730.0,
+          "p80": 132939.0,
+          "p90": 138280.0
+        },
+        "cost_ngn_official_p50": 171699804.0,
+        "cost_ngn_parallel_p50": 187163832.0
+      },
+      {
+        "team_id": "2_two_senior_fs",
+        "team_name": "2. Two Senior Full-Stack Developers",
+        "headcount": 2.0,
+        "blended_rate_usd_hr": 48.0,
+        "person_hours": {
+          "p10": 2457.4,
+          "p50": 2788.4,
+          "p80": 3030.1,
+          "p90": 3154.1
+        },
+        "person_months_p50": 17.43,
+        "calendar_weeks": {
+          "p10": 41.07,
+          "p50": 46.6,
+          "p80": 50.64,
+          "p90": 52.71
+        },
+        "calendar_days_p50": 326.2,
+        "cost_usd": {
+          "p10": 117956.0,
+          "p50": 133842.0,
+          "p80": 145447.0,
+          "p90": 151394.0
+        },
+        "cost_ngn_official_p50": 187245370.0,
+        "cost_ngn_parallel_p50": 204109499.0
+      },
+      {
+        "team_id": "3_ng_small_startup",
+        "team_name": "3. Small Nigerian Startup Engineering Team",
+        "headcount": 4.0,
+        "blended_rate_usd_hr": 16.5,
+        "person_hours": {
+          "p10": 2499.3,
+          "p50": 2829.9,
+          "p80": 3074.2,
+          "p90": 3206.9
+        },
+        "person_months_p50": 17.69,
+        "calendar_weeks": {
+          "p10": 24.92,
+          "p50": 28.21,
+          "p80": 30.65,
+          "p90": 31.97
+        },
+        "calendar_days_p50": 197.5,
+        "cost_usd": {
+          "p10": 41238.0,
+          "p50": 46693.0,
+          "p80": 50725.0,
+          "p90": 52913.0
+        },
+        "cost_ngn_official_p50": 65323906.0,
+        "cost_ngn_parallel_p50": 71207260.0
+      },
+      {
+        "team_id": "4_ng_well_funded_product",
+        "team_name": "4. Well-Funded Nigerian Product Team",
+        "headcount": 6.5,
+        "blended_rate_usd_hr": 28.0,
+        "person_hours": {
+          "p10": 2549.4,
+          "p50": 2894.8,
+          "p80": 3136.3,
+          "p90": 3260.1
+        },
+        "person_months_p50": 18.09,
+        "calendar_weeks": {
+          "p10": 18.07,
+          "p50": 20.52,
+          "p80": 22.23,
+          "p90": 23.1
+        },
+        "calendar_days_p50": 143.6,
+        "cost_usd": {
+          "p10": 71383.0,
+          "p50": 81054.0,
+          "p80": 87816.0,
+          "p90": 91282.0
+        },
+        "cost_ngn_official_p50": 113394380.0,
+        "cost_ngn_parallel_p50": 123607169.0
+      },
+      {
+        "team_id": "5_ng_dev_agency",
+        "team_name": "5. Nigerian Software Development Agency",
+        "headcount": 5.0,
+        "blended_rate_usd_hr": 42.0,
+        "person_hours": {
+          "p10": 2533.9,
+          "p50": 2878.4,
+          "p80": 3121.8,
+          "p90": 3257.6
+        },
+        "person_months_p50": 17.99,
+        "calendar_weeks": {
+          "p10": 22.25,
+          "p50": 25.27,
+          "p80": 27.41,
+          "p90": 28.6
+        },
+        "calendar_days_p50": 176.9,
+        "cost_usd": {
+          "p10": 106423.0,
+          "p50": 120895.0,
+          "p80": 131118.0,
+          "p90": 136821.0
+        },
+        "cost_ngn_official_p50": 169131522.0,
+        "cost_ngn_parallel_p50": 184364240.0
+      },
+      {
+        "team_id": "6_intl_remote_team",
+        "team_name": "6. International Remote Engineering Team",
+        "headcount": 5.5,
+        "blended_rate_usd_hr": 68.0,
+        "person_hours": {
+          "p10": 2534.6,
+          "p50": 2884.8,
+          "p80": 3133.8,
+          "p90": 3265.8
+        },
+        "person_months_p50": 18.03,
+        "calendar_weeks": {
+          "p10": 20.42,
+          "p50": 23.25,
+          "p80": 25.25,
+          "p90": 26.32
+        },
+        "calendar_days_p50": 162.7,
+        "cost_usd": {
+          "p10": 172351.0,
+          "p50": 196169.0,
+          "p80": 213096.0,
+          "p90": 222077.0
+        },
+        "cost_ngn_official_p50": 274440536.0,
+        "cost_ngn_parallel_p50": 299157840.0
+      },
+      {
+        "team_id": "7_us_product_team",
+        "team_name": "7. US-Based Product Engineering Team",
+        "headcount": 6.0,
+        "blended_rate_usd_hr": 135.0,
+        "person_hours": {
+          "p10": 2561.4,
+          "p50": 2900.6,
+          "p80": 3154.3,
+          "p90": 3280.6
+        },
+        "person_months_p50": 18.13,
+        "calendar_weeks": {
+          "p10": 18.83,
+          "p50": 21.33,
+          "p80": 23.19,
+          "p90": 24.12
+        },
+        "calendar_days_p50": 149.3,
+        "cost_usd": {
+          "p10": 345786.0,
+          "p50": 391576.0,
+          "p80": 425825.0,
+          "p90": 442885.0
+        },
+        "cost_ngn_official_p50": 547814828.0,
+        "cost_ngn_parallel_p50": 597153404.0
+      },
+      {
+        "team_id": "8_conv_team_with_ai_assist",
+        "team_name": "8. Conventional Team Using Modern AI Assistants",
+        "headcount": 4.5,
+        "blended_rate_usd_hr": 52.0,
+        "person_hours": {
+          "p10": 1877.2,
+          "p50": 2130.0,
+          "p80": 2314.3,
+          "p90": 2410.2
+        },
+        "person_months_p50": 13.31,
+        "calendar_weeks": {
+          "p10": 17.25,
+          "p50": 19.58,
+          "p80": 21.27,
+          "p90": 22.15
+        },
+        "calendar_days_p50": 137.0,
+        "cost_usd": {
+          "p10": 97616.0,
+          "p50": 110760.0,
+          "p80": 120346.0,
+          "p90": 125330.0
+        },
+        "cost_ngn_official_p50": 154953417.0,
+        "cost_ngn_parallel_p50": 168909193.0
+      },
+      {
+        "team_id": "9_hybrid_john_workflow",
+        "team_name": "9. Hybrid Human Team Using John's Agent Workflow",
+        "headcount": 2.5,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 714.3,
+          "p50": 811.5,
+          "p80": 882.4,
+          "p90": 919.8
+        },
+        "person_months_p50": 5.07,
+        "calendar_weeks": {
+          "p10": 10.0,
+          "p50": 11.37,
+          "p80": 12.36,
+          "p90": 12.88
+        },
+        "calendar_days_p50": 79.6,
+        "cost_usd": {
+          "p10": 34342.0,
+          "p50": 38720.0,
+          "p80": 41907.0,
+          "p90": 43590.0
+        },
+        "cost_ngn_official_p50": 54168752.0,
+        "cost_ngn_parallel_p50": 59047424.0
+      }
+    ],
+    "prod_ready_without_john_po": [
+      {
+        "team_id": "1_solo_senior_fs",
+        "team_name": "1. One Experienced Full-Stack Developer",
+        "headcount": 1.0,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 2824.4,
+          "p50": 3191.5,
+          "p80": 3467.1,
+          "p90": 3610.6
+        },
+        "person_months_p50": 19.95,
+        "calendar_weeks": {
+          "p10": 83.07,
+          "p50": 93.87,
+          "p80": 101.97,
+          "p90": 106.19
+        },
+        "calendar_days_p50": 657.1,
+        "cost_usd": {
+          "p10": 127096.0,
+          "p50": 143616.0,
+          "p80": 156019.0,
+          "p90": 162476.0
+        },
+        "cost_ngn_official_p50": 200919329.0,
+        "cost_ngn_parallel_p50": 219014994.0
+      },
+      {
+        "team_id": "2_two_senior_fs",
+        "team_name": "2. Two Senior Full-Stack Developers",
+        "headcount": 2.0,
+        "blended_rate_usd_hr": 48.0,
+        "person_hours": {
+          "p10": 2863.7,
+          "p50": 3255.8,
+          "p80": 3527.4,
+          "p90": 3676.5
+        },
+        "person_months_p50": 20.35,
+        "calendar_weeks": {
+          "p10": 47.86,
+          "p50": 54.41,
+          "p80": 58.95,
+          "p90": 61.44
+        },
+        "calendar_days_p50": 380.9,
+        "cost_usd": {
+          "p10": 137460.0,
+          "p50": 156279.0,
+          "p80": 169317.0,
+          "p90": 176470.0
+        },
+        "cost_ngn_official_p50": 218633887.0,
+        "cost_ngn_parallel_p50": 238325002.0
+      },
+      {
+        "team_id": "3_ng_small_startup",
+        "team_name": "3. Small Nigerian Startup Engineering Team",
+        "headcount": 4.0,
+        "blended_rate_usd_hr": 16.5,
+        "person_hours": {
+          "p10": 2926.3,
+          "p50": 3309.1,
+          "p80": 3588.8,
+          "p90": 3729.7
+        },
+        "person_months_p50": 20.68,
+        "calendar_weeks": {
+          "p10": 29.18,
+          "p50": 32.99,
+          "p80": 35.78,
+          "p90": 37.19
+        },
+        "calendar_days_p50": 230.9,
+        "cost_usd": {
+          "p10": 48283.0,
+          "p50": 54601.0,
+          "p80": 59215.0,
+          "p90": 61540.0
+        },
+        "cost_ngn_official_p50": 76386753.0,
+        "cost_ngn_parallel_p50": 83266475.0
+      },
+      {
+        "team_id": "4_ng_well_funded_product",
+        "team_name": "4. Well-Funded Nigerian Product Team",
+        "headcount": 6.5,
+        "blended_rate_usd_hr": 28.0,
+        "person_hours": {
+          "p10": 2960.8,
+          "p50": 3358.1,
+          "p80": 3655.0,
+          "p90": 3796.8
+        },
+        "person_months_p50": 20.99,
+        "calendar_weeks": {
+          "p10": 20.98,
+          "p50": 23.8,
+          "p80": 25.9,
+          "p90": 26.91
+        },
+        "calendar_days_p50": 166.6,
+        "cost_usd": {
+          "p10": 82902.0,
+          "p50": 94027.0,
+          "p80": 102339.0,
+          "p90": 106311.0
+        },
+        "cost_ngn_official_p50": 131544472.0,
+        "cost_ngn_parallel_p50": 143391937.0
+      },
+      {
+        "team_id": "5_ng_dev_agency",
+        "team_name": "5. Nigerian Software Development Agency",
+        "headcount": 5.0,
+        "blended_rate_usd_hr": 42.0,
+        "person_hours": {
+          "p10": 2941.2,
+          "p50": 3339.6,
+          "p80": 3622.6,
+          "p90": 3771.1
+        },
+        "person_months_p50": 20.87,
+        "calendar_weeks": {
+          "p10": 25.82,
+          "p50": 29.32,
+          "p80": 31.8,
+          "p90": 33.11
+        },
+        "calendar_days_p50": 205.2,
+        "cost_usd": {
+          "p10": 123531.0,
+          "p50": 140264.0,
+          "p80": 152147.0,
+          "p90": 158384.0
+        },
+        "cost_ngn_official_p50": 196229509.0,
+        "cost_ngn_parallel_p50": 213902788.0
+      },
+      {
+        "team_id": "6_intl_remote_team",
+        "team_name": "6. International Remote Engineering Team",
+        "headcount": 5.5,
+        "blended_rate_usd_hr": 68.0,
+        "person_hours": {
+          "p10": 2951.4,
+          "p50": 3352.1,
+          "p80": 3641.3,
+          "p90": 3789.1
+        },
+        "person_months_p50": 20.95,
+        "calendar_weeks": {
+          "p10": 23.78,
+          "p50": 27.01,
+          "p80": 29.34,
+          "p90": 30.53
+        },
+        "calendar_days_p50": 189.1,
+        "cost_usd": {
+          "p10": 200698.0,
+          "p50": 227944.0,
+          "p80": 247609.0,
+          "p90": 257657.0
+        },
+        "cost_ngn_official_p50": 318893906.0,
+        "cost_ngn_parallel_p50": 347614872.0
+      },
+      {
+        "team_id": "7_us_product_team",
+        "team_name": "7. US-Based Product Engineering Team",
+        "headcount": 6.0,
+        "blended_rate_usd_hr": 135.0,
+        "person_hours": {
+          "p10": 2971.1,
+          "p50": 3370.7,
+          "p80": 3648.5,
+          "p90": 3800.3
+        },
+        "person_months_p50": 21.07,
+        "calendar_weeks": {
+          "p10": 21.85,
+          "p50": 24.78,
+          "p80": 26.83,
+          "p90": 27.94
+        },
+        "calendar_days_p50": 173.5,
+        "cost_usd": {
+          "p10": 401093.0,
+          "p50": 455043.0,
+          "p80": 492550.0,
+          "p90": 513035.0
+        },
+        "cost_ngn_official_p50": 636605629.0,
+        "cost_ngn_parallel_p50": 693941089.0
+      },
+      {
+        "team_id": "8_conv_team_with_ai_assist",
+        "team_name": "8. Conventional Team Using Modern AI Assistants",
+        "headcount": 4.5,
+        "blended_rate_usd_hr": 52.0,
+        "person_hours": {
+          "p10": 2227.8,
+          "p50": 2527.2,
+          "p80": 2737.9,
+          "p90": 2852.8
+        },
+        "person_months_p50": 15.8,
+        "calendar_weeks": {
+          "p10": 20.48,
+          "p50": 23.23,
+          "p80": 25.16,
+          "p90": 26.22
+        },
+        "calendar_days_p50": 162.6,
+        "cost_usd": {
+          "p10": 115848.0,
+          "p50": 131415.0,
+          "p80": 142372.0,
+          "p90": 148348.0
+        },
+        "cost_ngn_official_p50": 183849121.0,
+        "cost_ngn_parallel_p50": 200407369.0
+      },
+      {
+        "team_id": "9_hybrid_john_workflow",
+        "team_name": "9. Hybrid Human Team Using John's Agent Workflow",
+        "headcount": 2.5,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 940.2,
+          "p50": 1067.9,
+          "p80": 1158.9,
+          "p90": 1207.7
+        },
+        "person_months_p50": 6.67,
+        "calendar_weeks": {
+          "p10": 13.17,
+          "p50": 14.96,
+          "p80": 16.23,
+          "p90": 16.92
+        },
+        "calendar_days_p50": 104.7,
+        "cost_usd": {
+          "p10": 44507.0,
+          "p50": 50256.0,
+          "p80": 54352.0,
+          "p90": 56548.0
+        },
+        "cost_ngn_official_p50": 70308406.0,
+        "cost_ngn_parallel_p50": 76640686.0
+      }
+    ],
+    "mvs_62pct_achieved_with_john_po": [
+      {
+        "team_id": "1_solo_senior_fs",
+        "team_name": "1. One Experienced Full-Stack Developer",
+        "headcount": 1.0,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 1102.5,
+          "p50": 1242.1,
+          "p80": 1343.7,
+          "p90": 1398.8
+        },
+        "person_months_p50": 7.76,
+        "calendar_weeks": {
+          "p10": 32.43,
+          "p50": 36.53,
+          "p80": 39.52,
+          "p90": 41.14
+        },
+        "calendar_days_p50": 255.7,
+        "cost_usd": {
+          "p10": 49611.0,
+          "p50": 55893.0,
+          "p80": 60465.0,
+          "p90": 62948.0
+        },
+        "cost_ngn_official_p50": 78194908.0,
+        "cost_ngn_parallel_p50": 85237480.0
+      },
+      {
+        "team_id": "2_two_senior_fs",
+        "team_name": "2. Two Senior Full-Stack Developers",
+        "headcount": 2.0,
+        "blended_rate_usd_hr": 48.0,
+        "person_hours": {
+          "p10": 1126.7,
+          "p50": 1271.9,
+          "p80": 1376.0,
+          "p90": 1427.8
+        },
+        "person_months_p50": 7.95,
+        "calendar_weeks": {
+          "p10": 18.83,
+          "p50": 21.25,
+          "p80": 23.0,
+          "p90": 23.86
+        },
+        "calendar_days_p50": 148.8,
+        "cost_usd": {
+          "p10": 54079.0,
+          "p50": 61050.0,
+          "p80": 66049.0,
+          "p90": 68536.0
+        },
+        "cost_ngn_official_p50": 85409475.0,
+        "cost_ngn_parallel_p50": 93101822.0
+      },
+      {
+        "team_id": "3_ng_small_startup",
+        "team_name": "3. Small Nigerian Startup Engineering Team",
+        "headcount": 4.0,
+        "blended_rate_usd_hr": 16.5,
+        "person_hours": {
+          "p10": 1150.5,
+          "p50": 1295.8,
+          "p80": 1403.8,
+          "p90": 1459.4
+        },
+        "person_months_p50": 8.1,
+        "calendar_weeks": {
+          "p10": 11.47,
+          "p50": 12.92,
+          "p80": 14.0,
+          "p90": 14.55
+        },
+        "calendar_days_p50": 90.4,
+        "cost_usd": {
+          "p10": 18984.0,
+          "p50": 21380.0,
+          "p80": 23162.0,
+          "p90": 24080.0
+        },
+        "cost_ngn_official_p50": 29911073.0,
+        "cost_ngn_parallel_p50": 32604994.0
+      },
+      {
+        "team_id": "4_ng_well_funded_product",
+        "team_name": "4. Well-Funded Nigerian Product Team",
+        "headcount": 6.5,
+        "blended_rate_usd_hr": 28.0,
+        "person_hours": {
+          "p10": 1171.9,
+          "p50": 1323.5,
+          "p80": 1434.4,
+          "p90": 1492.9
+        },
+        "person_months_p50": 8.27,
+        "calendar_weeks": {
+          "p10": 8.31,
+          "p50": 9.38,
+          "p80": 10.17,
+          "p90": 10.58
+        },
+        "calendar_days_p50": 65.7,
+        "cost_usd": {
+          "p10": 32813.0,
+          "p50": 37059.0,
+          "p80": 40163.0,
+          "p90": 41802.0
+        },
+        "cost_ngn_official_p50": 51845790.0,
+        "cost_ngn_parallel_p50": 56515247.0
+      },
+      {
+        "team_id": "5_ng_dev_agency",
+        "team_name": "5. Nigerian Software Development Agency",
+        "headcount": 5.0,
+        "blended_rate_usd_hr": 42.0,
+        "person_hours": {
+          "p10": 1161.7,
+          "p50": 1312.6,
+          "p80": 1422.3,
+          "p90": 1477.1
+        },
+        "person_months_p50": 8.2,
+        "calendar_weeks": {
+          "p10": 10.2,
+          "p50": 11.52,
+          "p80": 12.49,
+          "p90": 12.97
+        },
+        "calendar_days_p50": 80.7,
+        "cost_usd": {
+          "p10": 48789.0,
+          "p50": 55128.0,
+          "p80": 59738.0,
+          "p90": 62038.0
+        },
+        "cost_ngn_official_p50": 77124667.0,
+        "cost_ngn_parallel_p50": 84070848.0
+      },
+      {
+        "team_id": "6_intl_remote_team",
+        "team_name": "6. International Remote Engineering Team",
+        "headcount": 5.5,
+        "blended_rate_usd_hr": 68.0,
+        "person_hours": {
+          "p10": 1169.6,
+          "p50": 1319.6,
+          "p80": 1428.6,
+          "p90": 1483.2
+        },
+        "person_months_p50": 8.25,
+        "calendar_weeks": {
+          "p10": 9.42,
+          "p50": 10.63,
+          "p80": 11.51,
+          "p90": 11.95
+        },
+        "calendar_days_p50": 74.4,
+        "cost_usd": {
+          "p10": 79534.0,
+          "p50": 89736.0,
+          "p80": 97146.0,
+          "p90": 100856.0
+        },
+        "cost_ngn_official_p50": 125540760.0,
+        "cost_ngn_parallel_p50": 136847505.0
+      },
+      {
+        "team_id": "7_us_product_team",
+        "team_name": "7. US-Based Product Engineering Team",
+        "headcount": 6.0,
+        "blended_rate_usd_hr": 135.0,
+        "person_hours": {
+          "p10": 1175.5,
+          "p50": 1327.7,
+          "p80": 1437.8,
+          "p90": 1495.4
+        },
+        "person_months_p50": 8.3,
+        "calendar_weeks": {
+          "p10": 8.64,
+          "p50": 9.76,
+          "p80": 10.57,
+          "p90": 11.0
+        },
+        "calendar_days_p50": 68.3,
+        "cost_usd": {
+          "p10": 158697.0,
+          "p50": 179244.0,
+          "p80": 194103.0,
+          "p90": 201884.0
+        },
+        "cost_ngn_official_p50": 250762734.0,
+        "cost_ngn_parallel_p50": 273347512.0
+      },
+      {
+        "team_id": "8_conv_team_with_ai_assist",
+        "team_name": "8. Conventional Team Using Modern AI Assistants",
+        "headcount": 4.5,
+        "blended_rate_usd_hr": 52.0,
+        "person_hours": {
+          "p10": 859.6,
+          "p50": 972.7,
+          "p80": 1052.6,
+          "p90": 1093.9
+        },
+        "person_months_p50": 6.08,
+        "calendar_weeks": {
+          "p10": 7.9,
+          "p50": 8.94,
+          "p80": 9.67,
+          "p90": 10.05
+        },
+        "calendar_days_p50": 62.6,
+        "cost_usd": {
+          "p10": 44699.0,
+          "p50": 50579.0,
+          "p80": 54736.0,
+          "p90": 56881.0
+        },
+        "cost_ngn_official_p50": 70759486.0,
+        "cost_ngn_parallel_p50": 77132392.0
+      },
+      {
+        "team_id": "9_hybrid_john_workflow",
+        "team_name": "9. Hybrid Human Team Using John's Agent Workflow",
+        "headcount": 2.5,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 319.1,
+          "p50": 360.7,
+          "p80": 391.5,
+          "p90": 407.1
+        },
+        "person_months_p50": 2.25,
+        "calendar_weeks": {
+          "p10": 4.47,
+          "p50": 5.05,
+          "p80": 5.48,
+          "p90": 5.7
+        },
+        "calendar_days_p50": 35.4,
+        "cost_usd": {
+          "p10": 15733.0,
+          "p50": 17606.0,
+          "p80": 18989.0,
+          "p90": 19691.0
+        },
+        "cost_ngn_official_p50": 24631301.0,
+        "cost_ngn_parallel_p50": 26849703.0
+      }
+    ],
+    "mvs_62pct_prod_ready_with_john_po": [
+      {
+        "team_id": "1_solo_senior_fs",
+        "team_name": "1. One Experienced Full-Stack Developer",
+        "headcount": 1.0,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 1495.3,
+          "p50": 1695.8,
+          "p80": 1841.7,
+          "p90": 1916.2
+        },
+        "person_months_p50": 10.6,
+        "calendar_weeks": {
+          "p10": 43.98,
+          "p50": 49.88,
+          "p80": 54.17,
+          "p90": 56.36
+        },
+        "calendar_days_p50": 349.1,
+        "cost_usd": {
+          "p10": 67290.0,
+          "p50": 76313.0,
+          "p80": 82878.0,
+          "p90": 86227.0
+        },
+        "cost_ngn_official_p50": 106761220.0,
+        "cost_ngn_parallel_p50": 116376598.0
+      },
+      {
+        "team_id": "2_two_senior_fs",
+        "team_name": "2. Two Senior Full-Stack Developers",
+        "headcount": 2.0,
+        "blended_rate_usd_hr": 48.0,
+        "person_hours": {
+          "p10": 1533.3,
+          "p50": 1741.3,
+          "p80": 1885.7,
+          "p90": 1961.5
+        },
+        "person_months_p50": 10.88,
+        "calendar_weeks": {
+          "p10": 25.62,
+          "p50": 29.1,
+          "p80": 31.51,
+          "p90": 32.78
+        },
+        "calendar_days_p50": 203.7,
+        "cost_usd": {
+          "p10": 73599.0,
+          "p50": 83584.0,
+          "p80": 90511.0,
+          "p90": 94151.0
+        },
+        "cost_ngn_official_p50": 116934297.0,
+        "cost_ngn_parallel_p50": 127465906.0
+      },
+      {
+        "team_id": "3_ng_small_startup",
+        "team_name": "3. Small Nigerian Startup Engineering Team",
+        "headcount": 4.0,
+        "blended_rate_usd_hr": 16.5,
+        "person_hours": {
+          "p10": 1560.1,
+          "p50": 1770.4,
+          "p80": 1918.6,
+          "p90": 1996.5
+        },
+        "person_months_p50": 11.06,
+        "calendar_weeks": {
+          "p10": 15.55,
+          "p50": 17.65,
+          "p80": 19.13,
+          "p90": 19.91
+        },
+        "calendar_days_p50": 123.6,
+        "cost_usd": {
+          "p10": 25742.0,
+          "p50": 29211.0,
+          "p80": 31657.0,
+          "p90": 32942.0
+        },
+        "cost_ngn_official_p50": 40866659.0,
+        "cost_ngn_parallel_p50": 44547288.0
+      },
+      {
+        "team_id": "4_ng_well_funded_product",
+        "team_name": "4. Well-Funded Nigerian Product Team",
+        "headcount": 6.5,
+        "blended_rate_usd_hr": 28.0,
+        "person_hours": {
+          "p10": 1589.4,
+          "p50": 1804.1,
+          "p80": 1954.8,
+          "p90": 2032.2
+        },
+        "person_months_p50": 11.28,
+        "calendar_weeks": {
+          "p10": 11.26,
+          "p50": 12.79,
+          "p80": 13.85,
+          "p90": 14.4
+        },
+        "calendar_days_p50": 89.5,
+        "cost_usd": {
+          "p10": 44504.0,
+          "p50": 50514.0,
+          "p80": 54735.0,
+          "p90": 56902.0
+        },
+        "cost_ngn_official_p50": 70669494.0,
+        "cost_ngn_parallel_p50": 77034294.0
+      },
+      {
+        "team_id": "5_ng_dev_agency",
+        "team_name": "5. Nigerian Software Development Agency",
+        "headcount": 5.0,
+        "blended_rate_usd_hr": 42.0,
+        "person_hours": {
+          "p10": 1581.6,
+          "p50": 1790.4,
+          "p80": 1944.7,
+          "p90": 2024.4
+        },
+        "person_months_p50": 11.19,
+        "calendar_weeks": {
+          "p10": 13.89,
+          "p50": 15.72,
+          "p80": 17.07,
+          "p90": 17.77
+        },
+        "calendar_days_p50": 110.0,
+        "cost_usd": {
+          "p10": 66428.0,
+          "p50": 75197.0,
+          "p80": 81678.0,
+          "p90": 85023.0
+        },
+        "cost_ngn_official_p50": 105200201.0,
+        "cost_ngn_parallel_p50": 114674987.0
+      },
+      {
+        "team_id": "6_intl_remote_team",
+        "team_name": "6. International Remote Engineering Team",
+        "headcount": 5.5,
+        "blended_rate_usd_hr": 68.0,
+        "person_hours": {
+          "p10": 1584.8,
+          "p50": 1797.2,
+          "p80": 1955.1,
+          "p90": 2032.5
+        },
+        "person_months_p50": 11.23,
+        "calendar_weeks": {
+          "p10": 12.77,
+          "p50": 14.48,
+          "p80": 15.75,
+          "p90": 16.38
+        },
+        "calendar_days_p50": 101.4,
+        "cost_usd": {
+          "p10": 107766.0,
+          "p50": 122210.0,
+          "p80": 132947.0,
+          "p90": 138213.0
+        },
+        "cost_ngn_official_p50": 170971987.0,
+        "cost_ngn_parallel_p50": 186370465.0
+      },
+      {
+        "team_id": "7_us_product_team",
+        "team_name": "7. US-Based Product Engineering Team",
+        "headcount": 6.0,
+        "blended_rate_usd_hr": 135.0,
+        "person_hours": {
+          "p10": 1597.9,
+          "p50": 1809.1,
+          "p80": 1965.6,
+          "p90": 2046.8
+        },
+        "person_months_p50": 11.31,
+        "calendar_weeks": {
+          "p10": 11.75,
+          "p50": 13.3,
+          "p80": 14.45,
+          "p90": 15.05
+        },
+        "calendar_days_p50": 93.1,
+        "cost_usd": {
+          "p10": 215723.0,
+          "p50": 244229.0,
+          "p80": 265359.0,
+          "p90": 276318.0
+        },
+        "cost_ngn_official_p50": 341675706.0,
+        "cost_ngn_parallel_p50": 372448500.0
+      },
+      {
+        "team_id": "8_conv_team_with_ai_assist",
+        "team_name": "8. Conventional Team Using Modern AI Assistants",
+        "headcount": 4.5,
+        "blended_rate_usd_hr": 52.0,
+        "person_hours": {
+          "p10": 1170.5,
+          "p50": 1330.0,
+          "p80": 1445.0,
+          "p90": 1503.9
+        },
+        "person_months_p50": 8.31,
+        "calendar_weeks": {
+          "p10": 10.76,
+          "p50": 12.22,
+          "p80": 13.28,
+          "p90": 13.82
+        },
+        "calendar_days_p50": 85.6,
+        "cost_usd": {
+          "p10": 60866.0,
+          "p50": 69158.0,
+          "p80": 75142.0,
+          "p90": 78203.0
+        },
+        "cost_ngn_official_p50": 96751997.0,
+        "cost_ngn_parallel_p50": 105465901.0
+      },
+      {
+        "team_id": "9_hybrid_john_workflow",
+        "team_name": "9. Hybrid Human Team Using John's Agent Workflow",
+        "headcount": 2.5,
+        "blended_rate_usd_hr": 45.0,
+        "person_hours": {
+          "p10": 445.8,
+          "p50": 505.8,
+          "p80": 549.1,
+          "p90": 571.8
+        },
+        "person_months_p50": 3.16,
+        "calendar_weeks": {
+          "p10": 6.24,
+          "p50": 7.08,
+          "p80": 7.69,
+          "p90": 8.01
+        },
+        "calendar_days_p50": 49.6,
+        "cost_usd": {
+          "p10": 21433.0,
+          "p50": 24135.0,
+          "p80": 26082.0,
+          "p90": 27105.0
+        },
+        "cost_ngn_official_p50": 33764942.0,
+        "cost_ngn_parallel_p50": 36805959.0
+      }
+    ]
+  }
+}

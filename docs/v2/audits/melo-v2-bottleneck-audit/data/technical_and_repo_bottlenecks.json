@@ -1,0 +1,725 @@
+{
+  "hardware_baseline": {
+    "ram_total_gib": 11.68,
+    "ram_used_gib": 7.94,
+    "ram_available_gib": 3.74,
+    "swap_total_gib": 0.0,
+    "vcpus": 6,
+    "disk_total_gb": 192.7,
+    "disk_used_gb": 137.0,
+    "disk_avail_gb": 55.7,
+    "disk_used_pct": "72%",
+    "statev2_sqlite_gb": 2.93
+  },
+  "worktree_sprawl": {
+    "total_worktrees": 86,
+    "under_takomi_worktrees": 82,
+    "under_repo_tmp": 32,
+    "detached_head": 10,
+    "prunable": 0,
+    "with_node_modules_dir": 79,
+    "with_next_build_dir": 18,
+    "local_branches": 372,
+    "remote_branches": 305
+  },
+  "monorepo_graph": {
+    "apps_count": 7,
+    "packages_count": 6,
+    "workspaces": {
+      "@school/admin": {
+        "path": "apps/admin/package.json",
+        "internal_deps": [
+          "@school/ai",
+          "@school/auth",
+          "@school/convex",
+          "@school/observability",
+          "@school/shared",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "node ../../scripts/infisical-dev.mjs admin --webpack --port 3102 -H 0.0.0.0",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs admin build --webpack",
+          "lint": "pnpm -C ../.. exec eslint apps/admin",
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run"
+        }
+      },
+      "@school/apply": {
+        "path": "apps/apply/package.json",
+        "internal_deps": [
+          "@school/auth",
+          "@school/convex",
+          "@school/observability",
+          "@school/shared",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "node ../../scripts/infisical-dev.mjs apply --webpack --port 3104 -H 0.0.0.0",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs apply build --webpack",
+          "lint": "pnpm -C ../.. exec eslint apps/apply",
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run"
+        }
+      },
+      "@school/platform": {
+        "path": "apps/platform/package.json",
+        "internal_deps": [
+          "@school/auth",
+          "@school/convex",
+          "@school/observability",
+          "@school/shared",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "cross-env NODE_OPTIONS=\"--no-network-family-autoselection --dns-result-order=ipv4first\" node ../../scripts/infisical-dev.mjs platform --webpack --port 3106 -H 0.0.0.0",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs platform build --webpack",
+          "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run"
+        }
+      },
+      "@school/portal": {
+        "path": "apps/portal/package.json",
+        "internal_deps": [
+          "@school/auth",
+          "@school/convex",
+          "@school/observability",
+          "@school/shared",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "node ../../scripts/infisical-dev.mjs portal --webpack --port 3103 -H 0.0.0.0",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs portal build --webpack",
+          "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run --passWithNoTests"
+        }
+      },
+      "@school/sites": {
+        "path": "apps/sites/package.json",
+        "internal_deps": [
+          "@school/observability",
+          "@school/shared",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "node ../../scripts/infisical-dev.mjs sites --webpack --port 3105",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs sites build --webpack",
+          "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+          "typecheck": "tsc --noEmit"
+        }
+      },
+      "@school/teacher": {
+        "path": "apps/teacher/package.json",
+        "internal_deps": [
+          "@school/ai",
+          "@school/auth",
+          "@school/convex",
+          "@school/observability",
+          "@school/shared",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "node ../../scripts/infisical-dev.mjs teacher --webpack --port 3101 -H 0.0.0.0",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs teacher build --webpack",
+          "lint": "pnpm -C ../.. exec eslint apps/teacher",
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run"
+        }
+      },
+      "@school/www": {
+        "path": "apps/www/package.json",
+        "internal_deps": [
+          "@school/observability",
+          "@school/ui"
+        ],
+        "scripts": {
+          "dev": "node ../../scripts/infisical-dev.mjs www --webpack --port 3100 -H 0.0.0.0",
+          "build": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next build --webpack",
+          "build:dev": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && node ../../scripts/infisical-dev.mjs www build --webpack",
+          "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+          "typecheck": "tsc --noEmit"
+        }
+      },
+      "@school/ai": {
+        "path": "packages/ai/package.json",
+        "internal_deps": [],
+        "scripts": {
+          "test": "node --experimental-strip-types --test src/runtime.test.ts src/curriculumGeneration.test.ts src/prompts.test.ts",
+          "typecheck": "tsc --noEmit",
+          "lint": "eslint . --ext .ts,.tsx"
+        }
+      },
+      "@school/auth": {
+        "path": "packages/auth/package.json",
+        "internal_deps": [
+          "@school/convex"
+        ],
+        "scripts": {
+          "typecheck": "tsc --noEmit",
+          "lint": "eslint . --ext .ts,.tsx"
+        }
+      },
+      "@school/convex": {
+        "path": "packages/convex/package.json",
+        "internal_deps": [
+          "@school/ai",
+          "@school/observability",
+          "@school/shared"
+        ],
+        "scripts": {
+          "typecheck": "tsc --noEmit -p tsconfig.json",
+          "test": "vitest run",
+          "lint": "eslint . --ext .ts"
+        }
+      },
+      "@school/observability": {
+        "path": "packages/observability/package.json",
+        "internal_deps": [],
+        "scripts": {
+          "test": "vitest run",
+          "typecheck": "tsc --noEmit",
+          "lint": "pnpm -C ../.. exec eslint packages/observability"
+        }
+      },
+      "@school/shared": {
+        "path": "packages/shared/package.json",
+        "internal_deps": [
+          "@school/ui"
+        ],
+        "scripts": {
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run",
+          "lint": "eslint . --ext .ts,.tsx"
+        }
+      },
+      "@school/ui": {
+        "path": "packages/ui/package.json",
+        "internal_deps": [],
+        "scripts": {
+          "typecheck": "tsc --noEmit",
+          "test": "vitest run",
+          "lint": "eslint . --ext .ts,.tsx"
+        }
+      }
+    },
+    "reverse_dependency_blast_radius": {
+      "@school/observability": [
+        "@school/admin",
+        "@school/apply",
+        "@school/convex",
+        "@school/platform",
+        "@school/portal",
+        "@school/sites",
+        "@school/teacher",
+        "@school/www"
+      ],
+      "@school/ui": [
+        "@school/admin",
+        "@school/apply",
+        "@school/platform",
+        "@school/portal",
+        "@school/shared",
+        "@school/sites",
+        "@school/teacher",
+        "@school/www"
+      ],
+      "@school/shared": [
+        "@school/admin",
+        "@school/apply",
+        "@school/convex",
+        "@school/platform",
+        "@school/portal",
+        "@school/sites",
+        "@school/teacher"
+      ],
+      "@school/convex": [
+        "@school/admin",
+        "@school/apply",
+        "@school/auth",
+        "@school/platform",
+        "@school/portal",
+        "@school/teacher"
+      ],
+      "@school/auth": [
+        "@school/admin",
+        "@school/apply",
+        "@school/platform",
+        "@school/portal",
+        "@school/teacher"
+      ],
+      "@school/ai": [
+        "@school/admin",
+        "@school/convex",
+        "@school/teacher"
+      ]
+    },
+    "turbo_bottlenecks": {
+      "build_cache_disabled": true,
+      "build_dev_cache_disabled": true,
+      "typecheck_depends_on_build": true,
+      "root_build_concurrency": 1,
+      "root_typecheck_concurrency": 1,
+      "vercel_serial_deploy_timeout_min": 120
+    }
+  },
+  "file_complexity_hotspots": {
+    "files_ge_1000_loc": 53,
+    "files_ge_500_loc": 145,
+    "top_25_largest_ts_files": [
+      {
+        "path": "packages/convex/schema.ts",
+        "bytes": 204358,
+        "loc": 5128
+      },
+      {
+        "path": "packages/convex/functions/academic/studentEnrollment.ts",
+        "bytes": 193900,
+        "loc": 4721
+      },
+      {
+        "path": "packages/convex/functions/billing.ts",
+        "bytes": 192496,
+        "loc": 4259
+      },
+      {
+        "path": "packages/convex/functions/academic/splitBilling.ts",
+        "bytes": 132239,
+        "loc": 3568
+      },
+      {
+        "path": "packages/convex/functions/academic/academicSetup.ts",
+        "bytes": 117538,
+        "loc": 3427
+      },
+      {
+        "path": "packages/convex/functions/billingLedger.integration.test.ts",
+        "bytes": 241189,
+        "loc": 3145
+      },
+      {
+        "path": "packages/convex/functions/academic/__tests__/resultPublication.integration.test.ts",
+        "bytes": 206285,
+        "loc": 3018
+      },
+      {
+        "path": "packages/convex/functions/academic/__tests__/splitBilling.integration.test.ts",
+        "bytes": 111466,
+        "loc": 2592
+      },
+      {
+        "path": "packages/convex/functions/academic/branchSplitV2.ts",
+        "bytes": 87289,
+        "loc": 2539
+      },
+      {
+        "path": "packages/convex/functions/academic/__tests__/transfers.integration.test.ts",
+        "bytes": 89007,
+        "loc": 2285
+      },
+      {
+        "path": "packages/convex/functions/academic/lessonKnowledgeIngestion.ts",
+        "bytes": 74928,
+        "loc": 2175
+      },
+      {
+        "path": "packages/convex/functions/academic/lessonKnowledgeLessonPlans.ts",
+        "bytes": 72445,
+        "loc": 2119
+      },
+      {
+        "path": "apps/admin/app/assessments/report-cards/release/ClassReleasePanel.tsx",
+        "bytes": 104407,
+        "loc": 1953
+      },
+      {
+        "path": "packages/convex/functions/academic/__tests__/migrationReviewedImport.integration.test.ts",
+        "bytes": 72833,
+        "loc": 1936
+      },
+      {
+        "path": "packages/convex/functions/academic/__tests__/studentRosterUniversal.integration.test.ts",
+        "bytes": 65296,
+        "loc": 1868
+      },
+      {
+        "path": "packages/convex/functions/academic/resultObservability.ts",
+        "bytes": 63666,
+        "loc": 1850
+      },
+      {
+        "path": "packages/convex/functions/academic/lessonKnowledgeAssessmentDrafts.ts",
+        "bytes": 57756,
+        "loc": 1696
+      },
+      {
+        "path": "packages/convex/functions/academic/transfers.ts",
+        "bytes": 60664,
+        "loc": 1689
+      },
+      {
+        "path": "packages/convex/functions/academic/invitations.ts",
+        "bytes": 56105,
+        "loc": 1639
+      },
+      {
+        "path": "apps/admin/app/academic/students/StudentsWorkspace.tsx",
+        "bytes": 71462,
+        "loc": 1605
+      },
+      {
+        "path": "packages/convex/functions/academic/resultPublication.ts",
+        "bytes": 93092,
+        "loc": 1581
+      },
+      {
+        "path": "packages/convex/functions/academic/lessonKnowledgeTeacher.ts",
+        "bytes": 55100,
+        "loc": 1529
+      },
+      {
+        "path": "packages/convex/functions/academic/documentGeneration.ts",
+        "bytes": 61997,
+        "loc": 1513
+      },
+      {
+        "path": "packages/convex/functions/academic/commercial.ts",
+        "bytes": 47151,
+        "loc": 1421
+      },
+      {
+        "path": "packages/convex/functions/academic/staffTransfers.ts",
+        "bytes": 47791,
+        "loc": 1421
+      }
+    ]
+  },
+  "test_files_by_workspace": {
+    "packages/convex": 146,
+    "apps/admin": 122,
+    "packages/shared": 42,
+    "apps/teacher": 20,
+    "apps/portal": 16,
+    "root_scripts": 11,
+    "apps/sites": 10,
+    "packages/observability": 9,
+    "apps/platform": 8,
+    "apps/apply": 3,
+    "packages/ai": 3,
+    "packages/ui": 2
+  },
+  "contention_hotspots_top25": [
+    {
+      "path": "packages/convex/schemaCoverageRegistry.json",
+      "commits": 42,
+      "consecutive_within_24h": 35,
+      "consecutive_within_4h": 28
+    },
+    {
+      "path": "packages/convex/functions/billingLedger.integration.test.ts",
+      "commits": 34,
+      "consecutive_within_24h": 29,
+      "consecutive_within_4h": 18
+    },
+    {
+      "path": "packages/convex/schema.ts",
+      "commits": 32,
+      "consecutive_within_24h": 26,
+      "consecutive_within_4h": 17
+    },
+    {
+      "path": "packages/convex/_generated/api.d.ts",
+      "commits": 28,
+      "consecutive_within_24h": 23,
+      "consecutive_within_4h": 17
+    },
+    {
+      "path": "docs/v2/DEVIATIONS.md",
+      "commits": 21,
+      "consecutive_within_24h": 17,
+      "consecutive_within_4h": 16
+    },
+    {
+      "path": "packages/convex/functions/billing.ts",
+      "commits": 28,
+      "consecutive_within_24h": 24,
+      "consecutive_within_4h": 15
+    },
+    {
+      "path": "packages/convex/functions/academic/tenantPurgeManifest.ts",
+      "commits": 26,
+      "consecutive_within_24h": 19,
+      "consecutive_within_4h": 15
+    },
+    {
+      "path": "packages/convex/functions/academic/seed.ts",
+      "commits": 24,
+      "consecutive_within_24h": 18,
+      "consecutive_within_4h": 13
+    },
+    {
+      "path": "apps/admin/app/billing/page.tsx",
+      "commits": 26,
+      "consecutive_within_24h": 21,
+      "consecutive_within_4h": 12
+    },
+    {
+      "path": ".agents/skills/verify-melo/features/README.md",
+      "commits": 22,
+      "consecutive_within_24h": 17,
+      "consecutive_within_4h": 10
+    },
+    {
+      "path": "packages/convex/functions/academic/__tests__/splitBilling.integration.test.ts",
+      "commits": 18,
+      "consecutive_within_24h": 15,
+      "consecutive_within_4h": 10
+    },
+    {
+      "path": "packages/shared/src/workspace-route-registry.ts",
+      "commits": 19,
+      "consecutive_within_24h": 14,
+      "consecutive_within_4h": 9
+    },
+    {
+      "path": "packages/convex/functions/academic/splitBilling.ts",
+      "commits": 18,
+      "consecutive_within_24h": 16,
+      "consecutive_within_4h": 9
+    },
+    {
+      "path": "apps/admin/__tests__/billing-first-bell.test.tsx",
+      "commits": 21,
+      "consecutive_within_24h": 17,
+      "consecutive_within_4h": 8
+    },
+    {
+      "path": "apps/admin/__tests__/workspace-shell.test.tsx",
+      "commits": 21,
+      "consecutive_within_24h": 14,
+      "consecutive_within_4h": 8
+    },
+    {
+      "path": "packages/shared/src/__tests__/workspace-route-access.test.ts",
+      "commits": 18,
+      "consecutive_within_24h": 12,
+      "consecutive_within_4h": 7
+    },
+    {
+      "path": "packages/convex/schema/v2Finance.ts",
+      "commits": 15,
+      "consecutive_within_24h": 10,
+      "consecutive_within_4h": 7
+    },
+    {
+      "path": "apps/portal/app/(portal)/components/portal-workspace/PortalWorkspaceContent.tsx",
+      "commits": 22,
+      "consecutive_within_24h": 17,
+      "consecutive_within_4h": 6
+    },
+    {
+      "path": "packages/convex/functions/portal.ts",
+      "commits": 17,
+      "consecutive_within_24h": 12,
+      "consecutive_within_4h": 6
+    },
+    {
+      "path": "docs/features/BillingAndPaymentsFoundation.md",
+      "commits": 14,
+      "consecutive_within_24h": 10,
+      "consecutive_within_4h": 5
+    },
+    {
+      "path": "apps/admin/lib/AdminWorkspaceFrame.tsx",
+      "commits": 14,
+      "consecutive_within_24h": 10,
+      "consecutive_within_4h": 5
+    },
+    {
+      "path": "packages/convex/functions/billingLedger.ts",
+      "commits": 13,
+      "consecutive_within_24h": 9,
+      "consecutive_within_4h": 5
+    },
+    {
+      "path": "docs/features/MeloSplitBillingAndReceivables.md",
+      "commits": 11,
+      "consecutive_within_24h": 7,
+      "consecutive_within_4h": 5
+    },
+    {
+      "path": "packages/convex/functions/academic/studentEnrollment.ts",
+      "commits": 12,
+      "consecutive_within_24h": 6,
+      "consecutive_within_4h": 4
+    },
+    {
+      "path": "packages/shared/src/__tests__/route-verdict-agreement.test.ts",
+      "commits": 12,
+      "consecutive_within_24h": 8,
+      "consecutive_within_4h": 4
+    }
+  ],
+  "governance_bloat": {
+    "total_md_files": 181,
+    "total_lines": 31253,
+    "total_est_tokens": 293939,
+    "mandatory_agents_md_reading_chain_files": 14,
+    "mandatory_agents_md_reading_chain_lines": 1510,
+    "mandatory_agents_md_reading_chain_tokens": 34938,
+    "repo_skill_folders": [
+      "code-review",
+      "convex",
+      "delivery-loops",
+      "engineering-principles",
+      "frontend-ui",
+      "grill-me",
+      "melo-v2-guard",
+      "security-audit",
+      "sync-docs",
+      "takomi",
+      "unslop-gpt-ui",
+      "verify-melo"
+    ],
+    "duplicated_with_global_skills": [
+      "code-review",
+      "convex",
+      "delivery-loops",
+      "engineering-principles",
+      "frontend-ui",
+      "grill-me",
+      "security-audit",
+      "sync-docs",
+      "takomi",
+      "unslop-gpt-ui"
+    ],
+    "top_20_largest_gov_docs": [
+      {
+        "path": "packages/convex/_generated/ai/guidelines.md",
+        "lines": 460,
+        "chars": 30472,
+        "est_tokens": 7618
+      },
+      {
+        "path": ".agents/skills/frontend-ui/creative-web-development/references/examples.md",
+        "lines": 810,
+        "chars": 23910,
+        "est_tokens": 5978
+      },
+      {
+        "path": ".agents/skills/frontend-ui/creative-web-development/references/terminology.md",
+        "lines": 246,
+        "chars": 22720,
+        "est_tokens": 5680
+      },
+      {
+        "path": ".agents/skills/frontend-ui/ui-ux-pro-max/README.md",
+        "lines": 489,
+        "chars": 22423,
+        "est_tokens": 5606
+      },
+      {
+        "path": ".agents/skills/frontend-ui/creative-web-development/references/motion-and-scroll.md",
+        "lines": 702,
+        "chars": 18944,
+        "est_tokens": 4736
+      },
+      {
+        "path": ".agents/skills/convex/convex-http-actions/SKILL.md",
+        "lines": 734,
+        "chars": 18515,
+        "est_tokens": 4629
+      },
+      {
+        "path": ".agents/skills/convex/convex-migrations/SKILL.md",
+        "lines": 713,
+        "chars": 18323,
+        "est_tokens": 4581
+      },
+      {
+        "path": "docs/testing/REALISTIC_SCHOOL_SETUP_TEST_BOOK.md",
+        "lines": 419,
+        "chars": 17472,
+        "est_tokens": 4368
+      },
+      {
+        "path": ".agents/skills/frontend-ui/creative-web-development/creative-web-development-portable.md",
+        "lines": 347,
+        "chars": 17259,
+        "est_tokens": 4315
+      },
+      {
+        "path": "docs/v2/ARCHITECTURE.md",
+        "lines": 161,
+        "chars": 16946,
+        "est_tokens": 4236
+      },
+      {
+        "path": ".agents/skills/frontend-ui/THIRD_PARTY_LICENSES.md",
+        "lines": 321,
+        "chars": 15850,
+        "est_tokens": 3962
+      },
+      {
+        "path": "docs/v2/DEVIATIONS.md",
+        "lines": 181,
+        "chars": 15015,
+        "est_tokens": 3754
+      },
+      {
+        "path": ".agents/skills/convex/convex-security-audit/SKILL.md",
+        "lines": 540,
+        "chars": 14874,
+        "est_tokens": 3718
+      },
+      {
+        "path": "AGENTS.md",
+        "lines": 93,
+        "chars": 14718,
+        "est_tokens": 3680
+      },
+      {
+        "path": ".agents/skills/frontend-ui/building-native-ui/references/webgpu-three.md",
+        "lines": 606,
+        "chars": 14318,
+        "est_tokens": 3580
+      },
+      {
+        "path": ".agents/skills/frontend-ui/creative-web-development/SKILL.md",
+        "lines": 201,
+        "chars": 13858,
+        "est_tokens": 3464
+      },
+      {
+        "path": ".agents/skills/convex/convex-cron-jobs/SKILL.md",
+        "lines": 605,
+        "chars": 13766,
+        "est_tokens": 3442
+      },
+      {
+        "path": ".agents/skills/convex/convex-agents/SKILL.md",
+        "lines": 517,
+        "chars": 13690,
+        "est_tokens": 3422
+      },
+      {
+        "path": ".agents/skills/frontend-ui/creative-web-development/references/threejs-and-r3f.md",
+        "lines": 393,
+        "chars": 13376,
+        "est_tokens": 3344
+      },
+      {
+        "path": ".agents/skills/frontend-ui/stitch/remotion/SKILL.md",
+        "lines": 394,
+        "chars": 12776,
+        "est_tokens": 3194
+      }
+    ]
+  }
+}
