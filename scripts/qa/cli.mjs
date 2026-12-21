@@ -320,7 +320,7 @@ export async function browserRun(mode, opts, {
       const directory = path.join(QA_DIR, 'runs', id);
       runDirectory = directory;
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      writeJson(path.join(directory, 'request.json'), { id, mode, apps: state.apps, deployment: TARGET.deployment, ...requirements, workspace: workspaceRevision(), inspection: inspection.backend, recovery });
+      writeJson(path.join(directory, 'request.json'), { id, mode, argv: isEntryModule(process.argv[1], import.meta.url) ? process.argv.slice(2) : undefined, apps: state.apps, deployment: TARGET.deployment, ...requirements, workspace: workspaceRevision(), inspection: inspection.backend, recovery });
       writeJson(path.join(QA_DIR, 'latest-run.json'), { id });
       const child = spawn(process.execPath, [path.join(ROOT, 'scripts/qa/browser-runner.mjs'), directory], {
         cwd: ROOT, stdio: 'inherit', env: { ...appEnvironment(profile),
@@ -368,7 +368,7 @@ export async function browserRun(mode, opts, {
     if (runDirectory) {
       generateReport(runDirectory);
       console.log(`Private report: ${path.join(runDirectory, 'index.html')}`);
-      console.log(`Run: ${path.basename(runDirectory)}. Stage reviewed PNGs/GIFs in .qa/runs/${path.basename(runDirectory)}/approved/ and run pnpm qa:evidence to publish for a PR.`);
+      console.log(`Run: ${path.basename(runDirectory)}. Review the captures, then pnpm qa:evidence --publish posts them to this branch's PR.`);
     }
   } finally {
     signals.off('SIGINT', markInterrupted);
