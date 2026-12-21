@@ -23,6 +23,15 @@ export async function financeActor(ctx: QueryCtx, schoolId: Id<"schools">, capab
     effectiveCapabilities: actor.effectiveCapabilities };
 }
 
+/** Collections pages name students, so a finance capability alone is not enough: the member must also be school staff. */
+export async function financeStaffActor(ctx: QueryCtx, schoolId: Id<"schools">, capability: string) {
+  const actor = await financeActor(ctx, schoolId, capability);
+  if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
+    throw new ConvexError("School staff access is required for Collections.");
+  }
+  return actor;
+}
+
 export async function financeInvoice(ctx: QueryCtx, schoolId: Id<"schools">, id: Id<"studentInvoices">) {
   const invoice = await ctx.db.get("studentInvoices", id);
   if (!invoice || invoice.schoolId !== schoolId) throw new ConvexError("Invoice not found");
