@@ -361,6 +361,9 @@ importers:
 
   apps/sites:
     dependencies:
+      '@school/convex':
+        specifier: workspace:*
+        version: link:../../packages/convex
       '@school/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -513,6 +516,9 @@ importers:
       '@school/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@school/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@school/ui':
         specifier: workspace:*
         version: link:../../packages/ui

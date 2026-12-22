@@ -10,10 +10,12 @@
     "start": "node ../../scripts/infisical-dev.mjs www start --port 3100",
     "start:local": "next start --port 3100",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "typecheck": "tsc --noEmit"
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@school/observability": "workspace:*",
+    "@school/shared": "workspace:*",
     "@school/ui": "workspace:*",
     "@remotion/transitions": "^4.0.448",
     "@types/three": "^0.184.0",

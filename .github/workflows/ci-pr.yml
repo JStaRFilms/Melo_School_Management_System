@@ -1,0 +1,42 @@
+name: Melo PR checks
+
+on:
+  pull_request:
+    branches: [v2, preview, pilot, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: melo-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha }}
+      TURBO_SCM_HEAD: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          for test in scripts/{heavy-work,akanni-bench,worktree-audit,usage-audit}-test.py; do
+            python3 "$test" || exit
+          done
+      - run: node --test scripts/check-v2-guard.test.mjs
+      - run: node scripts/check-v2-guard.mjs "$TURBO_SCM_BASE"
+      - run: node scripts/audit-theme-colors.mjs
+      - run: pnpm qa:test
+      - run: pnpm --filter @school/observability exec vitest run src/e2e-collector.test.ts
+      - run: pnpm exec turbo run typecheck --affected --concurrency=1

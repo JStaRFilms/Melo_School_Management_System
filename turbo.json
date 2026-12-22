@@ -1,5 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["tsconfig.json"],
   "globalEnv": [
     "BETTER_AUTH_SECRET",
     "SITE_URL",
@@ -47,8 +48,13 @@
     "lint": {
       "dependsOn": ["^build"]
     },
+    "typecheck:inputs": {
+      "dependsOn": ["^typecheck:inputs"]
+    },
     "typecheck": {
-      "dependsOn": ["build", "^build"]
+      "dependsOn": ["^typecheck:inputs"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*", "!.next/**", "!*.tsbuildinfo", "!next-env.d.ts"],
+      "outputs": [".next/types/**", "tsconfig.tsbuildinfo", "next-env.d.ts"]
     },
     "test": {
       "dependsOn": ["^build"]
