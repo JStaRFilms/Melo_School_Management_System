@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import GradingBandsPage from "../app/assessments/setup/grading-bands/page";
+import { GradeColorControl } from "../app/assessments/setup/grading-bands/components/GradeColorControl";
+
 const mocks = vi.hoisted(() => ({ query: vi.fn(), save: vi.fn() }));
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
@@ -87,4 +89,24 @@ it("retains failed-save edits and allows explicit discard", async () => {
   expect(screen.getAllByLabelText("Hex color for X")[0]).toHaveValue("#ffffaa");
   fireEvent.click(screen.getAllByRole("button", { name: "Discard" })[0]);
   expect(screen.getAllByLabelText("Hex color for X")[0]).toHaveValue("#123456");
+});
+
+it("labels picker, presets and hex and previews a light hue with readable ink", () => {
+  const change = vi.fn();
+  const { rerender } = render(
+    <GradeColorControl grade="OUT" value="#ffffaa" onChange={change} />,
+  );
+  fireEvent.change(screen.getByLabelText("Hex color for OUT"), {
+    target: { value: "#aabbcc" },
+  });
+  expect(change).toHaveBeenCalledWith("#aabbcc");
+  fireEvent.click(screen.getByLabelText("Use #065f46"));
+  expect(change).toHaveBeenCalledWith("#065f46");
+  expect(screen.getByLabelText("Safe preview: OUT").style.color).not.toBe(
+    "rgb(255, 255, 170)",
+  );
+  rerender(
+    <GradeColorControl grade="OUT" value="#invalid" onChange={change} />,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("six hex digits");
 });

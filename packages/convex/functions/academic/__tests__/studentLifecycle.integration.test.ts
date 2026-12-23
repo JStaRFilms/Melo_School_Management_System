@@ -542,15 +542,14 @@ describe("student lifecycle and registered headcounts", () => {
     expect(await f.read()).toEqual(before);
   });
 
-  it.each(["active", "ongoing", "future", "ends-now", "active-past", "inactive-session-future", "wrong-session"] as const)("denies inactive-student corrections for a noncompleted or mismatched term: %s", async kind => {
+  it.each(["active", "ongoing", "future", "ends-now", "active-past", "inactive-session-future"] as const)("denies inactive-student corrections for a noncompleted term: %s", async kind => {
     const f = await assessmentFixture();
     await f.depart();
     await f.t.run(async ctx => {
       await ctx.db.patch(f.ids.termId, {
         isActive: kind === "active" || kind === "active-past",
         startDate: kind === "future" || kind === "inactive-session-future" ? NOW + 1 : Date.parse("2026-09-01"),
-        endDate: kind === "ends-now" ? NOW : kind === "active-past" || kind === "wrong-session" ? NOW - 1 : NOW + 1000,
-        sessionId: kind === "wrong-session" ? f.ids.futureSessionId : f.ids.sessionId,
+        endDate: kind === "ends-now" ? NOW : kind === "active-past" ? NOW - 1 : NOW + 1000,
       });
       if (kind === "inactive-session-future") await ctx.db.patch(f.ids.sessionId, { isActive: false });
     });
@@ -558,6 +557,20 @@ describe("student lifecycle and registered headcounts", () => {
     expect((await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, { ...f.tuple, refreshKey: Math.floor((NOW + 86_400_000) / 60_000) })).roster).toEqual([]);
     expect(await f.admin.mutation(api.functions.academic.assessmentRecords.upsertAssessmentRecordsBulk, { ...f.tuple, records: [f.scores] }))
       .toMatchObject({ updated: 0, created: 0, errors: [{ field: "record" }] });
+    expect(await f.t.run(ctx => ctx.db.get(f.recordId))).toEqual(before);
+  });
+
+  it("rejects reads and writes for an inactive student when the term belongs to another session", async () => {
+    const f = await assessmentFixture();
+    await f.depart();
+    await f.t.run(ctx => ctx.db.patch(f.ids.termId, {
+      isActive: false, endDate: NOW - 1, sessionId: f.ids.futureSessionId,
+    }));
+    const before = await f.t.run(ctx => ctx.db.get(f.recordId));
+    const { getExamEntrySheet, upsertAssessmentRecordsBulk } = api.functions.academic.assessmentRecords;
+    await expect(f.admin.query(getExamEntrySheet, f.tuple)).rejects.toThrow("Term does not belong to the selected session");
+    await expect(f.admin.mutation(upsertAssessmentRecordsBulk, { ...f.tuple, records: [f.scores] }))
+      .rejects.toThrow("Term does not belong to the selected session");
     expect(await f.t.run(ctx => ctx.db.get(f.recordId))).toEqual(before);
   });
 

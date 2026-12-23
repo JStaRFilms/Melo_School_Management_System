@@ -13,7 +13,7 @@ vi.mock("convex/react", () => ({
     if (reference.includes("getPortalBootstrap")) {
       return {
         canAccessPortal: true,
-        shellContext: { schoolId: "source-school", selectedStudentId: "resolved-student", viewerRole: "parent" },
+        shellContext: { schoolId: "source-school", selectedStudentId: "resolved-student", viewerRole: "parent", viewerName: "Mary Anne De La Cruz" },
         schoolBranding: { name: "Source School", status: "active", logoUrl: null, theme: { primaryColor: "#123456", accentColor: "#654321" } },
       };
     }
@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("studentId=requested-student"),
 }));
 vi.mock("@/AuthProvider", () => ({
-  useAuth: () => ({ session: { user: { name: "Parent", role: "parent" } }, signOut: vi.fn(), isAuthenticated: true, isLoading: false }),
+  useAuth: () => ({ session: { user: { name: "Stale auth name", role: "parent" } }, signOut: vi.fn(), isAuthenticated: true, isLoading: false }),
 }));
 vi.mock("@/auth-client", () => ({ authClient: { changePassword: vi.fn() } }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
@@ -35,20 +35,25 @@ vi.mock("@school/shared", () => ({
   MeloLoader: ({ message }: { message: string }) => <p>{message}</p>,
   SchoolSuspendedLockScreen: () => <p>Suspended</p>,
   getWorkspaceModuleDenial: () => null,
-  WorkspaceNavbar: ({ renderLink, accountSettingsHref, children }: {
+  WorkspaceNavbar: ({ renderLink, accountSettingsHref, userName, children }: {
+    userName?: string;
     renderLink: (props: { href: string; className?: string; children: ReactNode }) => ReactNode;
     accountSettingsHref?: string;
     children: ReactNode;
   }) => <nav>
+    <p>{userName}</p>
     {renderLink({ href: "/billing?tab=invoices#current", children: "Billing" })}
     {accountSettingsHref && renderLink({ href: accountSettingsHref, children: "Settings" })}
     {children}
   </nav>,
 }));
 
-it("carries the server-resolved student through portal navigation links", () => {
+it("uses the authorized school identity and student in the Portal shell", () => {
   render(<PortalLayout><p>Portal content</p></PortalLayout>);
 
+  expect(screen.getByText("Mary Anne De La Cruz")).toBeInTheDocument();
+  expect(screen.queryByText("Stale auth name")).not.toBeInTheDocument();
+  expect(mocks.query.mock.calls.some(([name]) => name.endsWith(":getWorkspaceData"))).toBe(false);
   expect(screen.getByRole("link", { name: "Billing" })).toHaveAttribute(
     "href",
     "/billing?tab=invoices&studentId=resolved-student#current",

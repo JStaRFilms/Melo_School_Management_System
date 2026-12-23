@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import {
@@ -117,10 +117,11 @@ afterEach(() => {
 });
 
 describe("PersistentAdminShell", () => {
-  it("keeps the sidebar, header, and main shell DOM nodes mounted across all 5 admin route prefixes", async () => {
+  it("keeps the sidebar, header, and main shell mounted across admin route prefixes", async () => {
+    path = "/billing";
     const view = render(
       <PersistentAdminShell>
-        <p>Dashboard page</p>
+        <p>Billing &amp; Invoices</p>
       </PersistentAdminShell>,
     );
 
@@ -132,20 +133,20 @@ describe("PersistentAdminShell", () => {
     // Collapse sidebar and open Finance dialog to verify state persistence + clean dialog dismissal.
     fireEvent.click(initialCollapseButton);
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(initialCollapseButton);
-    fireEvent.click(screen.getByRole("button", { name: "Finance" }));
+    fireEvent.click(within(initialNav).getByRole("button", { name: "Finance" }));
     expect(screen.getByRole("dialog", { name: "Finance" })).toBeInTheDocument();
 
     // Simulate scrolled content before route transition.
     initialMain.scrollTop = 420;
 
     const routes: Array<[string, ReactNode, boolean]> = [
-      ["/billing", <p key="billing">Billing &amp; Invoices</p>, true],
       ["/billing/collections", <p key="collections">Collections</p>, true],
       ["/billing/settlements", <p key="settlements">Settlements</p>, true],
       ["/academic/students", <p key="students">Students</p>, true],
       ["/assessments/report-cards", <p key="reports">Report Cards</p>, true],
       ["/students/import", <p key="import">Import Students</p>, true],
       ["/admin/settings", <p key="settings">Settings</p>, false],
+      ["/admin/dashboard", <p key="dashboard">Dashboard</p>, false],
     ];
 
     for (const [nextPath, pageNode, expectFullBleed] of routes) {
@@ -170,10 +171,10 @@ describe("PersistentAdminShell", () => {
     }
 
     // Returning to the original pathname must NOT reopen the dialog that was dismissed on navigation.
-    path = "/admin/dashboard";
+    path = "/billing";
     view.rerender(
       <PersistentAdminShell>
-        <p>Dashboard page again</p>
+        <p>Billing again</p>
       </PersistentAdminShell>,
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
