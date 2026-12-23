@@ -2910,6 +2910,7 @@ export const listClasses = query({
 
     const offeringsByClass = new Map<string, Doc<"classSubjects">[]>();
     for (const offering of schoolOfferings) {
+      if (offering.inactive) continue;
       const key = String(offering.classId);
       const list = offeringsByClass.get(key);
       if (list) list.push(offering);
@@ -3301,8 +3302,10 @@ export const setClassSubjects = mutation({
           .unique(),
       ]);
 
+    const inactiveOfferings = new Map(existingOfferings.filter(offering => offering.inactive).map(offering => [offering.subjectId, offering]));
     const removedSubjectIds = new Set(
       existingOfferings
+        .filter(offering => !offering.inactive)
         .map((offering) => String(offering.subjectId))
         .filter((subjectId) => !nextSubjectIds.has(subjectId))
     );
@@ -3328,8 +3331,8 @@ export const setClassSubjects = mutation({
     ]);
 
     const deleteOps: Array<() => Promise<unknown>> = [
-      ...existingOfferings.map((offering) => () => ctx.db.delete(offering._id)),
-      ...existingAssignments.map((assignment) => () => ctx.db.delete(assignment._id)),
+      ...existingOfferings.filter(offering => !offering.inactive).map((offering) => () => ctx.db.delete(offering._id)),
+      ...existingAssignments.filter(assignment => !inactiveOfferings.has(assignment.subjectId)).map((assignment) => () => ctx.db.delete(assignment._id)),
     ];
     for (const selection of activeSelections) {
       if (removedSubjectIds.has(String(selection.subjectId))) {
@@ -3365,16 +3368,11 @@ export const setClassSubjects = mutation({
       await runWriteChunks(aggregationPatches, 50, (op) => op());
     }
 
-    // Insert new offerings
-    await runWriteChunks(args.subjectIds, 50, (subjectId) =>
-      ctx.db.insert("classSubjects", {
-        schoolId,
-        classId: args.classId,
-        subjectId,
-        createdAt: now,
-        updatedAt: now,
-      }),
-    );
+    await runWriteChunks(uniqueSubjectIds, 50, (subjectId) => {
+      const inactive = inactiveOfferings.get(subjectId);
+      if (inactive) return ctx.db.patch(inactive._id, { inactive: undefined, updatedAt: now });
+      return ctx.db.insert("classSubjects", { schoolId, classId: args.classId, subjectId, createdAt: now, updatedAt: now });
+    });
 
     return null;
   },
@@ -3405,6 +3403,7 @@ export const getClassSubjects = query({
       ctx.db
         .query("classSubjects")
         .withIndex("by_class", (q) => q.eq("classId", args.classId))
+        .filter(q => q.neq(q.field("inactive"), true))
         .collect(),
     ]);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
@@ -3499,8 +3498,8 @@ export const assignTeacherToClassSubject = mutation({
       )
       .unique();
 
-    if (!offering || offering.schoolId !== schoolId) {
-      throw new ConvexError("Class-subject offering not found");
+    if (!offering || offering.schoolId !== schoolId || offering.inactive) {
+      throw new ConvexError("Active class-subject offering not found");
     }
 
     await ctx.db.patch(offering._id, {

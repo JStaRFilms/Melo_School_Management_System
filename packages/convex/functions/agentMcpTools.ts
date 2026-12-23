@@ -7,6 +7,7 @@ import { listBillingSummary, listFeePlans, listPendingApprovals } from "./agentM
 import { getStudentSummary, listStaff, searchStudents } from "./agentMcpPeople";
 import type { McpArgs, McpReadContext, Scope } from "./agentMcpReadSupport";
 import { isSchoolModuleEnabledForSchool } from "./foundation/moduleAccess";
+import { changeToolDefinition, changeToolNames, hasChangeTools, isChangeTool } from "./agentMcpChangeSets";
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -80,15 +81,17 @@ const toolNames = Object.keys(tools) as ToolName[];
 const toolName = v.union(...toolNames.map((name) => v.literal(name)));
 
 export function availableMcpTools(scopes: readonly Scope[], capabilities: readonly string[], billingEnabled: boolean) {
-  return toolNames.filter((name) => {
+  const reads = toolNames.filter((name) => {
     const tool: Tool = tools[name];
     return (!tool.billing || billingEnabled) && tool.scopes.some((scope) => scopes.includes(scope)) &&
       tool.capabilities.every((capability) => capabilities.includes(capability));
   });
+  return hasChangeTools(scopes, capabilities, billingEnabled) ? [...reads, ...changeToolNames] : reads;
 }
 
-export function toolDefinitions(names: ToolName[]) {
+export function toolDefinitions(names: ReturnType<typeof availableMcpTools>) {
   return names.map((name) => {
+    if (isChangeTool(name)) return changeToolDefinition(name);
     const tool: Tool = tools[name];
     return { name, description: tool.description,
       inputSchema: { type: "object", properties: tool.properties, required: tool.required ?? [], additionalProperties: false },

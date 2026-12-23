@@ -281,7 +281,7 @@ test("implements JSON-RPC handshakes, notifications, errors and HTTP hardening",
   }
   expect(await (await c.request("ping", undefined, null)).json()).toEqual({ jsonrpc: "2.0", id: null, result: {} });
   const list = await (await c.request("tools/list")).json();
-  expect(list.result.tools).toHaveLength(10);
+  expect(list.result.tools).toHaveLength(14);
   expect(list.result.tools[0]).toMatchObject({ inputSchema: { type: "object", additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } });
   const result = (await c.call("get_school_context")).result;
   expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);

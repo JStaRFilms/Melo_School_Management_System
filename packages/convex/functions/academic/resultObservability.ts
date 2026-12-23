@@ -1580,7 +1580,7 @@ export const getScoreEntryCompletionProgress = query({
       },
     });
 
-    const schoolPageRows = pageResult.page.filter((cs) => cs.schoolId === args.schoolId);
+    const schoolPageRows = pageResult.page.filter((cs) => cs.schoolId === args.schoolId && !cs.inactive);
     const uniqueClassIds = [...new Set(schoolPageRows.map((cs) => cs.classId))];
     const uniqueSubjectIds = [...new Set(schoolPageRows.map((cs) => cs.subjectId))];
 

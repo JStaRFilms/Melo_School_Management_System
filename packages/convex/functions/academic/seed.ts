@@ -48,7 +48,7 @@ export const DEMO_SCHOOL_TABLES = [
   "assetQuarantineLogs", "assetRetentionHolds", "assetStorageReconciliationIssues", "assetPurgeReceipts", "pdfCompressionCandidates", "assetUploadIntents", "schoolAssets", "assetPolicies",
   "settlementLegs", "settlementLedgers", "paystackSettlementSyncRuns", "pendingSettlementReversals", "schoolReceivablesPeriodAggregates", "platformSchoolPayments", "studentPlatformFeeLedger", "schoolCommercialRouting", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
-  "admissionsOpsRequests", "agentCoverProposals", "agentCoverCredentials", "agentMcpCredentials", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
+  "admissionsOpsRequests", "agentCoverProposals", "agentCoverCredentials", "agentChangeSets", "agentMcpCredentials", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
   "recurringPayrollDrafts", "recurringPayrollRates", "recurringPayrollPayees", "recurringPayrollSchedules",
   "weeklyTimetableOccurrences", "weeklyTimetableRuns", "weeklyTimetablePatterns",
   "staffAttendanceDaily", "staffArrivalRules",

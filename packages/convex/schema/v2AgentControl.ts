@@ -6,7 +6,50 @@ export const agentMcpScope = v.union(
 );
 export const agentMcpExecutionMode = v.union(v.literal("approval_required"), v.literal("auto_apply_reversible"));
 
+const offering = { classId: v.id("classes"), subjectId: v.id("subjects") };
+const teacher = { ...offering, teacherId: v.id("users") };
+const deactivate = { kind: v.literal("deactivate_class_subject"), ...offering };
+export const agentChangeOperation = v.union(
+  v.object({ ...deactivate, scoreHandling: v.optional(v.union(v.literal("keep_scores"), v.literal("skip"))) }),
+  v.object({ ...deactivate, scoreHandling: v.literal("move_scores"), targetSubjectId: v.id("subjects") }),
+  v.object({ kind: v.literal("reactivate_class_subject"), ...offering }),
+  v.object({ kind: v.literal("assign_subject_teacher"), ...teacher }),
+  v.object({ kind: v.literal("upsert_staff_subject_assignment"), ...teacher }),
+  v.object({ kind: v.literal("assign_class_form_teacher"), classId: v.id("classes"), teacherId: v.id("users") }),
+  v.object({ kind: v.literal("propose_invoice_reduction"), invoiceId: v.id("studentInvoices"), amountMinor: v.number(), reason: v.string() }),
+);
+export const agentChangeDomain = v.union(v.literal("academics"), v.literal("people"), v.literal("finance"), v.literal("operations"));
+export const agentChangeStatus = v.union(v.literal("pending_approval"), v.literal("applied"), v.literal("rejected"), v.literal("undone"));
+const reviewActor = v.object({ personId: v.id("persons"), membershipId: v.id("branchMemberships"), at: v.number(),
+  reason: v.optional(v.string()), idempotencyKey: v.string() });
+export const agentScoreWarning = v.object({ operationIndex: v.number(), affectedStudentCount: v.number(), complete: v.boolean() });
+export const agentUndoStep = v.union(
+  v.object({ kind: v.literal("offering"), id: v.id("classSubjects"), inactive: v.optional(v.boolean()),
+    teacherId: v.optional(v.id("users")), updatedAt: v.number() }),
+  v.object({ kind: v.literal("assignment"), id: v.id("teacherAssignments"),
+    before: v.optional(v.object({ teacherId: v.id("users"), updatedAt: v.number() })) }),
+  v.object({ kind: v.literal("class"), id: v.id("classes"), formTeacherId: v.optional(v.id("users")), updatedAt: v.number() }),
+  v.object({ kind: v.literal("form"), id: v.id("classSessionFormTeachers"),
+    before: v.optional(v.object({ formTeacherId: v.id("users"), updatedAt: v.number(), updatedBy: v.id("users") })) }),
+  v.object({ kind: v.literal("score"), id: v.id("assessmentRecords"), subjectId: v.id("subjects"), updatedAt: v.number(), updatedBy: v.id("users") }),
+);
+
 export const v2AgentControl = {
+  agentChangeSets: defineTable({
+    schoolId: v.id("schools"), branchId: v.optional(v.id("schools")), credentialId: v.id("agentMcpCredentials"),
+    credentialLabel: v.string(), requestedByMembershipId: v.id("branchMemberships"), requestedByPersonId: v.id("persons"),
+    code: v.string(), title: v.string(), domain: agentChangeDomain, operations: v.array(agentChangeOperation),
+    previewSummary: v.object({ operationCount: v.number(), affectedOperationCount: v.number(), skippedOperationCount: v.number(),
+      scoreImpactWarnings: v.array(agentScoreWarning), alwaysRequiresApproval: v.boolean(), reversible: v.boolean(),
+      previewDigest: v.string(), previewedAt: v.number() }),
+    status: agentChangeStatus, appliedAutomatically: v.boolean(), idempotencyKey: v.string(),
+    decision: v.optional(reviewActor.extend({ kind: v.union(v.literal("approved"), v.literal("rejected")) })),
+    appliedAt: v.optional(v.number()), rollbackSnapshot: v.optional(v.object({ afterDigest: v.string(), steps: v.array(agentUndoStep) })),
+    undo: v.optional(reviewActor), linkedApprovalRequestId: v.optional(v.id("approvalRequests")),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"])
+    .index("by_credential", ["credentialId"]),
   agentMcpCredentials: defineTable({
     schoolId: v.id("schools"),
     // Each Melo branch is a school workspace with its own membership.

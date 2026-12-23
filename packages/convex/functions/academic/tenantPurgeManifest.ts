@@ -7,6 +7,7 @@ export const TENANT_SCHOOL_TABLES = [
   "admissionsOpsRequests",
   "agentCoverProposals",
   "agentCoverCredentials",
+  "agentChangeSets",
   "agentMcpCredentials",
   "recurringPayrollDrafts",
   "recurringPayrollRates",

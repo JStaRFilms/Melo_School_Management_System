@@ -45,7 +45,7 @@ async function checkClassOffering(ctx: ReadCtx, { schoolId, classId, subjectId }
     ctx.db.query("classSubjects").withIndex("by_class_and_subject", (q) => q.eq("classId", classId).eq("subjectId", subjectId)).first(),
   ]);
   if (!classRow || classRow.schoolId !== schoolId || classRow.isArchived || !subject || subject.schoolId !== schoolId ||
-      subject.isArchived || link?.schoolId !== schoolId) throw new ConvexError("Choose an active subject assigned to this class.");
+      subject.isArchived || link?.schoolId !== schoolId || link.inactive) throw new ConvexError("Choose an active subject assigned to this class.");
 }
 
 async function getSlot(ctx: ReadCtx, schoolId: Id<"schools">, slotId: Id<"classTimetableSlots">) {
@@ -385,7 +385,7 @@ export const listTimetableSubjects = query({
     const klass = await ctx.db.get(args.classId);
     if (!klass || klass.schoolId !== args.schoolId || klass.isArchived) throw new ConvexError("Choose an active class in this school.");
     const offerings = await ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", args.classId)).take(optionLimit + 1);
-    const ids = [...new Set(offerings.slice(0, optionLimit).filter(row => row.schoolId === args.schoolId).map(row => row.subjectId))];
+    const ids = [...new Set(offerings.slice(0, optionLimit).filter(row => row.schoolId === args.schoolId && !row.inactive).map(row => row.subjectId))];
     const subjects = await Promise.all(ids.map(id => ctx.db.get(id)));
     return {
       options: subjects.flatMap(row => row && row.schoolId === args.schoolId && !row.isArchived ? [{ id: row._id, label: normalizeHumanName(row.name) }] : []).sort(byLabel),

@@ -210,7 +210,7 @@ export const saveClassSubjectAggregation = mutation({
       .withIndex("by_class", (q) => q.eq("classId", args.classId))
       .collect();
     const offeredSubjectIds = new Set(
-      existingOfferings.map((offering) => String(offering.subjectId))
+      existingOfferings.filter(offering => !offering.inactive).map((offering) => String(offering.subjectId))
     );
 
     if (!offeredSubjectIds.has(String(args.umbrellaSubjectId))) {

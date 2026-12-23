@@ -17,8 +17,9 @@ export async function listStaff(ctx: QueryCtx, { schoolId }: McpReadContext, arg
       .withIndex("by_teacher", (q) => q.eq("teacherId", user._id)), 12);
     const teachingAssignments = await Promise.all(assignments.rows.map(async (row) => {
       if (row.schoolId !== schoolId) return null;
-      const [klass, subject] = await Promise.all([ctx.db.get(row.classId), ctx.db.get(row.subjectId)]);
-      if (!klass || klass.schoolId !== schoolId || !subject || subject.schoolId !== schoolId) return null;
+      const [klass, subject, offering] = await Promise.all([ctx.db.get(row.classId), ctx.db.get(row.subjectId),
+        ctx.db.query("classSubjects").withIndex("by_class_and_subject", q => q.eq("classId", row.classId).eq("subjectId", row.subjectId)).first()]);
+      if (!klass || klass.schoolId !== schoolId || !subject || subject.schoolId !== schoolId || offering?.inactive) return null;
       return { classId: klass._id, className: formatClassDisplayName(klass), subjectId: subject._id, subjectName: subject.name };
     }));
     return { ...projection, branchIds: [schoolId], teachingAssignments: teachingAssignments.filter((row) => row !== null),

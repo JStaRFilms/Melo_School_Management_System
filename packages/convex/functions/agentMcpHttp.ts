@@ -4,6 +4,7 @@ import { internal } from "../_generated/api";
 import { httpAction, internalMutation } from "../_generated/server";
 import { activeMcpCredentialActor, agentMcpEnabled, auditMcp, limitMcpRequest, mcpSecretDigest, mcpTokenFormat } from "./agentControlCredentials";
 import { availableMcpTools, isObject, toolDefinitions } from "./agentMcpTools";
+import { executeChangeTool, isChangeTool } from "./agentMcpChangeSets";
 import { isSchoolModuleEnabledForSchool } from "./foundation/moduleAccess";
 
 const protocolVersion = "2025-03-26";
@@ -100,18 +101,27 @@ export const dispatchMcp = internalMutation({
     if (!tool) return deny(mcpError(-32602, "Tool unavailable."), "Denied access to an Agent Control tool.");
     let execution;
     try {
-      execution = await ctx.runQuery(internal.functions.agentMcpTools.executeMcpRead, {
-        schoolId: actor.schoolId, branchId: credential.branchId, executionMode: credential.executionMode,
-        scopes: credential.scopes, effectiveCapabilities: actor.effectiveCapabilities, tool, argsJson: JSON.stringify(params.arguments ?? {}),
-      });
+      const args = isObject(params.arguments) ? params.arguments : {};
+      execution = isChangeTool(tool) ? await executeChangeTool(ctx, credential._id, tool, args, now)
+        : await ctx.runQuery(internal.functions.agentMcpTools.executeMcpRead, {
+          schoolId: actor.schoolId, branchId: credential.branchId, executionMode: credential.executionMode,
+          scopes: credential.scopes, effectiveCapabilities: actor.effectiveCapabilities, tool, argsJson: JSON.stringify(args),
+        });
     } catch {
       await auditMcp(ctx, credential, `agent_mcp.tool.${tool}`, "failed", "An Agent Control tool could not complete.");
       return mcpError(-32603, "Internal error.", 500);
     }
-    if (!execution.ok) return deny(mcpError(-32602, execution.message), "Rejected Agent Control tool arguments or targets.");
+    if (!execution.ok) {
+      if ("code" in execution && execution.code) {
+        await auditMcp(ctx, credential, `agent_mcp.tool.${tool}`, "denied", "Blocked an Agent Control change set submission.");
+        return success({ content: [{ type: "text", text: execution.message }], structuredContent: { code: execution.code }, isError: true });
+      }
+      return deny(mcpError(-32602, execution.message), "Rejected Agent Control tool arguments or targets.");
+    }
     if (credential.lastUsedAt === undefined || credential.lastUsedAt + 60_000 <= now)
       await ctx.db.patch(credential._id, { lastUsedAt: now });
-    await auditMcp(ctx, credential, `agent_mcp.tool.${tool}`, "success", "Ran a read-only Agent Control tool.");
+    await auditMcp(ctx, credential, `agent_mcp.tool.${tool}`, "success", tool === "submit_change_set"
+      ? "Submitted or retrieved an existing Agent Control change set." : "Ran a read-only Agent Control tool.");
     const result: unknown = JSON.parse(execution.dataJson);
     return success({ content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result, isError: false });
   },

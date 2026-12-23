@@ -88,8 +88,10 @@ export async function getTeacherAssignableClassIds(
   );
 
   const classIds = new Set<string>();
+  const inactive = new Set(classOfferings.filter(offering => offering.inactive).map(offering => `${offering.classId}:${offering.subjectId}`));
 
   for (const assignment of teacherAssignments) {
+    if (inactive.has(`${assignment.classId}:${assignment.subjectId}`)) continue;
     if (
       String(assignment.schoolId) === String(schoolId) &&
       linkedTeacherIds.has(String(assignment.teacherId)) &&
@@ -102,7 +104,7 @@ export async function getTeacherAssignableClassIds(
 
   for (const offering of classOfferings) {
     if (
-      activeClassIds.has(String(offering.classId)) &&
+      !offering.inactive && activeClassIds.has(String(offering.classId)) &&
       activeSubjectIds.has(String(offering.subjectId)) &&
       offering.teacherId &&
       linkedTeacherIds.has(String(offering.teacherId))
@@ -165,8 +167,10 @@ export async function getTeacherAssignableSubjectIds(
   }
 
   const candidateSubjectIds = new Set<Id<"subjects">>();
+  const inactive = new Set(classOfferings.filter(offering => offering.schoolId === schoolId && offering.inactive).map(offering => offering.subjectId));
 
   for (const assignment of teacherAssignments) {
+    if (inactive.has(assignment.subjectId)) continue;
     if (
       String(assignment.schoolId) === String(schoolId) &&
       linkedTeacherIds.has(String(assignment.teacherId)) &&
@@ -183,7 +187,7 @@ export async function getTeacherAssignableSubjectIds(
 
   for (const offering of classOfferings) {
     if (
-      String(offering.schoolId) === String(schoolId) &&
+      !offering.inactive && String(offering.schoolId) === String(schoolId) &&
       !derivedUmbrellaIds.has(String(offering.subjectId)) &&
       (isFormTeacher ||
         (offering.teacherId && linkedTeacherIds.has(String(offering.teacherId))))
@@ -262,6 +266,7 @@ async function teacherHasClassSubjectAccess(
       .unique(),
   ]);
 
+  if (offering?.schoolId === schoolId && offering.inactive) return false;
   if (assignment && assignment.schoolId === schoolId && linkedTeacherIds.has(String(assignment.teacherId))) {
     return true;
   }

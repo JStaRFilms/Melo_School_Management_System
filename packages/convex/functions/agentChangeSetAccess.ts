@@ -1,0 +1,77 @@
+import { ConvexError, type Infer } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { agentChangeOperation } from "../schema/v2AgentControl";
+import { recordAuditEventHelper } from "./academic/audit";
+import { resolveActiveMembership } from "./academic/auth";
+import { evaluateEffectiveCapabilities, isPermissionManaged, type PermissionCapability } from "./academic/rbac";
+import { isSchoolModuleEnabledForSchool } from "./foundation/moduleAccess";
+
+export type Operation = Infer<typeof agentChangeOperation>;
+export type ChangeSet = Doc<"agentChangeSets">;
+export type ChangeActor = { schoolId: Id<"schools">; membershipId: Id<"branchMemberships">; personId: Id<"persons">;
+  userId?: Id<"users">; effectiveCapabilities: string[]; scopes?: Doc<"agentMcpCredentials">["scopes"] };
+
+export const operationAccess = {
+  deactivate_class_subject: { domain: "academics", capabilities: ["academic.classes.manage", "academic.subjects.manage", "academic.assessments.adjust"] },
+  reactivate_class_subject: { domain: "academics", capabilities: ["academic.classes.manage", "academic.subjects.manage"] },
+  assign_subject_teacher: { domain: "academics", capabilities: ["staff.assignments.manage"] },
+  upsert_staff_subject_assignment: { domain: "people", capabilities: ["staff.assignments.manage"] },
+  assign_class_form_teacher: { domain: "academics", capabilities: ["academic.classes.manage"] },
+  propose_invoice_reduction: { domain: "finance", capabilities: ["finance.waivers.request"] },
+} as const satisfies Record<Operation["kind"], { domain: ChangeSet["domain"]; capabilities: readonly PermissionCapability[] }>;
+
+export function canAccessOperation(actor: { scopes?: readonly Doc<"agentMcpCredentials">["scopes"][number][]; effectiveCapabilities: readonly string[] }, kind: Operation["kind"],
+  billing: boolean, reviewing = false) {
+  const { domain, capabilities } = operationAccess[kind];
+  if (actor.scopes && !actor.scopes.includes(domain)) return false;
+  if (domain === "finance" && (!billing || (reviewing && !actor.effectiveCapabilities.includes("finance.waivers.approve")))) return false;
+  return capabilities.every(capability => actor.effectiveCapabilities.includes(capability));
+}
+
+export async function changeSetAccess(ctx: QueryCtx, actor: ChangeActor, reviewing = false) {
+  const billing = await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "billing") &&
+    await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "collectionsV2");
+  return (operations: Operation[]) => operations.every(op => canAccessOperation(actor, op.kind, billing, reviewing));
+}
+
+export async function adminChangeActor(ctx: QueryCtx, schoolId: Id<"schools">, branchId?: Id<"schools">): Promise<ChangeActor> {
+  if (branchId !== undefined && branchId !== schoolId) throw new ConvexError("Select the school workspace for this branch.");
+  const actor = await resolveActiveMembership(ctx, schoolId);
+  if (actor.isPlatformAdmin || !actor.personId || !actor.membershipId || !await isPermissionManaged(ctx, actor))
+    throw new ConvexError("An active, permission-managed school membership is required.");
+  return { ...actor, personId: actor.personId, membershipId: actor.membershipId,
+    effectiveCapabilities: await evaluateEffectiveCapabilities(ctx, actor.membershipId) };
+}
+
+export function auditChangeSet(ctx: MutationCtx, actor: ChangeActor, row: Pick<ChangeSet, "_id" | "schoolId">,
+  action: "approve" | "reject" | "undo", success: boolean) {
+  const summaries = { approve: "Approved an Agent Control change set.", reject: "Rejected an Agent Control change set.", undo: "Undid an Agent Control change set." };
+  return recordAuditEventHelper(ctx, {
+    schoolId: row.schoolId, actorKind: "user", actorPersonId: actor.personId, actorMembershipId: actor.membershipId,
+    actorEmailSnapshot: "", module: "operations", action: `agent_mcp.change_set.${action}`, targetType: "agentChangeSets",
+    targetId: row._id, outcome: success ? "success" : "denied", safeSummary: success ? summaries[action] : "Blocked a change set action.",
+  });
+}
+
+export function visibleChangeSet(row: ChangeSet, actor: ChangeActor) {
+  return row.schoolId === actor.schoolId && (row.branchId === undefined || row.branchId === actor.schoolId);
+}
+
+export function changeSetSummary(row: ChangeSet, actor: ChangeActor) {
+  const { _id: changeSetId, code, credentialLabel, domain, status, appliedAutomatically, appliedAt, decision, undo, previewSummary } = row;
+  const { operationCount, affectedOperationCount, skippedOperationCount, scoreImpactWarnings, alwaysRequiresApproval, reversible } = previewSummary;
+  const reports = !actor.scopes || (actor.scopes.includes("finance") && actor.effectiveCapabilities.includes("finance.reports.view"));
+  // Free-text fields can contain amounts even when the structured amount is omitted.
+  const redact = !reports && domain === "finance";
+  const op = row.operations[0];
+  return { changeSetId, code, title: redact ? "Invoice reduction request" : row.title,
+    credentialLabel: redact ? "Agent credential" : credentialLabel, domain, status, appliedAutomatically,
+    alwaysRequiresApproval, reversible, impactSummary: { operationCount, affectedOperationCount, skippedOperationCount, scoreImpactWarnings,
+      ...(reports && op.kind === "propose_invoice_reduction" && { amountMinor: op.amountMinor }) },
+    createdAt: row._creationTime, appliedAt: appliedAt ?? null,
+    decision: decision ? { kind: decision.kind, at: decision.at, reason: redact ? undefined : decision.reason,
+      ...(!actor.scopes && { personId: decision.personId, membershipId: decision.membershipId }) } : null,
+    undo: undo ? { at: undo.at, reason: redact ? undefined : undo.reason,
+      ...(!actor.scopes && { personId: undo.personId, membershipId: undo.membershipId }) } : null };
+}
