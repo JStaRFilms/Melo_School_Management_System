@@ -21,6 +21,16 @@ Vercel holds frontend environment variables per project and environment or branc
 
 Ignored local `.env*.local` profiles and rollback archives are not saved by Git or automatically recovered from Vercel or Convex. Before deleting a worktree, inventory its ignored and untracked files, preserve private profiles and backups through an approved channel, and verify recovery. Windows CurrentUser DPAPI archives also need the original Windows profile to decrypt. Do not put secret values, copied records or private backups in commits, PRs or issues.
 
+### Convex cloud backups
+
+Use the [Deployment API](https://docs.convex.dev/database/backup-restore#managing-backups-with-the-deployment-api) on the deployment's own `.convex.cloud` URL, with the header `Authorization: Convex <deployment key>`. A user access token sent as `Bearer` is rejected. Do not call the backup endpoints under `https://api.convex.dev/api/dashboard/`, and do not copy them from older release scripts in `tmp/`. Convex plans to remove them on 8 January 2027 (written as 01/08/2027 in its notice).
+
+1. `POST /api/v1/backups/request` with `{"includeStorage": true}` starts a backup that includes files. Save the returned `id`.
+2. `GET /api/v1/backups/{id}` reports progress. Continue only when `state` is `complete` and `expirationTime` (milliseconds) is still in the future.
+3. `GET /api/v1/backups` lists backups newest first as `{ backups, pagination }`, not as a bare array.
+
+Requesting a backup still needs the target checks and approval that apply to that deployment.
+
 ## Bring a change to Preview
 
 1. Work on a feature branch in its own checkout. Read that checkout's `AGENTS.md` and the affected feature's acceptance criteria. Review the changed code and run focused tests, typecheck, lint, and `git diff --check`. For school-facing files, run `node scripts/audit-theme-colors.mjs` and classify flagged colours by purpose.
