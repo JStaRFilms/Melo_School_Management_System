@@ -7,7 +7,7 @@ import { agentChangeDomain, agentChangeStatus } from "../schema/v2AgentControl";
 import { requiredText } from "./admissionsOpsSupport";
 import { isMembershipProprietor } from "./academic/rbac";
 import { restoreAcademicSteps } from "./agentChangeSetAcademics";
-import { adminChangeActor, auditChangeSet, changeSetAccess, changeSetSummary, visibleChangeSet, type ChangeSet } from "./agentChangeSetAccess";
+import { adminChangeActor, auditChangeSet, changeSetAccess, changeSetSummary, projectChangeSetOperations, visibleChangeSet, type ChangeSet } from "./agentChangeSetAccess";
 import { applyAcademicReview, buildChangeReview, financeInput, undoBlockedReason } from "./agentChangeSetReview";
 
 const scope = { schoolId: v.id("schools"), branchId: v.optional(v.id("schools")) };
@@ -48,7 +48,7 @@ async function approveReview(ctx: QueryCtx, row: ChangeSet, now: number) {
 }
 
 export const listChangeSets = query({
-  args: { ...scope, paginationOpts: paginationOptsValidator, status: v.optional(agentChangeStatus), domain: v.optional(agentChangeDomain) },
+  args: { ...scope, ...reviewClock, paginationOpts: paginationOptsValidator, status: v.optional(agentChangeStatus), domain: v.optional(agentChangeDomain) },
   handler: async (ctx, args) => {
     const actor = await adminChangeActor(ctx, args.schoolId, args.branchId);
     const allowed = await changeSetAccess(ctx, actor, true);
@@ -56,12 +56,18 @@ export const listChangeSets = query({
     const source = status ? ctx.db.query("agentChangeSets").withIndex("by_school_and_status", q => q.eq("schoolId", args.schoolId).eq("status", status))
       : ctx.db.query("agentChangeSets").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
     const page = await source.order("desc").filter(q => args.domain ? q.eq(q.field("domain"), args.domain) : true).paginate(boundedPage(args.paginationOpts));
-    return { ...page, page: page.page.filter(row => visibleChangeSet(row, actor) && allowed(row.operations)).map(row => {
-      // The detail and Undo preview recheck live dependencies, not just snapshot availability.
-      const canUndo = row.status === "applied" && !!row.rollbackSnapshot?.steps.length;
-      return { ...changeSetSummary(row, actor), canUndo,
-        undoBlockedReason: canUndo ? null : row.linkedApprovalRequestId ? "Finance handles reversal separately." : "There are no applied changes to undo." };
-    }) };
+    const visible = page.page.filter(row => visibleChangeSet(row, actor) && allowed(row.operations));
+    const items = await Promise.all(visible.map(async row => {
+      const blocked = row.status === "applied" && row.rollbackSnapshot?.steps.length
+        ? await undoBlockedReason(ctx, row, reviewTime(row, args.asOf))
+        : row.linkedApprovalRequestId
+          ? "Finance reviews and reverses reductions through its own approval process."
+          : row.status === "applied"
+            ? "This change set has no changes to undo."
+            : "Only applied change sets can be undone.";
+      return { ...changeSetSummary(row, actor), canUndo: blocked === null, undoBlockedReason: blocked };
+    }));
+    return { ...page, page: items };
   },
 });
 
@@ -72,7 +78,7 @@ export const getChangeSetDetail = query({
     const now = reviewTime(row, args.asOf);
     const freshness = isPending(row) ? await approveReview(ctx, row, now) : { stale: false, staleReasons: [] };
     const reason = await undoBlockedReason(ctx, row, now);
-    return { ...changeSetSummary(row, actor), operations: row.operations, previewDigest: row.previewSummary.previewDigest,
+    return { ...changeSetSummary(row, actor), operations: projectChangeSetOperations(row, actor), previewDigest: row.previewSummary.previewDigest,
       previewedAt: row.previewSummary.previewedAt, linkedApprovalRequestId: row.linkedApprovalRequestId ?? null,
       stale: freshness.stale, staleReasons: freshness.staleReasons,
       perOperation: "review" in freshness ? freshness.review.perOperation : [],

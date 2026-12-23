@@ -179,8 +179,21 @@ test("auto-apply blocks Undo after a newer assignment edit", async () => {
   expect(await client.submit(await client.prepare([f.assignment]))).toMatchObject(toolResult({ status: "applied", appliedAutomatically: true }));
   await f.t.run(ctx => ctx.db.patch(f.fixture.offeringId, { teacherId: undefined, updatedAt: 10 }));
   const target = await f.getTarget();
+  const inbox = await f.reviewer.query(adminApi.listChangeSets, { schoolId: f.schoolId, ...page });
+  expect(inbox.page).toMatchObject([expect.objectContaining({ changeSetId: target.changeSetId, canUndo: false, undoBlockedReason: expect.stringMatching(/newer work/) })]);
   expect(await f.reviewer.query(adminApi.getChangeSetDetail, target)).toMatchObject({ canUndo: false, undoBlockedReason: expect.stringMatching(/newer work/) });
   expect(await f.reviewer.mutation(adminApi.undoChangeSet, { ...target, idempotencyKey: "undo" })).toMatchObject({ ok: false });
+});
+
+test("form-teacher change sets ignore unrelated class score edits", async () => {
+  const f = await setup();
+  const client = await f.client(["academics"]);
+  const op = { kind: "assign_class_form_teacher", classId: f.fixture.classId, teacherId: f.teacherId } as const;
+  expect(await client.submit(await client.prepare([op], "form-only"))).toMatchObject(toolResult({ status: "pending_approval" }));
+  await f.t.run(ctx => ctx.db.insert("assessmentRecords", f.fixture.score));
+  const target = await f.getTarget("form-only");
+  expect(await f.reviewer.query(adminApi.getChangeSetDetail, target)).toMatchObject({ stale: false, canApprove: true });
+  expect(await f.reviewer.mutation(adminApi.approveChangeSet, { ...target, idempotencyKey: "approve-form" })).toMatchObject({ ok: true });
 });
 
 test("Finance approval creates a version-bound request and never posts or reveals its amounts through MCP", async () => {
@@ -207,6 +220,10 @@ test("Finance approval creates a version-bound request and never posts or reveal
   const finance = api.functions.billingApprovals;
   const makerOnly = await f.person("maker-only", f.schoolId, ["finance.waivers.request"]);
   await expect(makerOnly.auth.mutation(adminApi.approveChangeSet, { ...target, idempotencyKey: "denied" })).rejects.toThrow(/not found/);
+  const noReportApprover = await f.person("no-report-approver", f.schoolId, ["finance.waivers.request", "finance.waivers.approve"]);
+  const redactedDetail = await noReportApprover.auth.query(adminApi.getChangeSetDetail, target);
+  expect(redactedDetail).toMatchObject({ title: "Invoice reduction request", operations: [{ kind: "propose_invoice_reduction" }] });
+  expect(JSON.stringify(redactedDetail)).not.toMatch(/NGN|12\.34|1234|Synthetic reduction|amountMinor|invoiceId/);
   const result = await f.reviewer.mutation(adminApi.approveChangeSet, { ...target, idempotencyKey: "approve" });
   expect(result).toMatchObject({ ok: true, linkedApprovalRequestId: expect.any(String) });
   if (!result.ok || !result.linkedApprovalRequestId) throw new Error("Finance handoff missing");

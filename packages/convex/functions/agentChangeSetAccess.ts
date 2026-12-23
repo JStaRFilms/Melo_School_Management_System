@@ -58,10 +58,24 @@ export function visibleChangeSet(row: ChangeSet, actor: ChangeActor) {
   return row.schoolId === actor.schoolId && (row.branchId === undefined || row.branchId === actor.schoolId);
 }
 
+export function canViewFinanceDetails(actor: Pick<ChangeActor, "scopes" | "effectiveCapabilities">) {
+  return actor.effectiveCapabilities.includes("finance.reports.view") &&
+    (!actor.scopes || actor.scopes.includes("finance"));
+}
+
+export function projectChangeSetOperations(row: ChangeSet, actor: ChangeActor) {
+  const reports = canViewFinanceDetails(actor);
+  return row.operations.map(op =>
+    op.kind === "propose_invoice_reduction" && !reports
+      ? { kind: op.kind }
+      : op,
+  );
+}
+
 export function changeSetSummary(row: ChangeSet, actor: ChangeActor) {
   const { _id: changeSetId, code, credentialLabel, domain, status, appliedAutomatically, appliedAt, decision, undo, previewSummary } = row;
   const { operationCount, affectedOperationCount, skippedOperationCount, scoreImpactWarnings, alwaysRequiresApproval, reversible } = previewSummary;
-  const reports = !actor.scopes || (actor.scopes.includes("finance") && actor.effectiveCapabilities.includes("finance.reports.view"));
+  const reports = canViewFinanceDetails(actor);
   // Free-text fields can contain amounts even when the structured amount is omitted.
   const redact = !reports && domain === "finance";
   const op = row.operations[0];

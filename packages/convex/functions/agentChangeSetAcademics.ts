@@ -51,21 +51,17 @@ export function academicChangeReader(ctx: QueryCtx, schoolId: Id<"schools">, now
     const { classId } = op;
     const klass = await db.get(classId);
     if (!klass || klass.schoolId !== schoolId || klass.isArchived) return { evidence: null, conflict: unavailable };
-    const scan = await scoreScan({ classId, sessionId: null, termId: null });
-    const scheduled = await (slots ??= loadSlots());
-    const incomplete = !scan.complete || !scheduled.complete;
-    const relatedSlots = scheduled.rows.filter(row => row.classId === classId && ("subjectId" in op ? row.subjectId === op.subjectId : true));
     if (op.kind === "assign_class_form_teacher") {
       const active = await activeSession();
       const [teacher, assignment] = await Promise.all([checkTeacher(ctx, schoolId, op.teacherId, true), active
         ? db.query("classSessionFormTeachers").withIndex("by_class_and_session", q => q.eq("classId", classId).eq("sessionId", active._id)).unique() : null]);
-      const evidence: unknown[] = [klass, teacher, active, assignment, scan.rows, scan.complete, relatedSlots, scheduled.complete];
+      const evidence: unknown[] = [klass, teacher, active, assignment];
       if (!teacher || (assignment && assignment.schoolId !== schoolId)) return { evidence, conflict: unavailable };
       if (!active || active.isArchived) return { evidence, conflict: "Activate an academic session before assigning a form teacher." };
       const narrativeReports = await db.query("issuedNarrativeReports").withIndex("by_classId_and_sessionId", q =>
         q.eq("classId", classId).eq("sessionId", active._id)).take(101);
       evidence.push(narrativeReports.map(row => [row._id, row.issuedAt]));
-      if (incomplete || narrativeReports.length > 100) return { evidence, incomplete: true, conflict: incompleteMessage };
+      if (narrativeReports.length > 100) return { evidence, incomplete: true, conflict: incompleteMessage };
       if (klass.formTeacherId === op.teacherId && assignment?.formTeacherId === op.teacherId) return { evidence, skipped: true };
       const previous = await Promise.all([...new Set([klass.formTeacherId, assignment?.formTeacherId])]
         .flatMap(id => id ? [checkTeacher(ctx, schoolId, id, true)] : []));
@@ -81,6 +77,11 @@ export function academicChangeReader(ctx: QueryCtx, schoolId: Id<"schools">, now
           { kind: "form", id, before: assignment ? { formTeacherId: assignment.formTeacherId, updatedAt: assignment.updatedAt, updatedBy: assignment.updatedBy } : undefined }];
       } };
     }
+
+    const scan = await scoreScan({ classId, sessionId: null, termId: null });
+    const scheduled = await (slots ??= loadSlots());
+    const incomplete = !scan.complete || !scheduled.complete;
+    const relatedSlots = scheduled.rows.filter(row => row.classId === classId && row.subjectId === op.subjectId);
 
     const [subject, offerings, assignments, patterns] = await Promise.all([
       db.get(op.subjectId), offeringFor(classId, op.subjectId),
