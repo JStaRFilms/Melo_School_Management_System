@@ -13,6 +13,7 @@ import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
 import { v2StaffAttendance } from "./schema/v2StaffAttendance";
 import { v2Payroll } from "./schema/v2Payroll";
 import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
+import { v2AgentControl } from "./schema/v2AgentControl";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
 import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
@@ -280,6 +281,7 @@ export default defineSchema({
   ...v2Payroll,
   ...v2RecurringPayroll,
   ...v2AgentCover,
+  ...v2AgentControl,
   ...v2BulkCertification,
   ...v2TeacherSignatures,
   ...v2MidtermReports,

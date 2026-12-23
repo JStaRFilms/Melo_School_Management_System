@@ -1390,6 +1390,40 @@
     "storage": {},
     "shape": "974:170ed569:a653857"
   },
+  "agentMcpCredentials": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned Agent Control credential digests. Tenant purge and demo reset remove them by school; no plaintext bearer or storage references.",
+    "references": [
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "issuedForMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "issuedForPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "revocation.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1838:971573f6:535020de"
+  },
   "aiImportWorkspaces": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
