@@ -180,7 +180,8 @@ test("auto-apply blocks Undo after a newer assignment edit", async () => {
   await f.t.run(ctx => ctx.db.patch(f.fixture.offeringId, { teacherId: undefined, updatedAt: 10 }));
   const target = await f.getTarget();
   const inbox = await f.reviewer.query(adminApi.listChangeSets, { schoolId: f.schoolId, ...page });
-  expect(inbox.page).toMatchObject([expect.objectContaining({ changeSetId: target.changeSetId, canUndo: false, undoBlockedReason: expect.stringMatching(/newer work/) })]);
+  expect(inbox.page).toMatchObject([expect.objectContaining({ changeSetId: target.changeSetId, status: "applied", hasRollbackSnapshot: true })]);
+  expect(await f.reviewer.query(adminApi.previewUndoChangeSet, target)).toMatchObject({ canUndo: false, undoBlockedReason: expect.stringMatching(/newer work/) });
   expect(await f.reviewer.query(adminApi.getChangeSetDetail, target)).toMatchObject({ canUndo: false, undoBlockedReason: expect.stringMatching(/newer work/) });
   expect(await f.reviewer.mutation(adminApi.undoChangeSet, { ...target, idempotencyKey: "undo" })).toMatchObject({ ok: false });
 });

@@ -48,7 +48,7 @@ async function approveReview(ctx: QueryCtx, row: ChangeSet, now: number) {
 }
 
 export const listChangeSets = query({
-  args: { ...scope, ...reviewClock, paginationOpts: paginationOptsValidator, status: v.optional(agentChangeStatus), domain: v.optional(agentChangeDomain) },
+  args: { ...scope, paginationOpts: paginationOptsValidator, status: v.optional(agentChangeStatus), domain: v.optional(agentChangeDomain) },
   handler: async (ctx, args) => {
     const actor = await adminChangeActor(ctx, args.schoolId, args.branchId);
     const allowed = await changeSetAccess(ctx, actor, true);
@@ -56,18 +56,14 @@ export const listChangeSets = query({
     const source = status ? ctx.db.query("agentChangeSets").withIndex("by_school_and_status", q => q.eq("schoolId", args.schoolId).eq("status", status))
       : ctx.db.query("agentChangeSets").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
     const page = await source.order("desc").filter(q => args.domain ? q.eq(q.field("domain"), args.domain) : true).paginate(boundedPage(args.paginationOpts));
-    const visible = page.page.filter(row => visibleChangeSet(row, actor) && allowed(row.operations));
-    const items = await Promise.all(visible.map(async row => {
-      const blocked = row.status === "applied" && row.rollbackSnapshot?.steps.length
-        ? await undoBlockedReason(ctx, row, reviewTime(row, args.asOf))
-        : row.linkedApprovalRequestId
+    return { ...page, page: page.page.filter(row => visibleChangeSet(row, actor) && allowed(row.operations)).map(row => {
+      // Keep inbox reads O(page); previewUndoChangeSet, getChangeSetDetail, and undoChangeSet run the full live dependency recheck.
+      const hasRollbackSnapshot = row.status === "applied" && !!row.rollbackSnapshot?.steps.length;
+      return { ...changeSetSummary(row, actor), hasRollbackSnapshot, canUndo: hasRollbackSnapshot,
+        undoBlockedReason: hasRollbackSnapshot ? null : row.linkedApprovalRequestId
           ? "Finance reviews and reverses reductions through its own approval process."
-          : row.status === "applied"
-            ? "This change set has no changes to undo."
-            : "Only applied change sets can be undone.";
-      return { ...changeSetSummary(row, actor), canUndo: blocked === null, undoBlockedReason: blocked };
-    }));
-    return { ...page, page: items };
+          : row.status === "applied" ? "This change set has no changes to undo." : "Only applied change sets can be undone." };
+    }) };
   },
 });
 
