@@ -1,6 +1,24 @@
 # Agent Control MCP
 
-[Agent Control #151](https://github.com/JStaRFilms/Melo_School_Management_System/issues/151) gives external agents scoped access to school context and lets them submit reviewed change sets. This release adds the MCP tools and Convex endpoints. The Admin screen is a separate release. The [Class Cover pilot](V2AgentClassCover.md) is unchanged.
+[Agent Control #151](https://github.com/JStaRFilms/Melo_School_Management_System/issues/151) gives external agents scoped access to school context and lets them submit reviewed change sets. Staff use **Operations → Agent Control** in Admin to review those changes and manage connections. The [Class Cover pilot](V2AgentClassCover.md) is unchanged.
+
+## Use Agent Control in Admin
+
+- **Change Sets** shows pending proposals and history for the selected school. Review the operation breakdown and any score warnings before approving or rejecting. An outdated preview blocks approval. If there is a rollback snapshot, **Undo batch** opens a fresh check for newer work before you can confirm. Approval of a financial change sends it to Finance; it does not change the balance.
+- **Agent Tokens** lists tokens you can manage, including revoked ones. Issue a token with just the scopes the agent needs. The full value appears only in the setup sheet and disappears when you close it or leave the workspace. If connections are off, authorized staff can still list and revoke their tokens. Only the proprietor can choose automatic reversible changes.
+- **Activity** lists agent and reviewer actions for the selected school. It requires the branch audit capability and Operations audit access. The feed shows safe summaries, not token values or tool arguments.
+
+The Admin route requires a managed school membership and an Agent Control capability. A read-only Convex query supplies the connection flag, proprietor status, and permissions for issuance and activity. Decisions and token actions still go through their existing preview and write endpoints. This Admin screen adds no tables, fields, indexes, or money writes.
+
+## Browser acceptance
+
+Use an isolated synthetic school with a proprietor, a delegated reviewer without Operations audit access, and pending, applied, and blocked-undo change sets. Do not run these writes against a live school.
+
+1. Open Agent Control from Operations and page search. Switch schools and confirm the inbox, tokens, and Activity show only the selected school. A Gate- or Ops-only account cannot open Agent Control.
+2. In light and dark mode, review a scored subject change on desktop and phone. Confirm a stale preview disables approval but allows rejection. Approve an eligible synthetic batch and reopen History to confirm it applied. Undo it, then confirm a different batch with newer changes stays blocked. For a synthetic finance proposal, confirm approval only hands off the request and does not change the balance.
+3. Check that the delegated reviewer cannot choose automatic changes or read Activity. As proprietor, issue a short-lived synthetic token, confirm the reveal is gone after closing, and revoke it. Do not capture the token in evidence. Confirm the revoked token shows in the list and the action appears in Activity.
+
+Component and Convex tests cover these interactions and permissions locally. They do not prove authenticated browser layout or deployment behavior.
 
 ## Connect a client
 

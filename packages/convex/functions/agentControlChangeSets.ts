@@ -5,9 +5,8 @@ import type { Id } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { agentChangeDomain, agentChangeStatus } from "../schema/v2AgentControl";
 import { requiredText } from "./admissionsOpsSupport";
-import { isMembershipProprietor } from "./academic/rbac";
 import { restoreAcademicSteps } from "./agentChangeSetAcademics";
-import { adminChangeActor, auditChangeSet, changeSetAccess, changeSetSummary, projectChangeSetOperations, visibleChangeSet, type ChangeSet } from "./agentChangeSetAccess";
+import { adminChangeActor, auditChangeSet, canViewAgentAudit, changeSetAccess, changeSetSummary, projectChangeSetOperations, visibleChangeSet, type ChangeSet } from "./agentChangeSetAccess";
 import { applyAcademicReview, buildChangeReview, financeInput, undoBlockedReason } from "./agentChangeSetReview";
 
 const scope = { schoolId: v.id("schools"), branchId: v.optional(v.id("schools")) };
@@ -184,9 +183,7 @@ export const listAgentAuditEvents = query({
   args: { ...scope, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     const actor = await adminChangeActor(ctx, args.schoolId, args.branchId);
-    const membership = await ctx.db.get(actor.membershipId);
-    if (!actor.effectiveCapabilities.includes("audit.branch.view") || !membership ||
-        (!membership.auditModules?.includes("operations") && !await isMembershipProprietor(ctx, membership)))
+    if (!await canViewAgentAudit(ctx, actor))
       throw new ConvexError("You don't have access to Agent Control activity for this school.");
     const page = await ctx.db.query("auditEvents").withIndex("by_school_and_timestamp", q => q.eq("schoolId", args.schoolId))
       .filter(q => q.and(q.gte(q.field("action"), "agent_mcp."), q.lt(q.field("action"), "agent_mcp/")))

@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { agentChangeOperation } from "../schema/v2AgentControl";
 import { recordAuditEventHelper } from "./academic/audit";
 import { resolveActiveMembership } from "./academic/auth";
-import { evaluateEffectiveCapabilities, isPermissionManaged, type PermissionCapability } from "./academic/rbac";
+import { evaluateEffectiveCapabilities, isMembershipProprietor, isPermissionManaged, type PermissionCapability } from "./academic/rbac";
 import { isSchoolModuleEnabledForSchool } from "./foundation/moduleAccess";
 
 export type Operation = Infer<typeof agentChangeOperation>;
@@ -42,6 +42,12 @@ export async function adminChangeActor(ctx: QueryCtx, schoolId: Id<"schools">, b
     throw new ConvexError("An active, permission-managed school membership is required.");
   return { ...actor, personId: actor.personId, membershipId: actor.membershipId,
     effectiveCapabilities: await evaluateEffectiveCapabilities(ctx, actor.membershipId) };
+}
+
+export async function canViewAgentAudit(ctx: QueryCtx, actor: Pick<ChangeActor, "membershipId" | "effectiveCapabilities">) {
+  if (!actor.effectiveCapabilities.includes("audit.branch.view")) return false;
+  const membership = await ctx.db.get(actor.membershipId);
+  return Boolean(membership && (membership.auditModules?.includes("operations") || await isMembershipProprietor(ctx, membership)));
 }
 
 export function auditChangeSet(ctx: MutationCtx, actor: ChangeActor, row: Pick<ChangeSet, "_id" | "schoolId">,
