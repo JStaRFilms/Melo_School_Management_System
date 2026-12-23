@@ -1,18 +1,32 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import {
   ReportCardBatchNavigator,
   ReportCardBatchPreflight,
-  ReportCardPdfPrintView,
   buildReportCardExtrasHref,
   evaluateReportCardReadiness,
   type ReportCardBatchStudent,
   type ReportCardSheetData,
 } from "@school/shared";
+const ReportCardPdfPrintView = dynamic(
+  () =>
+    import("@school/shared/components/ReportCardPdfPrintView").then(
+      (mod) => mod.ReportCardPdfPrintView,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <p role="status" className="p-3 text-sm text-ui-fg-muted">
+        Preparing printable report view…
+      </p>
+    ),
+  },
+);
 import { ArrowLeft } from "lucide-react";
 import { workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { LearnerReportReview } from "./components/LearnerReportReview";

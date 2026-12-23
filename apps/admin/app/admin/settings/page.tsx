@@ -17,7 +17,9 @@ import { CommunicationsSettingsCard } from "./components/CommunicationsSettingsC
 import { MAX_SCHOOL_IMAGE_BYTES, SCHOOL_IMAGE_TYPES, SchoolReportAssets } from "./components/SchoolReportAssets";
 import { SchoolReportTemplatePicker } from "./components/SchoolReportTemplatePicker";
 import { useAuth } from "@/AuthProvider";
-import { hasEffectiveCapability, type ReportCardTemplateId } from "@school/shared";
+import { useSchoolBranding } from "@/StaffWorkspace";
+import { hasEffectiveCapability } from "@school/shared";
+import type { ReportCardTemplateId } from "@school/shared/report-card-pdf";
 import {
   Upload,
   Trash2,
@@ -68,7 +70,13 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   canManageBranding: boolean;
   canViewCommsSettings: boolean;
 }) {
-  const branding = useQuery(schoolBranding.getCurrentSchoolBranding, isConvexConfigured() ? { schoolId } : "skip");
+  const { provided: hasShellBranding, schoolBranding: shellBranding } = useSchoolBranding();
+  const useShellBranding = hasShellBranding && shellBranding?.schoolId === schoolId;
+  const queriedBranding = useQuery(
+    schoolBranding.getCurrentSchoolBranding,
+    !useShellBranding && isConvexConfigured() ? { schoolId } : "skip",
+  );
+  const branding = useShellBranding ? shellBranding : queriedBranding;
   const updateProfile = useMutation(schoolBranding.updateSchoolProfile);
   const saveSchoolLogo = useAction(schoolBranding.saveSchoolLogo);
   const removeSchoolLogo = useMutation(schoolBranding.removeSchoolLogo);

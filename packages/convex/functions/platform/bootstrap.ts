@@ -218,7 +218,7 @@ export const resolveExistingAuthIdByEmailInternal = internalQuery({
 
     const existingSchoolUser = await ctx.db
       .query("users")
-      .filter((q) => q.eq(q.field("email"), args.adminEmail))
+      .withIndex("by_email", (q) => q.eq("email", args.adminEmail))
       .first();
 
     return existingSchoolUser?.authId ?? null;

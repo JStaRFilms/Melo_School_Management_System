@@ -166,6 +166,176 @@ export const reconcileProviderOperation = internalMutation({args: operationArgs,
   await audit(ctx,d.schoolId,operator,`Provider ${args.operation} reconciled by read-only confirmation`,now);
   return null;
 }});
+// Batch snapshot read for scheduled maintenance checks (read-only, non-operator).
+export const snapshotBatch = internalQuery({
+  args: { domainIds: v.array(id), now: v.number() },
+  handler: async (ctx, args) => {
+    const docs = await Promise.all(args.domainIds.map((domainId) => ctx.db.get(domainId)));
+    const snapshots: Array<{
+      domainId: import("../../_generated/dataModel").Id<"schoolDomains">;
+      hostname: string;
+      generation: number;
+      hash: string;
+      value: string;
+      name: string;
+      startedAt: number;
+    }> = [];
+    for (const d of docs) {
+      if (
+        !d ||
+        d.status === "retired" ||
+        d.status === "suspended" ||
+        d.providerOperation ||
+        !d.verificationTokenHash ||
+        !d.verificationRecordValue ||
+        !d.verificationRecordName ||
+        !d.verificationGeneration ||
+        !ownershipProofValid(d, args.now)
+      ) {
+        continue;
+      }
+      snapshots.push({
+        domainId: d._id,
+        hostname: d.hostname,
+        generation: d.verificationGeneration,
+        hash: d.verificationTokenHash,
+        value: d.verificationRecordValue,
+        name: d.verificationRecordName,
+        startedAt: args.now,
+      });
+    }
+    return snapshots;
+  },
+});
+// Batch commit for scheduled maintenance checks, applying the same staleness/rotation guards as commitCheck/failedCheck.
+export const commitMaintenanceBatch = internalMutation({
+  args: {
+    results: v.array(
+      v.union(
+        v.object({
+          ok: v.literal(true),
+          domainId: id,
+          hostname: v.string(),
+          generation: v.number(),
+          hash: v.string(),
+          projectId: v.string(),
+          configuredBy: v.union(v.literal("A"), v.literal("CNAME")),
+          fingerprint: v.string(),
+          notAfter: v.number(),
+        }),
+        v.object({
+          ok: v.literal(false),
+          domainId: id,
+          hostname: v.string(),
+          generation: v.number(),
+          hash: v.string(),
+          startedAt: v.number(),
+        }),
+      ),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const projectId = currentProjectId();
+    const docs = await Promise.all(args.results.map((item) => ctx.db.get(item.domainId)));
+    const patches: Promise<unknown>[] = [];
+    for (let i = 0; i < args.results.length; i += 1) {
+      const item = args.results[i];
+      const d = docs[i];
+      if (!d) continue;
+      if (item.ok) {
+        if (
+          !["verification_pending", "ready", "active", "routing_pending", "certificate_pending", "verified"].includes(d.status) ||
+          d.hostname !== item.hostname ||
+          d.verificationGeneration !== item.generation ||
+          d.verificationTokenHash !== item.hash ||
+          d.providerOperation ||
+          !ownershipProofValid(d, now) ||
+          item.projectId !== projectId ||
+          !/^[a-f0-9]{64}$/.test(item.fingerprint) ||
+          !Number.isFinite(item.notAfter) ||
+          item.notAfter <= now + 86_400_000
+        ) {
+          continue;
+        }
+        patches.push(
+          ctx.db.patch(d._id, {
+            ownershipObservation: { generation: item.generation, tokenHash: item.hash, observedAt: now },
+            providerRoutingObservation: {
+              generation: item.generation,
+              observedAt: now,
+              projectId: item.projectId,
+              projectDomainVerified: true,
+              misconfigured: false,
+              configuredBy: item.configuredBy,
+            },
+            tlsObservation: {
+              generation: item.generation,
+              observedAt: now,
+              leafFingerprintSha256: item.fingerprint,
+              leafNotAfter: item.notAfter,
+              deploymentProbeMatched: true,
+            },
+            status: d.status === "active" ? "active" : "ready",
+            nextVerificationCheckAt: now + 5 * 60_000,
+            updatedAt: now,
+          }),
+        );
+      } else {
+        if (
+          !d.providerOperation &&
+          d.hostname === item.hostname &&
+          d.verificationGeneration === item.generation &&
+          d.verificationTokenHash === item.hash &&
+          d.status !== "suspended" &&
+          d.status !== "retired" &&
+          ![
+            d.ownershipObservation?.observedAt,
+            d.providerRoutingObservation?.observedAt,
+            d.tlsObservation?.observedAt,
+          ].some((at) => at !== undefined && at > item.startedAt)
+        ) {
+          patches.push(
+            ctx.db.patch(d._id, {
+              ownershipObservation: undefined,
+              providerRoutingObservation: undefined,
+              tlsObservation: undefined,
+              nextVerificationCheckAt: now + 5 * 60_000,
+              updatedAt: now,
+            }),
+          );
+        }
+      }
+    }
+    if (patches.length > 0) {
+      await Promise.all(patches);
+    }
+    return null;
+  },
+});
 // Bounded five-minute sweep. Overdue rows are retried in later batches; the public
 // gate still denies at the 15-minute bound even if a job is late.
-export const maintenance = internalMutation({args: {}, handler: async ctx => { const rows = await ctx.db.query("schoolDomains").withIndex("by_status_and_next_verification_check_at",q => q.eq("status","active").lte("nextVerificationCheckAt",Date.now())).take(20); for (const row of rows) await ctx.db.patch(row._id,{nextVerificationCheckAt: Date.now() + 5 * 60_000}); for (const row of rows) await ctx.scheduler.runAfter(0,internal.functions.sites.domainActions.maintenanceCheck,{domainId: row._id}); return rows.length; }});
+export const maintenance = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const rows = await ctx.db
+      .query("schoolDomains")
+      .withIndex("by_status_and_next_verification_check_at", (q) =>
+        q.eq("status", "active").lte("nextVerificationCheckAt", now),
+      )
+      .take(20);
+    if (rows.length === 0) return 0;
+    await Promise.all(
+      rows.map((row) =>
+        ctx.db.patch(row._id, { nextVerificationCheckAt: now + 5 * 60_000 }),
+      ),
+    );
+    await ctx.scheduler.runAfter(
+      0,
+      internal.functions.sites.domainActions.maintenanceCheckBatch,
+      { domainIds: rows.map((row) => row._id) },
+    );
+    return rows.length;
+  },
+});

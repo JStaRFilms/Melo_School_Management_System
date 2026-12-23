@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useAction, useMutation, useQuery } from "convex/react";
+import { hasEffectiveCapability } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -63,10 +64,10 @@ export function BankAccountsPanel() {
     workspaceAccess?.state === "ready"
       ? (workspaceAccess.branch.schoolId as Id<"schools">)
       : undefined;
-  const allowed = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "finance.bank_details.manage" } : "skip",
-  );
+  const allowed =
+    workspaceAccess?.state === "ready"
+      ? hasEffectiveCapability(workspaceAccess, "finance.bank_details.manage")
+      : undefined;
   const accounts = useQuery(
     bank.listBankAccounts,
     schoolId && allowed ? { schoolId } : "skip",

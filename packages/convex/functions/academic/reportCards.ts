@@ -314,16 +314,30 @@ export const getIssuedReportScoringWarning = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { capability: "academic.report_cards.preview" });
-    await buildStudentReportCard(ctx, {
-      userId, schoolId, role, isSchoolAdmin, studentId: args.studentId,
-      sessionId: args.sessionId, termId: args.termId, preferredClassId: args.classId, releaseKind: args.releaseKind,
-    });
-    const issued = await getIssuedReport(ctx, {
-      ...args, expectedSchoolId: schoolId, expectedClassId: args.classId,
-    });
+    const [student, period] = await Promise.all([
+      ctx.db.get(args.studentId),
+      loadReportCardPeriod(ctx, { schoolId, sessionId: args.sessionId, termId: args.termId }),
+    ]);
+    if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
+    await assertSessionScoringAvailable(ctx, schoolId, args.sessionId);
+    const [issued, policy] = await Promise.all([
+      getIssuedReport(ctx, { ...args, expectedSchoolId: schoolId, expectedClassId: args.classId }),
+      ctx.db.query("sessionScoringPolicies")
+        .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", args.sessionId))
+        .unique(),
+    ]);
+    const classId = issued
+      ? issued.classId
+      : await resolveUnissuedReportClass(
+          ctx,
+          period,
+          student,
+          await loadReportCardStudentEvidence(ctx, period, student._id),
+          args.classId,
+        );
+    if (!classId) throw new ConvexError("Class not found");
+    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId });
     if (!issued) return { stale: false, message: null };
-    const policy = await ctx.db.query("sessionScoringPolicies")
-      .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", args.sessionId)).unique();
     const stale = !!policy && policy.version > (issued.scoringPolicyVersion ?? 0);
     return { stale, message: stale ? ISSUED_SCORING_WARNING : null };
   },

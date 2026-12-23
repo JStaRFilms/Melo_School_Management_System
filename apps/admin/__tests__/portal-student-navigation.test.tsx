@@ -10,9 +10,13 @@ vi.mock("convex/react", () => ({
   useQuery: (functionReference: FunctionReference<"query">, args: unknown) => {
     const reference = getFunctionName(functionReference);
     mocks.query(reference, args);
-    if (reference.includes("canAccessPortal")) return true;
-    if (reference.includes("getPortalShellContext")) return { schoolId: "source-school", selectedStudentId: "resolved-student", viewerRole: "parent" };
-    if (reference.includes("getCurrentSchoolBranding")) return { name: "Source School", status: "active", logoUrl: null, theme: { primaryColor: "#123456", accentColor: "#654321" } };
+    if (reference.includes("getPortalBootstrap")) {
+      return {
+        canAccessPortal: true,
+        shellContext: { schoolId: "source-school", selectedStudentId: "resolved-student", viewerRole: "parent" },
+        schoolBranding: { name: "Source School", status: "active", logoUrl: null, theme: { primaryColor: "#123456", accentColor: "#654321" } },
+      };
+    }
     return undefined;
   },
 }));
@@ -54,7 +58,7 @@ it("carries the server-resolved student through portal navigation links", () => 
     "/settings?schoolId=source-school&studentId=resolved-student",
   );
   expect(mocks.query).toHaveBeenCalledWith(
-    expect.stringContaining("getPortalShellContext"),
+    expect.stringContaining("getPortalBootstrap"),
     { studentId: "requested-student" },
   );
 });

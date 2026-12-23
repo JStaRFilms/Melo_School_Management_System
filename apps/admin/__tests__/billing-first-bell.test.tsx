@@ -1107,7 +1107,7 @@ function openSponsorProfiles() {
   return within(screen.getByRole("region", { name: "Sponsor profiles" }));
 }
 
-it("searches and filters sponsor profiles and shows read-only linked students and paged financial history", () => {
+it("searches and filters sponsor profiles and shows read-only linked students and paged financial history", async () => {
   const loadMore = vi.fn();
   mocks.pages.mockImplementation((_name: string, args: { status: string }) => ({ status: "CanLoadMore", results: args.status === "active" ? [profile] : [], loadMore }));
   mocks.query.mockImplementation((name: string, args: { historyPaginationOpts?: { cursor: string | null } }) => name.endsWith(":getSponsorProfileDetail") ? {
@@ -1123,7 +1123,9 @@ it("searches and filters sponsor profiles and shows read-only linked students an
   expect(directory.queryByRole("button", { name: "New sponsor" })).toBeNull();
   fireEvent.change(directory.getByRole("searchbox", { name: "Sponsor name" }), { target: { value: "Olive" } });
   fireEvent.change(directory.getByLabelText("Profile status"), { target: { value: "archived" } });
-  expect(mocks.pages).toHaveBeenLastCalledWith("functions/billingSponsorProfiles:listSponsorProfiles", { schoolId: "school", search: "Olive", status: "archived" }, expect.anything());
+  await waitFor(() =>
+    expect(mocks.pages).toHaveBeenLastCalledWith("functions/billingSponsorProfiles:listSponsorProfiles", { schoolId: "school", search: "Olive", status: "archived" }, expect.anything()),
+  );
   fireEvent.change(directory.getByLabelText("Profile status"), { target: { value: "active" } });
   fireEvent.click(directory.getByRole("button", { name: "Load more sponsors" }));
   expect(loadMore).toHaveBeenCalledWith(20);
@@ -1193,7 +1195,7 @@ it("reviews and saves sponsor student links, then reviews archive and restore wi
   expect(mocks.setProfileStatus.mock.calls[0][0].idempotencyKey).not.toBe(mocks.setProfileStatus.mock.calls[1][0].idempotencyKey);
 });
 
-it("can find an unbilled student when the operator also has school enrollment access", () => {
+it("can find an unbilled student when the operator also has school enrollment access", async () => {
   mocks.schoolAdmin = true;
   mocks.capabilities.push("finance.payments.record_manual", "enrollment.intakes.manage");
   mocks.query.mockImplementation((name: string, args: { search?: string }) => name.endsWith(":searchAdminRecords") && args.search === "June"
@@ -1202,8 +1204,10 @@ it("can find an unbilled student when the operator also has school enrollment ac
   fireEvent.click(openSponsorProfiles().getByRole("button", { name: "New sponsor" }));
   const form = within(screen.getByRole("dialog", { name: "New sponsor profile" }));
   fireEvent.change(form.getByLabelText("Find a student"), { target: { value: "June" } });
-  expect(mocks.query).toHaveBeenCalledWith("functions/adminSearch:searchAdminRecords", { schoolId: "school", search: "June" });
-  fireEvent.click(form.getByRole("button", { name: "Add June · Primary 5" }));
+  await waitFor(() =>
+    expect(mocks.query).toHaveBeenCalledWith("functions/adminSearch:searchAdminRecords", { schoolId: "school", search: "June" }),
+  );
+  fireEvent.click(await form.findByRole("button", { name: "Add June · Primary 5" }));
   expect(within(form.getByRole("list", { name: "Selected students" })).getByText("June · Primary 5")).toBeVisible();
 });
 

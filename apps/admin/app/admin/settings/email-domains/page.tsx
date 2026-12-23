@@ -5,6 +5,7 @@ import { StudentLoginPolicy } from "./StudentLoginPolicy";
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { hasEffectiveCapability } from "@school/shared";
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
@@ -30,16 +31,13 @@ export default function EmailDomainsPage() {
   const { workspaceAccess, session } = useAuth();
   if (!workspaceAccess) return <p>Checking email workspace access…</p>;
   if (workspaceAccess.state !== "ready") return <p role="alert">Email workspace unavailable. Resolve sign-in or branch access first.</p>;
-  return <EmailAccess key={workspaceAccess.branch.schoolId} schoolId={workspaceAccess.branch.schoolId as Id<"schools">} accountId={session?.user.id} />;
-}
-function EmailAccess({ schoolId, accountId }: { schoolId: Id<"schools">; accountId?: string }) {
-  const policy = useQuery(api.functions.academic.rbac.hasViewerCapability, { schoolId, capability: "settings.domains.manage" });
-  const staff = useQuery(api.functions.academic.rbac.hasViewerCapability, { schoolId, capability: "staff.onboard" });
-  const student = useQuery(api.functions.academic.rbac.hasViewerCapability, { schoolId, capability: "enrollment.intakes.manage" });
-  const lifecycle = useQuery(api.functions.academic.rbac.hasViewerCapability, { schoolId, capability: "staff.account.suspend" });
-  if (policy === undefined || staff === undefined || student === undefined || lifecycle === undefined) return <p>Checking email permissions…</p>;
-  if (!policy && !staff && !student && !lifecycle) return <p role="alert">Email settings access denied. Ask the proprietor for scoped registrar, staff administrator, lifecycle, or domain policy authority.</p>;
-  return <EmailWorkbench schoolId={schoolId} accountId={accountId} />;
+  const canAccessEmail =
+    hasEffectiveCapability(workspaceAccess, "settings.domains.manage") ||
+    hasEffectiveCapability(workspaceAccess, "staff.onboard") ||
+    hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage") ||
+    hasEffectiveCapability(workspaceAccess, "staff.account.suspend");
+  if (!canAccessEmail) return <p role="alert">Email settings access denied. Ask the proprietor for scoped registrar, staff administrator, lifecycle, or domain policy authority.</p>;
+  return <EmailWorkbench key={workspaceAccess.branch.schoolId} schoolId={workspaceAccess.branch.schoolId as Id<"schools">} accountId={session?.user.id} />;
 }
 function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; accountId?: string }) {
   const data = useQuery(emailApi.getEmailWorkbench, { schoolId });

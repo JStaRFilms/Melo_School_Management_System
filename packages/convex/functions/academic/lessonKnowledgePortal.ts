@@ -1,8 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { internal } from "../../_generated/api";
 import { query, mutation, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { getAuthenticatedSchoolMembership } from "./auth";
+import {
+  queueKnowledgeMaterialProcessingHelper,
+  recordContentAuditEventHelper,
+} from "./lessonKnowledgeIngestion";
 import { resolvePortalStudentContext } from "./portalIdentity";
 import {
   canCreateKnowledgeMaterialDraft,
@@ -433,7 +436,7 @@ export const requestPortalSupplementalUploadUrl = mutation({
       createdBy: userId,
       updatedBy: userId,
     });
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId,
       actorUserId: userId,
       actorRole: "student",
@@ -509,7 +512,7 @@ export const finalizePortalSupplementalUpload = mutation({
         updatedAt: failedAt,
         updatedBy: userId,
       });
-      await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+      await recordContentAuditEventHelper(ctx, {
         schoolId,
         actorUserId: userId,
         actorRole: "student",
@@ -531,15 +534,12 @@ export const finalizePortalSupplementalUpload = mutation({
       updatedBy: userId,
     });
 
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.queueKnowledgeMaterialProcessingInternal,
-      {
-        materialId: args.materialId,
-        actorUserId: userId,
-        actorRole: "student",
-        reason: "upload_finalized",
-      }
-    );
+    await queueKnowledgeMaterialProcessingHelper(ctx, {
+      materialId: args.materialId,
+      actorUserId: userId,
+      actorRole: "student",
+      reason: "upload_finalized",
+    });
 
     return {
       materialId: args.materialId,
@@ -623,7 +623,7 @@ export const promotePortalStudentUpload = mutation({
       visibility: "student_approved",
       reviewStatus: "approved",
     });
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId,
       actorUserId: userId,
       actorRole,

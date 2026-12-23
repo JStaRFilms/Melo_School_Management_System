@@ -46,23 +46,35 @@ export async function getTeacherAssignableClassIds(
   teacherId: Id<"users">,
   schoolId: Id<"schools">
 ): Promise<Array<Id<"classes">>> {
-  const linkedTeacherIds = await getLinkedTeacherIds(ctx, teacherId, schoolId);
-  const teacherAssignments = await ctx.db
-    .query("teacherAssignments")
-    .withIndex("by_teacher", (q) => q.eq("teacherId", teacherId))
-    .collect();
-  const classOfferings = await ctx.db
-    .query("classSubjects")
-    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-    .collect();
-  const schoolClasses = await ctx.db
-    .query("classes")
-    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-    .collect();
-  const schoolSubjects = await ctx.db
-    .query("subjects")
-    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-    .collect();
+  const [
+    linkedTeacherIds,
+    teacherAssignments,
+    classOfferings,
+    schoolClasses,
+    schoolSubjects,
+  ] = await Promise.all([
+    getLinkedTeacherIds(ctx, teacherId, schoolId),
+    ctx.db
+      .query("teacherAssignments")
+      .withIndex("by_teacher", (q) => q.eq("teacherId", teacherId))
+      .collect(),
+    ctx.db
+      .query("classSubjects")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .collect(),
+    ctx.db
+      .query("classes")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .collect(),
+    ctx.db
+      .query("subjects")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .collect(),
+  ]);
+
+  if (linkedTeacherIds.size === 0) {
+    return [];
+  }
 
   const activeClassIds = new Set(
     schoolClasses
@@ -118,80 +130,86 @@ export async function getTeacherAssignableSubjectIds(
   schoolId: Id<"schools">,
   classId: Id<"classes">
 ): Promise<Array<Id<"subjects">>> {
-  const linkedTeacherIds = await getLinkedTeacherIds(ctx, teacherId, schoolId);
-  const classDoc = await ctx.db.get(classId);
-  if (!classDoc || classDoc.schoolId !== schoolId || classDoc.isArchived) {
+  const [
+    linkedTeacherIds,
+    classDoc,
+    teacherAssignments,
+    classOfferings,
+    derivedUmbrellaIds,
+  ] = await Promise.all([
+    getLinkedTeacherIds(ctx, teacherId, schoolId),
+    ctx.db.get(classId),
+    ctx.db
+      .query("teacherAssignments")
+      .withIndex("by_teacher_and_class", (q) =>
+        q.eq("teacherId", teacherId).eq("classId", classId)
+      )
+      .collect(),
+    ctx.db
+      .query("classSubjects")
+      .withIndex("by_class", (q) => q.eq("classId", classId))
+      .collect(),
+    getDerivedUmbrellaSubjectIdsForClass(ctx, {
+      schoolId,
+      classId,
+    }),
+  ]);
+
+  if (
+    linkedTeacherIds.size === 0 ||
+    !classDoc ||
+    classDoc.schoolId !== schoolId ||
+    classDoc.isArchived
+  ) {
     return [];
   }
-  const teacherAssignments = await ctx.db
-    .query("teacherAssignments")
-    .withIndex("by_teacher_and_class", (q) =>
-      q.eq("teacherId", teacherId).eq("classId", classId)
-    )
-    .collect();
-  const classOfferings = await ctx.db
-    .query("classSubjects")
-    .withIndex("by_class", (q) => q.eq("classId", classId))
-    .collect();
-  const schoolSubjects = await ctx.db
-    .query("subjects")
-    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-    .collect();
 
-  const activeSubjectIds = new Set(
-    schoolSubjects
-      .filter((subject) => !subject.isArchived)
-      .map((subject) => String(subject._id))
-  );
-
-  const subjectIds = new Set<string>();
+  const candidateSubjectIds = new Set<Id<"subjects">>();
 
   for (const assignment of teacherAssignments) {
     if (
       String(assignment.schoolId) === String(schoolId) &&
       linkedTeacherIds.has(String(assignment.teacherId)) &&
-      activeSubjectIds.has(String(assignment.subjectId))
+      !derivedUmbrellaIds.has(String(assignment.subjectId))
     ) {
-      subjectIds.add(String(assignment.subjectId));
+      candidateSubjectIds.add(assignment.subjectId);
     }
   }
+
+  const isFormTeacher = Boolean(
+    classDoc.formTeacherId &&
+      linkedTeacherIds.has(String(classDoc.formTeacherId))
+  );
 
   for (const offering of classOfferings) {
     if (
       String(offering.schoolId) === String(schoolId) &&
-      activeSubjectIds.has(String(offering.subjectId)) &&
-      offering.teacherId &&
-      linkedTeacherIds.has(String(offering.teacherId))
+      !derivedUmbrellaIds.has(String(offering.subjectId)) &&
+      (isFormTeacher ||
+        (offering.teacherId && linkedTeacherIds.has(String(offering.teacherId))))
     ) {
-      subjectIds.add(String(offering.subjectId));
+      candidateSubjectIds.add(offering.subjectId);
     }
   }
 
-  const isFormTeacher =
-    classDoc &&
-    String(classDoc.schoolId) === String(schoolId) &&
-    classDoc.formTeacherId &&
-    linkedTeacherIds.has(String(classDoc.formTeacherId));
+  if (candidateSubjectIds.size === 0) {
+    return [];
+  }
 
-  if (isFormTeacher) {
-    for (const offering of classOfferings) {
-      if (
-        String(offering.schoolId) === String(schoolId) &&
-        activeSubjectIds.has(String(offering.subjectId))
-      ) {
-        subjectIds.add(String(offering.subjectId));
-      }
+  const uniqueCandidates = [...candidateSubjectIds];
+  const subjectDocs = await Promise.all(
+    uniqueCandidates.map((subjectId) => ctx.db.get(subjectId))
+  );
+
+  const activeSubjectIds: Array<Id<"subjects">> = [];
+  for (let i = 0; i < uniqueCandidates.length; i += 1) {
+    const subject = subjectDocs[i];
+    if (subject && subject.schoolId === schoolId && !subject.isArchived) {
+      activeSubjectIds.push(uniqueCandidates[i]);
     }
   }
 
-  const derivedUmbrellaIds = await getDerivedUmbrellaSubjectIdsForClass(ctx, {
-    schoolId,
-    classId,
-  });
-
-  return [...subjectIds].filter(
-    (subjectId) => !derivedUmbrellaIds.has(String(subjectId))
-  ) as Array<Id<"subjects">>;
+  return activeSubjectIds;
 }
 
 export async function teacherHasClassAccess(
@@ -211,8 +229,10 @@ async function teacherHasClassSubjectAccess(
   classId: Id<"classes">,
   subjectId: Id<"subjects">
 ): Promise<boolean> {
-  const classDoc = await ctx.db.get(classId);
-  const subjectDoc = await ctx.db.get(subjectId);
+  const [classDoc, subjectDoc] = await Promise.all([
+    ctx.db.get(classId),
+    ctx.db.get(subjectId),
+  ]);
   if (
     !classDoc ||
     classDoc.isArchived ||
@@ -222,48 +242,39 @@ async function teacherHasClassSubjectAccess(
   ) {
     return false;
   }
-  const schoolId = classDoc?.schoolId;
-  const linkedTeacherIds = schoolId
-    ? await getLinkedTeacherIds(ctx, teacherId, schoolId)
-    : new Set<string>([String(teacherId)]);
-  const assignment = await ctx.db
-    .query("teacherAssignments")
-    .withIndex("by_teacher_and_class_and_subject", (q) =>
-      q
-        .eq("teacherId", teacherId)
-        .eq("classId", classId)
-        .eq("subjectId", subjectId)
-    )
-    .unique();
+  const schoolId = classDoc.schoolId;
+  const [linkedTeacherIds, assignment, offering] = await Promise.all([
+    getLinkedTeacherIds(ctx, teacherId, schoolId),
+    ctx.db
+      .query("teacherAssignments")
+      .withIndex("by_teacher_and_class_and_subject", (q) =>
+        q
+          .eq("teacherId", teacherId)
+          .eq("classId", classId)
+          .eq("subjectId", subjectId)
+      )
+      .unique(),
+    ctx.db
+      .query("classSubjects")
+      .withIndex("by_class_and_subject", (q) =>
+        q.eq("classId", classId).eq("subjectId", subjectId)
+      )
+      .unique(),
+  ]);
 
   if (assignment && assignment.schoolId === schoolId && linkedTeacherIds.has(String(assignment.teacherId))) {
     return true;
   }
 
   if (
-    classDoc &&
     !classDoc.isArchived &&
     classDoc.formTeacherId &&
-    linkedTeacherIds.has(String(classDoc.formTeacherId))
+    linkedTeacherIds.has(String(classDoc.formTeacherId)) &&
+    offering &&
+    offering.schoolId === schoolId
   ) {
-    const offering = await ctx.db
-      .query("classSubjects")
-      .withIndex("by_class_and_subject", (q) =>
-        q.eq("classId", classId).eq("subjectId", subjectId)
-      )
-      .unique();
-
-    if (offering && offering.schoolId === schoolId) {
-      return true;
-    }
+    return true;
   }
-
-  const offering = await ctx.db
-    .query("classSubjects")
-    .withIndex("by_class_and_subject", (q) =>
-      q.eq("classId", classId).eq("subjectId", subjectId)
-    )
-    .unique();
 
   return Boolean(
     offering &&

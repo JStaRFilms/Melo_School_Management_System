@@ -1,5 +1,5 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/assetStorageBoundary";
+import { getSafeReportImageUrl, getSchoolReportAssetUrls, getUnboundStorageUrl } from "./academic/assetStorageBoundary";
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered, oldestFirstPaymentsEnabled } from "./foundation/billingGate";
@@ -16,7 +16,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
-import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth } from "./academic/portalIdentity";
+import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth, type PortalStudentAccess } from "./academic/portalIdentity";
 import { getReleasedStudentReportCard, reportCardResultValidator } from "./academic/reportCards";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { releaseKindValidator } from "../schema/v2MidtermReports";
@@ -28,9 +28,13 @@ import { resolveStudentTermIssuedReports } from "./academic/issuedReportRevision
 import { resolveAuthorizedPortalReportSelection } from "./academic/narrativeReports";
 import schema from "../schema";
 import { getReadableUserName } from "./academic/studentNameCompat";
-import { resolveDomainSetting } from "./academic/groupSettings";
+import { resolveDomainSetting, resolveEffectiveTheme } from "./academic/groupSettings";
 import { isCurrentEnrollment } from "./academic/studentEnrollmentCounts";
-import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
+import { DEFAULT_RELEASE_TIME, DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
+import { schoolBrandingSummaryValidator } from "./academic/schoolBranding";
+import { resolveActiveMembershipDetails } from "./academic/auth";
+import { CAPABILITY_CATALOG, evaluateMembershipRbacSnapshot, normalizeCapability } from "./academic/rbac";
 
 const portalStudentValidator = v.object({
   studentId: v.id("students"),
@@ -314,12 +318,156 @@ function sortNewestFirst<T extends { startDate: number }>(items: T[]) {
   return [...items].sort((a, b) => b.startDate - a.startDate);
 }
 
-export const getPortalShellContext = query({
+const portalShellContextValidator = v.object({
+  schoolId: v.id("schools"),
+  selectedStudentId: v.id("students"),
+  viewerName: v.string(),
+  viewerRole: v.union(v.literal("parent"), v.literal("student")),
+});
+
+const BRANDING_SIGNOFF_CAPABILITIES = [
+  "settings.general.view",
+  "settings.general.edit",
+  "settings.branding.manage",
+] as const;
+
+async function loadPortalSchoolBranding(
+  ctx: QueryCtx,
+  schoolId: Id<"schools">,
+): Promise<Infer<typeof schoolBrandingSummaryValidator> | null> {
+  try {
+    if (!(await ctx.auth.getUserIdentity())) {
+      return null;
+    }
+    const details = await resolveActiveMembershipDetails(ctx, schoolId, {
+      allowSuspended: false,
+    });
+    if (details.context.isPlatformAdmin || details.user?.isArchived) {
+      return null;
+    }
+    const school = details.school;
+
+    const loadReportAssets = async () => {
+      if (!school.headTeacherSignatureStorageId && !school.schoolStampStorageId) {
+        return { headTeacherSignatureUrl: null, schoolStampUrl: null };
+      }
+      try {
+        const capabilities = details.membership
+          ? (
+              await evaluateMembershipRbacSnapshot(ctx, {
+                membership: details.membership,
+                school,
+                person: details.person,
+                user: details.user,
+              })
+            ).effectiveCapabilities
+          : details.user &&
+              !details.user.isArchived &&
+              details.user.employmentStatus !== "departed" &&
+              (details.user.role === "admin" || details.user.isSchoolAdmin === true)
+            ? [...CAPABILITY_CATALOG]
+            : [];
+        const allowed = BRANDING_SIGNOFF_CAPABILITIES.some((cap) =>
+          capabilities.some(
+            (value) => normalizeCapability(value) === normalizeCapability(cap),
+          ),
+        );
+        if (!allowed) {
+          return { headTeacherSignatureUrl: null, schoolStampUrl: null };
+        }
+        return await getSchoolReportAssetUrls(ctx, schoolId, school);
+      } catch {
+        return { headTeacherSignatureUrl: null, schoolStampUrl: null };
+      }
+    };
+
+    const [effectiveTheme, groupLink, logoUrl, reportAssetUrls] = await Promise.all([
+      resolveEffectiveTheme(ctx, school),
+      ctx.db
+        .query("schoolGroupBranches")
+        .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+        .unique(),
+      school.logoStorageId
+        ? getUnboundStorageUrl(ctx, school.logoStorageId).catch(() => null)
+        : Promise.resolve(null),
+      loadReportAssets(),
+    ]);
+    const group = groupLink ? await ctx.db.get(groupLink.groupId) : null;
+    return {
+      schoolId,
+      groupId: group?.status === "active" ? group._id : undefined,
+      name: normalizeHumanName(school.name),
+      slug: school.slug,
+      status: school.status ?? "active",
+      logoUrl,
+      logoUpdatedAt: logoUrl ? school.logoUpdatedAt ?? school.updatedAt : undefined,
+      headTeacherName: school.headTeacherName,
+      reportAuthorityTitle: school.reportAuthorityTitle?.trim() || DEFAULT_REPORT_AUTHORITY_TITLE,
+      ...reportAssetUrls,
+      reportCardTemplateId: school.reportCardTemplateId ?? "classic",
+      motto: school.motto,
+      theme: {
+        primaryColor: effectiveTheme.theme?.primaryColor || "#0f172a",
+        accentColor: effectiveTheme.theme?.accentColor || "#2563eb",
+      },
+      contactEmail: school.contactEmail,
+      contactPhone: school.contactPhone,
+      address: school.address,
+      timezone: school.timezone ?? DEFAULT_SCHOOL_TIMEZONE,
+      defaultReleaseTime: school.defaultReleaseTime ?? DEFAULT_RELEASE_TIME,
+      commsSenderDisplayName: school.commsSenderDisplayName,
+      features: resolveSchoolModuleFeatures(school.features),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const getPortalBootstrap = query({
   args: { studentId: v.optional(v.union(v.id("students"), v.null())) },
   returns: v.object({
-    schoolId: v.id("schools"), selectedStudentId: v.id("students"),
-    viewerName: v.string(), viewerRole: v.union(v.literal("parent"), v.literal("student")),
+    canAccessPortal: v.boolean(),
+    shellContext: v.union(portalShellContextValidator, v.null()),
+    schoolBranding: v.union(schoolBrandingSummaryValidator, v.null()),
   }),
+  handler: async (ctx, args) => {
+    let portalAuth: PortalAuth;
+    let accessibleStudents: PortalStudentAccess[];
+    try {
+      portalAuth = await resolvePortalMemberships(ctx);
+      accessibleStudents = await getPortalStudentAccess(ctx, portalAuth);
+    } catch {
+      return { canAccessPortal: false, shellContext: null, schoolBranding: null };
+    }
+    if (accessibleStudents.length === 0) {
+      return { canAccessPortal: false, shellContext: null, schoolBranding: null };
+    }
+    const selected = args.studentId
+      ? accessibleStudents.find((entry) => entry.student._id === args.studentId)
+      : accessibleStudents[0];
+    if (!selected) {
+      throw new ConvexError("Student not found");
+    }
+    const shellContext = {
+      schoolId: selected.student.schoolId,
+      selectedStudentId: selected.student._id,
+      viewerName:
+        getReadableUserName(selected.portalMembership.user).displayName ||
+        "Portal user",
+      viewerRole: selected.portalMembership.role,
+    };
+    const schoolBranding = await loadPortalSchoolBranding(ctx, shellContext.schoolId);
+    return {
+      canAccessPortal: true,
+      shellContext,
+      schoolBranding,
+    };
+  },
+});
+
+export const getPortalShellContext = query({
+  args: { studentId: v.optional(v.union(v.id("students"), v.null())) },
+  returns: portalShellContextValidator,
   handler: async (ctx, args) => {
     // Selection (explicit id or active-first/default-branch-first) is owned
     // by portalIdentity; the shell only narrows the return shape. Only the
@@ -534,16 +682,24 @@ export const listSessionResults = query({
     const session = await ctx.db.get(args.sessionId);
     if (!session || session.schoolId !== schoolId) throw new ConvexError("Invalid session");
     if (args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 6) throw new ConvexError("Invalid page size");
-    // Page terms, not a capped window of publications. Empty unpublished pages still continue.
-    const result = await ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId))
-      .filter(q => q.eq(q.field("sessionId"), session._id))
-      .order("desc").paginate(args.paginationOpts);
-    const page: Array<Infer<typeof portalHistoryItemValidator>> = [];
-    for (const term of result.page) {
-      if (term.schoolId !== schoolId) continue;
-      const entry = await publishedHistoryEntry(ctx, schoolId, args.studentId, session._id, term._id, args.releaseKind);
-      if (entry) page.push(entry);
-    }
+    // Page terms by academic startDate descending (by_session lacks startDate, so
+    // by_school_and_start_date preserves academic-date order across later backfills).
+    const result = await ctx.db
+      .query("academicTerms")
+      .withIndex("by_school_and_start_date", (q) => q.eq("schoolId", schoolId))
+      .filter((q) => q.eq(q.field("sessionId"), session._id))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const entries = await Promise.all(
+      result.page.map((term) =>
+        term.schoolId === schoolId
+          ? publishedHistoryEntry(ctx, schoolId, args.studentId, session._id, term._id, args.releaseKind)
+          : Promise.resolve(null),
+      ),
+    );
+    const page = entries.filter(
+      (entry): entry is Infer<typeof portalHistoryItemValidator> => entry !== null,
+    );
     return { ...result, page };
   },
 });
@@ -807,17 +963,39 @@ export const getWorkspaceData = query({
       href: string | null;
     }> = [];
     if (selectedStudent) {
-      const narrativeIssues = await ctx.db.query("issuedNarrativeReports")
+      const narrativeIssuesPromise = ctx.db.query("issuedNarrativeReports")
         .withIndex("by_studentId_and_sessionId_and_termId", q => q.eq("studentId", selectedStudent._id))
         .order("desc").take(48);
       const tuples = new Map<string, { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; at: number; noticeId?: string }>();
       const inclusions = ctx.db.query("classResultPublicationStudents")
         .withIndex("by_school_and_student_and_released_at", q => q
           .eq("schoolId", schoolId).eq("studentId", selectedStudent._id)).order("desc");
+      // Memoize db.get across inclusions so repeated publicationId/exclusionId lookups reuse one read.
+      const dbGetCache = new Map<string, Promise<unknown>>();
+      const memoizedDb = new Proxy(ctx.db, {
+        get(target, prop, receiver) {
+          if (prop === "get") {
+            return (...getArgs: unknown[]) => {
+              const key = getArgs.length === 2
+                ? `${String(getArgs[0])}:${String(getArgs[1])}`
+                : String(getArgs[0]);
+              let pending = dbGetCache.get(key);
+              if (!pending) {
+                pending = (target.get as (...a: unknown[]) => Promise<unknown>).apply(target, getArgs);
+                dbGetCache.set(key, pending);
+              }
+              return pending;
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const memoCtx: QueryCtx = { ...ctx, db: memoizedDb };
       let scanned = 0;
       for await (const row of inclusions) {
         if (++scanned > 512 || tuples.size === 48) break;
-        const publication = await releaseForInclusion(ctx, row);
+        const publication = await releaseForInclusion(memoCtx, row);
         if (!isReleasedPublication(publication) || publication?.releaseKind === "midterm_ca") continue;
         const key = `${row.sessionId}:${row.termId}`;
         if (!tuples.has(key)) tuples.set(key, {
@@ -825,26 +1003,25 @@ export const getWorkspaceData = query({
           noticeId: row.individualRelease?.notifyFamily ? `report-available-${row._id}` : undefined,
         });
       }
+      const narrativeIssues = await narrativeIssuesPromise;
       for (const row of narrativeIssues) if (row.schoolId === schoolId) {
         const key = `${row.sessionId}:${row.termId}`;
         if (!tuples.has(key)) tuples.set(key, { sessionId: row.sessionId, termId: row.termId, at: row.issuedAt });
       }
-      for (const tuple of [...tuples.values()].sort((a, b) => b.at - a.at)) {
-        if (history.length >= historyLimit) break;
+      const sortedTuples = [...tuples.values()].sort((a, b) => b.at - a.at);
+      const resolveTuple = async (tuple: (typeof sortedTuples)[number]) => {
         const resolution = await resolvePortalSelectionForWorkspace(ctx, {
           studentId: selectedStudent._id, sessionId: tuple.sessionId, termId: tuple.termId,
         });
         const selection = resolution.selection;
-        if (!selection || resolution.needsReview) continue;
+        if (!selection || resolution.needsReview) return null;
         const href = buildPortalHref("/report-cards", {
           studentId: String(selectedStudent._id), sessionId: String(tuple.sessionId), termId: String(tuple.termId),
         });
         if (selection.mode === "narrative") {
-          if (!selection.issued || selection.issued.schoolId !== schoolId) continue;
+          if (!selection.issued || selection.issued.schoolId !== schoolId) return null;
           const snapshot = selection.issued.snapshot;
-          history.push({ resultKind: "end_of_term", mode: "narrative", issued: true, sessionId: tuple.sessionId, termId: tuple.termId,
-            sessionName: snapshot.sessionName, termName: snapshot.termName, classId: selection.classId,
-            className: snapshot.className, generatedAt: selection.issued.issuedAt, href, note: null });
+          const tupleNotices: typeof notifications = [];
           if (notificationPreferences.showReportUpdates && portalRole === "parent") {
             const reminderNotice = await activeResultReminderNotification(ctx, {
               schoolId,
@@ -855,24 +1032,28 @@ export const getWorkspaceData = query({
               sessionName: snapshot.sessionName,
               href,
             });
-            if (reminderNotice) notifications.push(reminderNotice);
+            if (reminderNotice) tupleNotices.push(reminderNotice);
           }
-          continue;
+          return {
+            item: {
+              resultKind: "end_of_term" as const, mode: "narrative" as const, issued: true,
+              sessionId: tuple.sessionId, termId: tuple.termId,
+              sessionName: snapshot.sessionName, termName: snapshot.termName, classId: selection.classId,
+              className: snapshot.className, generatedAt: selection.issued.issuedAt, href, note: null,
+            },
+            notices: tupleNotices,
+          };
         }
         const reportCard = selectedSessionId === tuple.sessionId && selectedTermId === tuple.termId
           ? selectedReportCard
           : await releasedPortalReport(ctx, schoolId, selectedStudent._id, tuple.sessionId, tuple.termId);
-        if (!reportCard || reportCard.classId !== selection.classId) continue;
-        history.push({ resultKind: "end_of_term", mode: "graded", issued: true, sessionId: tuple.sessionId, termId: tuple.termId,
-          sessionName: reportCard.sessionName, termName: reportCard.termName,
-          classId: reportCard.classId, className: reportCard.className, generatedAt: reportCard.generatedAt,
-          totalSubjects: reportCard.summary.totalSubjects, recordedSubjects: reportCard.summary.recordedSubjects,
-          pendingSubjects: reportCard.summary.pendingSubjects, averageScore: reportCard.summary.averageScore,
-          totalScore: reportCard.summary.totalScore, resultCalculationMode: reportCard.resultCalculationMode,
-          href, note: null });
+        if (!reportCard || reportCard.classId !== selection.classId) return null;
+        const tupleNotices: typeof notifications = [];
         if (tuple.noticeId && notificationPreferences.showReportUpdates) {
-          notifications.push({ id: tuple.noticeId, title: "Report card is available",
-            body: `Open the report card for ${reportCard.termName}, ${reportCard.sessionName}.`, tone: "success", href });
+          tupleNotices.push({
+            id: tuple.noticeId, title: "Report card is available",
+            body: `Open the report card for ${reportCard.termName}, ${reportCard.sessionName}.`, tone: "success", href,
+          });
         }
         if (notificationPreferences.showReportUpdates && portalRole === "parent") {
           const reminderNotice = await activeResultReminderNotification(ctx, {
@@ -884,7 +1065,34 @@ export const getWorkspaceData = query({
             sessionName: reportCard.sessionName,
             href,
           });
-          if (reminderNotice) notifications.push(reminderNotice);
+          if (reminderNotice) tupleNotices.push(reminderNotice);
+        }
+        return {
+          item: {
+            resultKind: "end_of_term" as const, mode: "graded" as const, issued: true,
+            sessionId: tuple.sessionId, termId: tuple.termId,
+            sessionName: reportCard.sessionName, termName: reportCard.termName,
+            classId: reportCard.classId, className: reportCard.className, generatedAt: reportCard.generatedAt,
+            totalSubjects: reportCard.summary.totalSubjects, recordedSubjects: reportCard.summary.recordedSubjects,
+            pendingSubjects: reportCard.summary.pendingSubjects, averageScore: reportCard.summary.averageScore,
+            totalScore: reportCard.summary.totalScore, resultCalculationMode: reportCard.resultCalculationMode,
+            href, note: null,
+          },
+          notices: tupleNotices,
+        };
+      };
+
+      let tupleIndex = 0;
+      while (history.length < historyLimit && tupleIndex < sortedTuples.length) {
+        const batchSize = Math.min(historyLimit - history.length, 6, sortedTuples.length - tupleIndex);
+        const batch = sortedTuples.slice(tupleIndex, tupleIndex + batchSize);
+        tupleIndex += batch.length;
+        const resolvedBatch = await Promise.all(batch.map(resolveTuple));
+        for (const resolved of resolvedBatch) {
+          if (history.length >= historyLimit) break;
+          if (!resolved) continue;
+          history.push(resolved.item);
+          notifications.push(...resolved.notices);
         }
       }
     }

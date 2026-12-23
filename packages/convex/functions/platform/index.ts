@@ -230,32 +230,32 @@ export const listSchools = query({
 
     const schools = await ctx.db.query("schools").order("desc").collect();
 
-    const result = [];
-    for (const school of schools) {
-      const adminUser = await assignedSchoolAdmin(ctx, school._id);
+    return await Promise.all(
+      schools.map(async (school) => {
+        const [adminUser, enrollmentCount] = await Promise.all([
+          assignedSchoolAdmin(ctx, school._id),
+          ctx.db
+            .query("schoolEnrollmentCounts")
+            .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+            .unique(),
+        ]);
 
-      const enrollmentCount = await ctx.db
-        .query("schoolEnrollmentCounts")
-        .withIndex("by_school", (q) => q.eq("schoolId", school._id))
-        .unique();
-
-      result.push({
-        _id: school._id,
-        name: school.name,
-        slug: school.slug,
-        branchLabel: school.branchLabel,
-        status: school.status ?? "active",
-        createdAt: school.createdAt,
-        updatedAt: school.updatedAt,
-        adminUserId: adminUser?._id ?? null,
-        adminName: adminUser?.name ?? null,
-        adminEmail: adminUser?.email ?? null,
-        currentStudentCount: enrollmentCount?.currentStudentCount ?? null,
-        features: resolveSchoolModuleFeatures(school.features),
-      });
-    }
-
-    return result;
+        return {
+          _id: school._id,
+          name: school.name,
+          slug: school.slug,
+          branchLabel: school.branchLabel,
+          status: school.status ?? "active",
+          createdAt: school.createdAt,
+          updatedAt: school.updatedAt,
+          adminUserId: adminUser?._id ?? null,
+          adminName: adminUser?.name ?? null,
+          adminEmail: adminUser?.email ?? null,
+          currentStudentCount: enrollmentCount?.currentStudentCount ?? null,
+          features: resolveSchoolModuleFeatures(school.features),
+        };
+      }),
+    );
   },
 });
 
@@ -615,7 +615,7 @@ export const assignSchoolAdminInternal = internalMutation({
     // Check if the email is already in use by a school-scoped user
     const existingUser = await ctx.db
       .query("users")
-      .filter((q) => q.eq(q.field("email"), args.adminEmail))
+      .withIndex("by_email", (q) => q.eq("email", args.adminEmail))
       .first();
 
     if (existingUser) {
@@ -710,20 +710,27 @@ export const inspectProvisioningEmailInternal = internalQuery({
   handler: async (ctx, args) => {
     const normalizedEmail = args.email.trim().toLowerCase();
 
-    const existingSchoolUser = await ctx.db
-      .query("users")
-      .filter((q) => q.eq(q.field("email"), normalizedEmail))
-      .first();
-
-    const existingPlatformAdmin = await ctx.db
-      .query("platformAdmins")
-      .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-      .unique();
-
-    const [personByEmail, personByToken] = await Promise.all([
-      ctx.db.query("persons").withIndex("by_email", q => q.eq("email", normalizedEmail)).first(),
-      ctx.db.query("persons").withIndex("by_token_identifier", q => q.eq("authTokenIdentifier", `${getBetterAuthIssuer()}|${args.authId}`)).first(),
-    ]);
+    const [existingSchoolUser, existingPlatformAdmin, personByEmail, personByToken] =
+      await Promise.all([
+        ctx.db
+          .query("users")
+          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
+          .first(),
+        ctx.db
+          .query("platformAdmins")
+          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
+          .unique(),
+        ctx.db
+          .query("persons")
+          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
+          .first(),
+        ctx.db
+          .query("persons")
+          .withIndex("by_token_identifier", (q) =>
+            q.eq("authTokenIdentifier", `${getBetterAuthIssuer()}|${args.authId}`),
+          )
+          .first(),
+      ]);
     return {
       schoolUserExists: Boolean(existingSchoolUser),
       platformAdminExists: Boolean(existingPlatformAdmin),

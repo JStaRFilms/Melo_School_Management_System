@@ -16,8 +16,12 @@ describe("billing webhook observability", () => {
   const secret = "private-gateway-secret";
   const bodyFor = (event: string) => JSON.stringify({ event, data: { reference, domain: "test", customer: { name: payerName, email: payerEmail } } });
 
-  function context() {
-    const runQuery = vi.fn().mockResolvedValueOnce({ domain: "billing", schoolId, provider: "paystack", providerMode: "test" });
+  function context(activeSecretKey: string | null = secret) {
+    const runQuery = vi.fn().mockResolvedValueOnce({
+      referenceContext: { domain: "billing", schoolId, provider: "paystack", providerMode: "test" },
+      merchantSchoolId: null,
+      activeSecretKey,
+    });
     const runMutation = vi.fn();
     const ctx: ActionCtx = {
       runQuery, runMutation, runAction: vi.fn(), vectorSearch: vi.fn(),
@@ -52,8 +56,7 @@ describe("billing webhook observability", () => {
 
   it("reports an unexpected write failure before rethrowing the original error", async () => {
     const captures = captureObservability();
-    const { ctx, runQuery, runMutation } = context();
-    runQuery.mockResolvedValueOnce({ activeSecretKey: secret });
+    const { ctx, runMutation } = context(secret);
     const body = bodyFor("charge.success");
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
@@ -73,8 +76,7 @@ describe("billing webhook observability", () => {
 
   it("reports missing credentials without changing the 400 or accepting arbitrary event labels", async () => {
     const captures = captureObservability();
-    const { ctx, runQuery, runMutation } = context();
-    runQuery.mockResolvedValueOnce({});
+    const { ctx, runMutation } = context(null);
     const untrustedEvent = "Jane-Example";
     const signature = "private-signature";
     const body = bodyFor(untrustedEvent);
@@ -91,8 +93,8 @@ describe("billing webhook observability", () => {
 
   it("does not report invalid JSON, an invalid signature, an unknown reference or a wrong method", async () => {
     const captures = captureObservability();
-    const { ctx, runQuery, runMutation } = context();
-    runQuery.mockResolvedValueOnce({ activeSecretKey: secret }).mockResolvedValueOnce(null);
+    const { ctx, runQuery, runMutation } = context(secret);
+    runQuery.mockResolvedValueOnce({ referenceContext: null, merchantSchoolId: null, activeSecretKey: null });
 
     await expectResponse(await handlePaymentWebhookRequest(ctx, post("{", "bad")), 400, "Webhook body must be valid JSON.");
     await expectResponse(await handlePaymentWebhookRequest(ctx, post(bodyFor("charge.success"), "bad")), 401, "Invalid payment signature.");

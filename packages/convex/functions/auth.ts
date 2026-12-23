@@ -5,8 +5,16 @@ import { ConvexError, v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
 import type { WorkspaceAccessSummary } from "../../shared/src/workspace-access";
-import { getAuthenticatedSchoolMembership, resolveActiveMembership, resolveLegacyViewer } from "./academic/auth";
-import { CAPABILITY_CATALOG, getContextCapabilities, isMembershipProprietor, isPermissionManaged, requireCapability } from "./academic/rbac";
+import {
+  getAuthenticatedSchoolMembership,
+  resolveLegacyViewer,
+  resolveMembershipDetailsForVerifiedIdentity,
+} from "./academic/auth";
+import {
+  CAPABILITY_CATALOG,
+  evaluateMembershipRbacSnapshot,
+  requireCapability,
+} from "./academic/rbac";
 import { isTrustedLegacySubjectIssuer } from "./academic/identityResolver";
 
 export const { getAuthUser } = authComponent.clientApi();
@@ -42,55 +50,94 @@ async function resolveViewerAccess(
     const people = await ctx.db.query("persons")
       .withIndex("by_token_identifier", (q) => q.eq("authTokenIdentifier", identity.tokenIdentifier)).take(2);
     if (people.length > 1) return { state: "reconciliation_required", message: "Ambiguous canonical identity" };
-    if (people[0]?.status === "archived") {
+    const person = people[0] ?? null;
+    if (person?.status === "archived") {
       return { state: "forbidden", message: archivedAccountMessage };
     }
-    if (people[0]?.status === "suspended") {
+    if (person?.status === "suspended") {
       return { state: "forbidden", message: "This account has been suspended. Sign out or contact your school administrator." };
     }
-    if (people[0]?.identityReconciliationState === "reconciliation_required") {
+    if (person?.identityReconciliationState === "reconciliation_required") {
       return { state: "reconciliation_required", message: "Identity or branch mapping requires review" };
     }
-    // Multiple branch projections can be valid for canonical users. Do not choose one arbitrarily.
-    const legacyMatches = people[0] ? await ctx.db.query("users")
-      .withIndex("by_auth_token_identifier", (q) => q.eq("authTokenIdentifier", identity.tokenIdentifier)).take(2) : [];
     const trustedLegacyIssuer = isTrustedLegacySubjectIssuer(identity.issuer);
-    const legacy = people[0] && (legacyMatches.length > 1 ||
-      (legacyMatches.length === 0 && !trustedLegacyIssuer))
-      ? null
-      : await resolveLegacyViewer(ctx, { exactTokenOnly: !people[0] && !trustedLegacyIssuer });
-    if (!people[0] && !legacy) {
-      // The active resolver deliberately excludes archived rows. Use them only for the denial message.
-      if (await hasArchivedLegacyWorkspace(
-        ctx, identity.tokenIdentifier, trustedLegacyIssuer ? identity.subject : null, requestedSchoolId,
-      )) {
-        return { state: "forbidden", message: archivedAccountMessage };
-      }
-      if (!trustedLegacyIssuer) {
-        return { state: "reconciliation_required", message: "Identity or branch mapping requires review" };
-      }
-    }
+    // Multiple branch projections can be valid for canonical users. Do not choose one arbitrarily.
+    let legacy: Awaited<ReturnType<typeof resolveLegacyViewer>> = null;
     let canonicalDefaultSchoolId: Id<"schools"> | null = null;
-    if (people[0]) {
-      const memberships = await ctx.db.query("branchMemberships")
-        .withIndex("by_person_and_status", (q) => q.eq("personId", people[0]._id).eq("status", "active")).take(101);
+    if (person) {
+      const [legacyMatches, memberships] = await Promise.all([
+        ctx.db.query("users")
+          .withIndex("by_auth_token_identifier", (q) => q.eq("authTokenIdentifier", identity.tokenIdentifier)).take(2),
+        ctx.db.query("branchMemberships")
+          .withIndex("by_person_and_status", (q) => q.eq("personId", person._id).eq("status", "active")).take(101),
+      ]);
       const defaults = memberships.filter((membership) => membership.isDefaultBranch);
       if (memberships.length <= 100 && defaults.length === 1) canonicalDefaultSchoolId = defaults[0].schoolId;
       else if (memberships.length === 1) canonicalDefaultSchoolId = memberships[0].schoolId;
+
+      if (legacyMatches.length === 1 && !legacyMatches[0].isArchived) {
+        legacy = legacyMatches[0];
+      } else if (legacyMatches.length > 1 || (legacyMatches.length === 0 && !trustedLegacyIssuer)) {
+        legacy = null;
+      } else {
+        legacy = await resolveLegacyViewer(ctx, { exactTokenOnly: false });
+      }
+    } else {
+      legacy = await resolveLegacyViewer(ctx, { exactTokenOnly: !trustedLegacyIssuer });
+      if (!legacy) {
+        // The active resolver deliberately excludes archived rows. Use them only for the denial message.
+        if (await hasArchivedLegacyWorkspace(
+          ctx, identity.tokenIdentifier, trustedLegacyIssuer ? identity.subject : null, requestedSchoolId,
+        )) {
+          return { state: "forbidden", message: archivedAccountMessage };
+        }
+        if (!trustedLegacyIssuer) {
+          return { state: "reconciliation_required", message: "Identity or branch mapping requires review" };
+        }
+      }
     }
     const schoolId = requestedSchoolId ?? legacy?.schoolId ?? canonicalDefaultSchoolId ?? undefined;
     if (!schoolId) return { state: "reconciliation_required", message: "Select an explicitly reviewed branch membership" };
-    const context = await resolveActiveMembership(ctx, schoolId);
-    const school = await ctx.db.get(context.schoolId);
-    if (!school) return { state: "forbidden", message: "School workspace unavailable" };
-    const membership = context.membershipId ? await ctx.db.get(context.membershipId) : null;
-    const user = context.userId ? await ctx.db.get(context.userId) : null;
+    const details = await resolveMembershipDetailsForVerifiedIdentity(ctx, schoolId, identity, {
+      preloaded: {
+        person,
+        personLoaded: true,
+        ...(legacy ? { legacyUser: legacy } : {}),
+      },
+    });
+    const { context, school, membership, user } = details;
     const isAdmin = user?.role === "admin" || user?.isSchoolAdmin === true;
     // Older APIs can resolve different defaults. Do not mount legacy pages when
     // a canonical default and the surviving legacy projection disagree.
     const effectiveDefaultSchoolId = legacy && canonicalDefaultSchoolId && legacy.schoolId !== canonicalDefaultSchoolId
       ? null
       : legacy?.schoolId ?? canonicalDefaultSchoolId;
+    let isProprietor = false;
+    let effectiveCapabilities: string[];
+    let permissionManaged: boolean;
+    if (context.isPlatformAdmin) {
+      effectiveCapabilities = [];
+      permissionManaged = true;
+    } else if (membership) {
+      const snapshot = await evaluateMembershipRbacSnapshot(ctx, {
+        membership,
+        school,
+        person: details.person,
+        user,
+      });
+      isProprietor = snapshot.isProprietor;
+      effectiveCapabilities = snapshot.effectiveCapabilities;
+      permissionManaged = snapshot.permissionManaged;
+    } else {
+      effectiveCapabilities =
+        user &&
+        !user.isArchived &&
+        user.employmentStatus !== "departed" &&
+        (user.role === "admin" || user.isSchoolAdmin === true)
+          ? [...CAPABILITY_CATALOG]
+          : [];
+      permissionManaged = false;
+    }
     return {
       state: "ready",
       ...(user && !context.isPlatformAdmin ? { viewerName: user.name } : {}),
@@ -99,17 +146,17 @@ async function resolveViewerAccess(
         membershipId: membership._id,
         personId: membership.personId,
         displayTitle: membership.displayTitle ?? null,
-        isProprietor: await isMembershipProprietor(ctx, membership),
+        isProprietor,
       } : null,
       displayTitle: membership?.displayTitle ?? null,
-      effectiveCapabilities: await getContextCapabilities(ctx, context),
+      effectiveCapabilities,
       compatibility: {
         mode: context.isPlatformAdmin ? "platform" : membership ? "canonical" : "legacy_default",
         legacyUserId: user?._id ?? null,
         legacyRole: user?.role ?? null,
         legacyIsSchoolAdmin: isAdmin,
         adminParity: isAdmin ? "review_required" : "not_applicable",
-        permissionManaged: await isPermissionManaged(ctx, context),
+        permissionManaged,
         legacyDefaultSchoolId: effectiveDefaultSchoolId,
       },
       teacherAssignments: { source: "domain_checks_required", legacyTeacherId: user?.role === "teacher" ? user._id : null },

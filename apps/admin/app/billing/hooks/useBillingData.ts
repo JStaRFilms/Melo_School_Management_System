@@ -12,15 +12,16 @@ export function useBillingData(
   classScoped = false,
   bulkApplicationOpen = false,
 ) {
+  const trimmedSearch = filters.search.trim();
   const dashboardArgs = {
     schoolId,
     ...(classScoped ? { classPaymentsSeparate: true } : {}),
     omitDiagnosticRows: true,
-    classId: filters.classId ? (filters.classId as never) : (null as never),
-    sessionId: filters.sessionId ? (filters.sessionId as never) : (null as never),
-    termId: filters.termId ? (filters.termId as never) : (null as never),
-    status: filters.status ? (filters.status as never) : (null as never),
-    search: filters.search.trim() ? filters.search.trim() : undefined,
+    ...(filters.classId ? { classId: filters.classId as never } : {}),
+    ...(filters.sessionId ? { sessionId: filters.sessionId as never } : {}),
+    ...(filters.termId ? { termId: filters.termId as never } : {}),
+    ...(filters.status ? { status: filters.status as never } : {}),
+    ...(trimmedSearch ? { search: trimmedSearch } : {}),
   };
 
   const data = useQuery("functions/billing:getBillingDashboard" as never, schoolId ? dashboardArgs as never : "skip") as

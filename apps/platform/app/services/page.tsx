@@ -49,26 +49,47 @@ function formatUtcTimestamp(ms: number | null | undefined): string {
   }).format(new Date(ms));
 }
 
-export default function PlatformServicesPage() {
+function UtcResetCountdown({
+  onUtcDayChange,
+}: {
+  onUtcDayChange?: (utcDay: number) => void;
+}) {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [resumingAll, setResumingAll] = useState(false);
-  const [resumingId, setResumingId] = useState<string | null>(null);
+  const utcDay = Math.floor(nowMs / 86_400_000);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    onUtcDayChange?.(utcDay);
+  }, [onUtcDayChange, utcDay]);
+
+  return (
+    <div className="inline-flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-semibold text-ui-fg shadow-xs">
+      <Clock className="h-4 w-4 text-ui-fg-muted" aria-hidden="true" />
+      <span>UTC daily reset in</span>
+      <span className="font-mono font-bold text-ui-fg">
+        {formatUtcCountdown(nowMs)}
+      </span>
+    </div>
+  );
+}
+
+export default function PlatformServicesPage() {
+  const [utcDay, setUtcDay] = useState(() => Math.floor(Date.now() / 86_400_000));
+  const [resumingAll, setResumingAll] = useState(false);
+  const [resumingId, setResumingId] = useState<string | null>(null);
+
   const queryArgs = useMemo(() => {
-    const today = new Date(nowMs);
+    const today = new Date(utcDay * 86_400_000);
     const utcDate = today.toISOString().slice(0, 10);
     const utcMonth = utcDate.slice(0, 7);
     const dayStart = Date.parse(`${utcDate}T00:00:00Z`);
     const windowStartMs = dayStart - 29 * 86_400_000;
     return { utcDate, utcMonth, windowStartMs };
-    // Only re-key when the UTC date changes, not every second.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Math.floor(nowMs / 86_400_000)]);
+  }, [utcDay]);
 
   const data = useQuery(
     api.functions.platform.commsObservability.getPlatformEmailObservability,
@@ -150,13 +171,7 @@ export default function PlatformServicesPage() {
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-semibold text-ui-fg shadow-xs">
-          <Clock className="h-4 w-4 text-ui-fg-muted" aria-hidden="true" />
-          <span>UTC daily reset in</span>
-          <span className="font-mono font-bold text-ui-fg">
-            {formatUtcCountdown(nowMs)}
-          </span>
-        </div>
+        <UtcResetCountdown onUtcDayChange={setUtcDay} />
       </header>
 
       {data === undefined ? (

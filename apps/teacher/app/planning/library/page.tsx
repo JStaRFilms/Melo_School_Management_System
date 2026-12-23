@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { WorkspaceDialog } from "@school/ui";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { appToast } from "@school/shared/toast";
@@ -22,10 +22,13 @@ import {
   getUserFacingErrorMessage,
   applyPlanningSourceIdsToReturnTo,
   hasEffectiveCapability,
+  useDebouncedValue,
+} from "@school/shared";
+import {
   resolveKnowledgeMaterialUploadEndpoint,
   type KnowledgeMaterialUploadInput,
   type KnowledgeMaterialUploadReadiness,
-} from "@school/shared";
+} from "@school/shared/components/KnowledgeMaterialUploadForm";
 
 // Feature Imports
 import { 
@@ -67,6 +70,7 @@ export default function TeacherLibraryPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [isMobileUploadOpen, setIsMobileUploadOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
   const [materialView, setMaterialView] = useState<"preview" | "mobile-edit" | "desktop-edit" | null>(null);
   const previousView = useRef(materialView);
@@ -88,7 +92,18 @@ export default function TeacherLibraryPage() {
     materialTrigger.current = null;
   }, [materialView]);
 
-  const deferredSearch = useDeferredValue(searchQuery);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(min-width: 1024px)");
+    setIsDesktop(media.matches);
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    if (typeof media.addEventListener === "function") {
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    }
+  }, []);
+
+  const debouncedSearch = useDebouncedValue(searchQuery, 250);
   const sourceIdsParam = searchParams.get("sourceIds");
   const returnTo = searchParams.get("returnTo");
   const safeReturnTo = returnTo && returnTo.startsWith("/planning/") ? returnTo : null;
@@ -103,11 +118,11 @@ export default function TeacherLibraryPage() {
   // Queries
   const queryArgs = useMemo(() => ({
     ...(schoolId ? { schoolId } : {}),
-    searchQuery: deferredSearch.trim() || undefined,
+    searchQuery: debouncedSearch.trim() || undefined,
     visibility,
     processingStatus,
     limit: 100,
-  }), [schoolId, deferredSearch, visibility, processingStatus]);
+  }), [schoolId, debouncedSearch, visibility, processingStatus]);
 
   const materialsData = useQuery(
     "functions/academic/lessonKnowledgeTeacher:listTeacherKnowledgeLibraryMaterials" as never,
@@ -142,14 +157,17 @@ export default function TeacherLibraryPage() {
     topicQueryArgs as never
   ) as TeacherKnowledgeTopic[] | undefined;
 
+  const isUploadSurfaceOpen = isMobileUploadOpen || (isDesktop && previewMaterialId === null);
   const [readinessObservedAt, setReadinessObservedAt] = useState(() => Date.now());
   useEffect(() => {
+    if (!schoolId || !isUploadSurfaceOpen) return;
+    setReadinessObservedAt(Date.now());
     const interval = window.setInterval(() => setReadinessObservedAt(Date.now()), 60_000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [isUploadSurfaceOpen, schoolId]);
   const uploadReadinessData = useQuery(
     "functions/academic/knowledgeUploadReadiness:getKnowledgeMaterialUploadReadiness" as never,
-    schoolId ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
+    schoolId && isUploadSurfaceOpen ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
   ) as { fingerprintVersion?: 0 | 1 } & Omit<KnowledgeMaterialUploadReadiness, "isLoading" | "storageStatus" | "availableBytes" | "allocatedBytes" | "maxFileSizeBytes" | "maxPagesPerOperation"> & {
     storage: {
       status: KnowledgeMaterialUploadReadiness["storageStatus"];
@@ -472,23 +490,25 @@ export default function TeacherLibraryPage() {
       <div className="flex-1 flex flex-col lg:flex-row-reverse lg:overflow-hidden min-h-0">
         {/* Sticky Desktop Workbench Sidebar */}
         <aside className="hidden lg:block w-[420px] h-full overflow-y-auto border-l border-slate-200/60 bg-white/40 backdrop-blur-xl custom-scrollbar shrink-0">
-          {previewMaterial ? (
-            <MaterialPreviewInspector
-              material={previewMaterial}
-              sourceProof={sourceProof}
-              isSourceProofLoading={isSourceProofLoading}
-              isSelectedAsSource={selectedSourceIdSet.has(previewMaterial._id)}
-              onToggleSelection={() => handleToggleSelection(previewMaterial._id)}
-              onEdit={(trigger) => {
-                materialTrigger.current = trigger;
-                setMaterialView("desktop-edit");
-              }}
-              onClose={() => setPreviewMaterialId(null)}
-              onRetry={async () => { await handleRetryMaterial(previewMaterial); }}
-            />
-          ) : (
-            <LibrarySidebar {...sidebarProps} />
-          )}
+          {isDesktop ? (
+            previewMaterial ? (
+              <MaterialPreviewInspector
+                material={previewMaterial}
+                sourceProof={sourceProof}
+                isSourceProofLoading={isSourceProofLoading}
+                isSelectedAsSource={selectedSourceIdSet.has(previewMaterial._id)}
+                onToggleSelection={() => handleToggleSelection(previewMaterial._id)}
+                onEdit={(trigger) => {
+                  materialTrigger.current = trigger;
+                  setMaterialView("desktop-edit");
+                }}
+                onClose={() => setPreviewMaterialId(null)}
+                onRetry={async () => { await handleRetryMaterial(previewMaterial); }}
+              />
+            ) : (
+              <LibrarySidebar {...sidebarProps} />
+            )
+          ) : null}
         </aside>
 
         {/* Main Resource Catalog */}

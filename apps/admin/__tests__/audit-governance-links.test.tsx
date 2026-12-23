@@ -5,10 +5,10 @@ import AuditPage from "../app/admin/audit/page";
 const mocks = vi.hoisted(() => ({ capabilities: ["audit.branch.view"] as string[] }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => false,
+  useQuery: () => undefined,
   useConvex: vi.fn(),
   useMutation: vi.fn(),
-  usePaginatedQuery: vi.fn(),
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({

@@ -15,12 +15,15 @@ vi.mock("@school/shared", () => ({
 }));
 vi.mock("convex/react", () => ({ useQuery: (ref: FunctionReference<"query">) => {
   const name = getFunctionName(ref);
-  if (name.endsWith(":canAccessPortal")) return true;
   mocks.query(name);
-  if (name.endsWith(":getPortalShellContext")) return {
-    schoolId: "school", selectedStudentId: "student", viewerName: "Mary Anne De La Cruz", viewerRole: "student",
+  if (name.endsWith(":getPortalBootstrap")) return {
+    canAccessPortal: true,
+    shellContext: {
+      schoolId: "school", selectedStudentId: "student", viewerName: "Mary Anne De La Cruz", viewerRole: "student",
+    },
+    schoolBranding: { name: "Synthetic school", features: {} },
   };
-  return { name: "Synthetic school", features: {} };
+  return undefined;
 } }));
 afterEach(cleanup);
 

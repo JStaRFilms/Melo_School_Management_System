@@ -59,61 +59,93 @@ export async function currentEvidence(ctx: SiteCtx, schoolId: Id<"schools">, sub
 export async function approvedAsset(ctx: SiteCtx, schoolId: Id<"schools">, assetId: Id<"schoolSiteAssets">, kind: string, now: number, publisher: Id<"users">) {
   const asset = await ctx.db.get(assetId);
   if (!asset || asset.schoolId !== schoolId || asset.kind !== kind || asset.uploadProvenance !== "website_direct_upload_v1" || asset.rightsStatus !== "approved" || asset.status === "retired" || !asset.approvalEvidenceId || asset.childApplicability === "unknown" || !asset.childApplicability) return deny();
-  const metadata = await ctx.db.system.get("_storage", asset.storageId);
+  if (asset.childApplicability === "contains_children" && !asset.childConsentEvidenceId) return deny();
+  const subject = assetSubject(asset);
+  const [metadata, rights, assertions, consent] = await Promise.all([
+    ctx.db.system.get("_storage", asset.storageId),
+    currentEvidence(ctx, schoolId, "site_asset_rights", subject, "privacy", now, publisher, asset.approvalEvidenceId),
+    ctx.db.query("schoolApprovalEvidence").withIndex("by_school_and_subject_type_and_subject_key", q => q.eq("schoolId", schoolId).eq("subjectType", "site_asset_child_applicability").eq("subjectKey", subject)).order("desc").take(101),
+    asset.childApplicability === "contains_children"
+      ? currentEvidence(ctx, schoolId, "site_asset_child_consent", subject, "privacy", now, publisher, asset.childConsentEvidenceId)
+      : Promise.resolve(null),
+  ]);
   if (!metadata || storageDigest(metadata.sha256) !== asset.checksum || metadata.size !== asset.byteSize || (metadata.contentType !== undefined && metadata.contentType !== asset.mediaType)) return deny();
-  const rights = await currentEvidence(ctx, schoolId, "site_asset_rights", assetSubject(asset), "privacy", now, publisher, asset.approvalEvidenceId);
   if (!rights || (rights.validity === "until_revoked"
     ? asset.rightsExpiresAt !== undefined
     : asset.rightsExpiresAt === undefined || !Number.isFinite(asset.rightsExpiresAt) || asset.rightsExpiresAt <= now)) return deny();
-  const assertions = await ctx.db.query("schoolApprovalEvidence").withIndex("by_school_and_subject_type_and_subject_key", q => q.eq("schoolId", schoolId).eq("subjectType", "site_asset_child_applicability").eq("subjectKey", assetSubject(asset))).order("desc").take(101);
   if (assertions.length > 100) return deny();
   // Latest explicit assertion for this classification wins. An older assertion
   // cannot silently revive after a changed classification or a revocation.
   const assertion = assertions.find(row => row.approvalClass === "privacy");
   if (!assertion || !assertion.evidenceReference.startsWith(`${asset.childApplicability}: `) || assertion.approvedByUserId === publisher || !evidenceValid(assertion, now)) return deny();
-  if (asset.childApplicability === "contains_children") {
-    if (!asset.childConsentEvidenceId) return deny();
-    const consent = await currentEvidence(ctx, schoolId, "site_asset_child_consent", assetSubject(asset), "privacy", now, publisher, asset.childConsentEvidenceId);
-    if (!consent) return deny();
-  }
+  if (asset.childApplicability === "contains_children" && !consent) return deny();
   return asset;
 }
 export async function validatePublication(ctx: SiteCtx, profile: Doc<"schoolSiteProfiles">, content: SiteContentV1, publisher: Id<"users">, now: number) {
   const manifest = checkedContent(profile, content);
-  const evidenceIds: Id<"schoolApprovalEvidence">[] = [];
-  const assets: Doc<"schoolSiteAssets">[] = [];
   const school = await ctx.db.get(profile.schoolId);
   if (!school || school.status !== "active") return deny();
-  let sensitive = false;
-  for (const {fieldId,value} of content.fields) {
-    const def = manifest.fields.find(f => f.fieldId === fieldId)!;
+  const manifestFieldsById = new Map(manifest.fields.map(f => [f.fieldId, f]));
+  const contentFieldsById = new Map(content.fields.map(f => [f.fieldId, f.value]));
+  for (const {fieldId, value} of content.fields) {
     // The synthetic name must also agree with the school's persisted identity.
     // A reviewer cannot authorize an unrelated name by attaching a note alone.
     if (fieldId === "school_name" && (value.kind !== "text" || value.value !== school.name)) return deny();
-    if (def.evidence) {
-      const digest = await sha256(fieldValueDigest(value));
-      const subject = `v1:${manifest.rendererKey}:${manifest.schemaVersion}:${fieldId}:${digest}`;
-      const evidence = await currentEvidence(ctx, profile.schoolId, "site_content", subject, def.evidence, now, publisher);
-      if (!evidence) return deny();
-      evidenceIds.push(evidence._id);
-      if (def.evidence === "sensitive_public") sensitive = true;
-    }
-    if (value.kind === "asset_ref") {
-      const asset = await approvedAsset(ctx, profile.schoolId, value.assetId as Id<"schoolSiteAssets">, def.assetKind ?? "", now, publisher);
+  }
+  const [fieldResults, seoAssets, digest] = await Promise.all([
+    Promise.all(
+      content.fields.map(async ({fieldId, value}) => {
+        const def = manifestFieldsById.get(fieldId)!;
+        const [evidence, asset] = await Promise.all([
+          def.evidence
+            ? (async () => {
+                const valueDigest = await sha256(fieldValueDigest(value));
+                const subject = `v1:${manifest.rendererKey}:${manifest.schemaVersion}:${fieldId}:${valueDigest}`;
+                const row = await currentEvidence(ctx, profile.schoolId, "site_content", subject, def.evidence!, now, publisher);
+                if (!row) return deny();
+                return row;
+              })()
+            : Promise.resolve(null),
+          value.kind === "asset_ref"
+            ? approvedAsset(ctx, profile.schoolId, value.assetId as Id<"schoolSiteAssets">, def.assetKind ?? "", now, publisher)
+            : Promise.resolve(null),
+        ]);
+        if (asset && def.altFieldId) {
+          const reviewedAlt = contentFieldsById.get(def.altFieldId);
+          // This text field has its own exact digest approval. Neither upload nor
+          // image rights approval authorizes editor-supplied child names or copy.
+          if (reviewedAlt?.kind !== "text" || asset.decorative || !asset.altText || asset.altText !== reviewedAlt.value) return deny();
+        }
+        return {
+          evidenceId: evidence?._id ?? null,
+          asset,
+          sensitive: def.evidence === "sensitive_public" || value.kind === "asset_ref",
+        };
+      }),
+    ),
+    Promise.all(
+      content.routeSeo.map(seo =>
+        seo.shareAssetId
+          ? approvedAsset(ctx, profile.schoolId, seo.shareAssetId as Id<"schoolSiteAssets">, "social_share", now, publisher)
+          : Promise.resolve(null),
+      ),
+    ),
+    sha256(contentCanonical(content)),
+  ]);
+  const evidenceIds: Id<"schoolApprovalEvidence">[] = [];
+  const assets: Doc<"schoolSiteAssets">[] = [];
+  let sensitive = false;
+  for (const item of fieldResults) {
+    if (item.evidenceId) evidenceIds.push(item.evidenceId);
+    if (item.asset) assets.push(item.asset);
+    if (item.sensitive) sensitive = true;
+  }
+  for (const asset of seoAssets) {
+    if (asset) {
       assets.push(asset);
-      if (def.altFieldId) {
-        const reviewedAlt = content.fields.find(field => field.fieldId === def.altFieldId)?.value;
-        // This text field has its own exact digest approval. Neither upload nor
-        // image rights approval authorizes editor-supplied child names or copy.
-        if (reviewedAlt?.kind !== "text" || asset.decorative || !asset.altText || asset.altText !== reviewedAlt.value) return deny();
-      }
       sensitive = true;
     }
   }
-  for (const seo of content.routeSeo) if (seo.shareAssetId) {
-    assets.push(await approvedAsset(ctx, profile.schoolId, seo.shareAssetId as Id<"schoolSiteAssets">, "social_share", now, publisher));
-    sensitive = true;
-  }
   // These documents are valid only in this transaction's snapshot, never across requests.
-  return { evidenceIds, sensitive, digest: await sha256(contentCanonical(content)), assets, school };
+  return { evidenceIds, sensitive, digest, assets, school };
 }

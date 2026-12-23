@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import {
   AuthoritativeForbiddenView, BranchSwitcher, MeloLoader, WorkspaceNavbar,
@@ -21,6 +22,22 @@ import { AdminWorkspaceFrame, getAdminHomeFocus, getAdminRoleLabel } from "./Adm
 import styles from "./staff-workspace.module.css";
 
 const sidebarPreferenceKey = "melo:admin-sidebar-collapsed";
+
+export type SchoolBrandingData = FunctionReturnType<
+  typeof api.functions.academic.schoolBranding.getCurrentSchoolBranding
+>;
+
+interface SchoolBrandingContextValue {
+  provided: true;
+  schoolBranding: SchoolBrandingData | undefined;
+}
+
+const SchoolBrandingContext = createContext<SchoolBrandingContextValue | null>(null);
+
+export function useSchoolBranding() {
+  const context = useContext(SchoolBrandingContext);
+  return context ?? { provided: false as const, schoolBranding: undefined };
+}
 
 /** Selected-school context is mounted only for the audited branch-scoped route allowlist. */
 export function StaffWorkspace({ children, fullBleed = false }: { children: ReactNode; fullBleed?: boolean }) {
@@ -51,7 +68,11 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const activeSchoolId = access?.state === "ready" ? access.branch.schoolId as Id<"schools"> : undefined;
   const schoolBranding = useQuery(
     api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-    canLoad && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
+    configured && decision.state === "allowed" && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
+  );
+  const schoolBrandingContextValue = useMemo<SchoolBrandingContextValue>(
+    () => ({ provided: true, schoolBranding }),
+    [schoolBranding],
   );
 
   const hasVerifiedBranding = Boolean(schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active");
@@ -150,7 +171,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       />}
       renderLink={props => <Link key={props.href} href={props.href} className={props.className}>{props.children}</Link>}
     >
-      {moduleDenial?.state === "module_disabled" ? <AuthoritativeForbiddenView moduleTitle="This module" state="module_disabled" message={moduleDenial.message} onReturnToDashboard={() => router.push("/")} /> : children}
+      <SchoolBrandingContext.Provider value={schoolBrandingContextValue}>
+        {moduleDenial?.state === "module_disabled" ? <AuthoritativeForbiddenView moduleTitle="This module" state="module_disabled" message={moduleDenial.message} onReturnToDashboard={() => router.push("/")} /> : children}
+      </SchoolBrandingContext.Provider>
     </WorkspaceNavbar>
     </div>
   );
