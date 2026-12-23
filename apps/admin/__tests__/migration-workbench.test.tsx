@@ -116,7 +116,7 @@ it.each([
   expect(screen.getAllByRole("main")).toHaveLength(1);
   expect(screen.getByRole("heading", { name: "Import student records", level: 1 })).toBeVisible();
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-  const steps = within(screen.getByRole("list", { name: "Import steps" })).getAllByRole("listitem");
+  const steps = within(await screen.findByRole("list", { name: "Import steps" })).getAllByRole("listitem");
   expect(steps[0]).toHaveAttribute("aria-current", "step");
   const upload = within(screen.getByRole("region", { name: "Upload files" }));
   expect(upload.getByRole("button", { name: "Copy migration prompt" })).toBeVisible();

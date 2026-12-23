@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useConvex, useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, useDebouncedValue } from "@school/shared";
 import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor, parseBillingMinor } from "../utils";
 
@@ -100,8 +100,9 @@ function SponsorProfilePicker({ schoolId, selected, onSelect }: {
   schoolId: Id<"schools">; selected?: SponsorSelection; onSelect: (profile?: SponsorSelection) => void;
 }) {
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const page = usePaginatedQuery(api.functions.billingSponsorProfiles.listSponsorProfiles,
-    { schoolId, status: "active", search: search.trim() || undefined }, { initialNumItems: 20 });
+    { schoolId, status: "active", search: debouncedSearch.trim() || undefined }, { initialNumItems: 20 });
   return <div className="grid gap-2">
     <label className={label}>Find a sponsor profile<input className={workspaceInputClass} type="search" maxLength={120} value={search} onChange={event => setSearch(event.target.value)} /></label>
     <label className={label}>Sponsor profile (optional)

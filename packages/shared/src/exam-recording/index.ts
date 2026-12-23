@@ -40,7 +40,10 @@ export type { SessionScoringPolicy } from "./session-policy";
 export { scoreRowPolicy, scoreRosterHasScaledColumn } from "./row-policy";
 
 // Editing policy helpers
-export { resolveAssessmentEditingState } from "./editing-policy";
+export {
+  getNextAssessmentEditingTransitionAt,
+  resolveAssessmentEditingState,
+} from "./editing-policy";
 
 export { FACTORY_DEFAULT_GRADING_BANDS, isGradeHex, gradeDisplayColor, resolveGradeColor } from "./grade-policy";
 export type { GradingBandItem } from "./grade-policy";

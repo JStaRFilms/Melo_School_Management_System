@@ -3,7 +3,7 @@ import { reportCardReviewKey } from "@school/shared/exam-recording";
 import Link from "next/link";
 import { StatusBadge, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,7 +16,8 @@ import {
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
-import { evaluateReportCardReadiness, type ReportCardSheetData } from "@school/shared";
+import { evaluateReportCardReadiness, hasEffectiveCapability, type ReportCardSheetData } from "@school/shared";
+import { useAuth } from "@/AuthProvider";
 import { formatChangedArea } from "./certificationLabels";
 
 type ResultRow = ReportCardSheetData["results"][number];
@@ -91,10 +92,11 @@ export function CertifyReportCard({
   branchName?: string;
   onNextStudent?: () => void;
 }) {
-  const allowed = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    { schoolId, capability: "academic.report_cards.publish_final" },
-  );
+  const { workspaceAccess } = useAuth();
+  const allowed =
+    workspaceAccess?.state === "ready" &&
+    workspaceAccess.branch.schoolId === schoolId &&
+    hasEffectiveCapability(workspaceAccess, "academic.report_cards.publish_final");
   const certify = useMutation(
     api.functions.academic.reportCards.certifyStudentReportCard,
   );

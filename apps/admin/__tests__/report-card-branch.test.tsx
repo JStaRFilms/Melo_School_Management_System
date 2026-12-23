@@ -15,15 +15,17 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({ workspaceAccess: mocks.branch
-    ? { state: "ready", branch: { schoolId: mocks.branch }, effectiveCapabilities: ["academic.assessments.enter"] }
+    ? { state: "ready", branch: { schoolId: mocks.branch }, effectiveCapabilities: ["academic.assessments.enter", "academic.report_cards.publish_final"] }
     : { state: "loading" } }),
 }));
 vi.mock("convex/react", () => ({ useQuery: mocks.query, useMutation: () => mocks.certify }));
 vi.mock("@school/shared", async (importOriginal) => ({
   ...await importOriginal<typeof import("@school/shared")>(),
   ReportCardBatchNavigator: () => null,
-  ReportCardPdfPrintView: () => <p>Batch PDF</p>,
   buildReportCardExtrasHref: () => "/assessments/report-card-extras?studentId=student-b",
+}));
+vi.mock("@school/shared/components/ReportCardPdfPrintView", () => ({
+  ReportCardPdfPrintView: () => <p>Batch PDF</p>,
 }));
 vi.mock("../app/assessments/report-cards/components/ReportCardLauncher", () => ({
   ReportCardLauncher: () => <p>Launcher</p>,

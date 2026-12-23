@@ -1012,7 +1012,18 @@ describe("billing registered functions", () => {
     expect(dashboard.gatewayEvents[0]).not.toHaveProperty("rawBody");
     expect(dashboard.gatewayEvents[0]).not.toHaveProperty("payload");
     const workspace = await t.withIdentity(adminIdentity).query(api.functions.billing.getBillingDashboard, { omitDiagnosticRows: true });
-    expect(workspace).toEqual({ ...dashboard, paymentAttempts: [], gatewayEvents: [] });
+    expect(workspace).toEqual({
+      ...dashboard,
+      summary: {
+        ...dashboard.summary,
+        paymentAttemptCount: 0,
+        pendingPaymentAttempts: 0,
+        manualAttentionPaymentAttempts: 0,
+        gatewayEventCount: 0,
+      },
+      paymentAttempts: [],
+      gatewayEvents: [],
+    });
 
     const filters = [
       { classId: ids.classId },

@@ -22,6 +22,7 @@ import {
   isGraduatedInClassForSession,
   isStudentPromotionSupersededByDeparture,
   studentPromotionContext,
+  type AcademicSessionCache,
   type SessionPhase,
 } from "./studentClassMembership";
 import { isActiveStudentUser, isCurrentEnrollment } from "./studentEnrollmentCounts";
@@ -35,6 +36,7 @@ const MAX_CLASSES = 100;
 const MAX_CLASS_ROSTER = 200;
 const MAX_CLASS_RECEIPTS = 1_000;
 const MAX_EXCLUSIONS = 512;
+const MAX_SCHOOL_EXCLUSIONS = 4_000;
 const MAX_PUBLICATIONS = 500;
 const MAX_CLASS_MODES = 500;
 const MAX_SCHOOL_RECEIPTS = 4_000;
@@ -184,23 +186,40 @@ async function resolveStudentReachabilityMap(
   for (const student of students) {
     if (student.familyId) familyIds.add(student.familyId);
   }
+  const uniqueFamilyIds = [...familyIds];
+  const familyDocs = await Promise.all(uniqueFamilyIds.map((familyId) => ctx.db.get(familyId)));
+  const validFamilyIds: Id<"families">[] = [];
+  for (let i = 0; i < uniqueFamilyIds.length; i += 1) {
+    const family = familyDocs[i];
+    if (family && family.schoolId === schoolId) {
+      validFamilyIds.push(uniqueFamilyIds[i]);
+    }
+  }
+
   const familyParentIds = new Map<Id<"families">, Id<"users">[]>();
   let totalLinks = 0;
-  for (const familyId of familyIds) {
-    const family = await ctx.db.get(familyId);
-    if (!family || family.schoolId !== schoolId) continue;
-    const links = await ctx.db
-      .query("familyMembers")
-      .withIndex("by_family", (q) => q.eq("familyId", familyId))
-      .take(MAX_LINKS_PER_FAMILY + 1);
-    totalLinks += links.length;
-    if (links.length > MAX_LINKS_PER_FAMILY || totalLinks > MAX_FAMILY_LINKS) {
-      return { status: "limit_reached" };
-    }
-    familyParentIds.set(
-      familyId,
-      links.filter((link) => link.schoolId === schoolId).map((link) => link.parentUserId),
+  const FAMILY_BATCH_SIZE = 32;
+  for (let start = 0; start < validFamilyIds.length; start += FAMILY_BATCH_SIZE) {
+    const batchIds = validFamilyIds.slice(start, start + FAMILY_BATCH_SIZE);
+    const batchLinks = await Promise.all(
+      batchIds.map((familyId) =>
+        ctx.db
+          .query("familyMembers")
+          .withIndex("by_family", (q) => q.eq("familyId", familyId))
+          .take(MAX_LINKS_PER_FAMILY + 1),
+      ),
     );
+    for (let i = 0; i < batchIds.length; i += 1) {
+      const links = batchLinks[i];
+      totalLinks += links.length;
+      if (links.length > MAX_LINKS_PER_FAMILY || totalLinks > MAX_FAMILY_LINKS) {
+        return { status: "limit_reached" };
+      }
+      familyParentIds.set(
+        batchIds[i],
+        links.filter((link) => link.schoolId === schoolId).map((link) => link.parentUserId),
+      );
+    }
   }
 
   const allParentIds = [...new Set([...familyParentIds.values()].flat())];
@@ -341,6 +360,9 @@ async function resolveActiveClassStudents(
         incomingOnly.push(student);
       }
     }
+    const sessionCache: AcademicSessionCache = new Map([
+      [String(args.session._id), Promise.resolve(args.session)],
+    ]);
     const promoChecks = await Promise.all(
       incomingOnly.map(async (student) => {
         const promosToSession = await ctx.db
@@ -356,7 +378,10 @@ async function resolveActiveClassStudents(
         if (
           latest &&
           latest.toClassId === args.classId &&
-          !(await isStudentPromotionSupersededByDeparture(ctx, latest))
+          !(await isStudentPromotionSupersededByDeparture(ctx, latest, {
+            targetSession: args.session,
+            sessionCache,
+          }))
         ) {
           return student;
         }
@@ -407,27 +432,30 @@ async function resolveActiveClassStudents(
     return isCurrentEnrollment(student) || graduatedInSession ? [{ student, graduatedInSession }] : [];
   });
   const users = await Promise.all(eligible.map(({ student }) => ctx.db.get(student.userId)));
-  const active: Doc<"students">[] = [];
-  for (const [i, { student, graduatedInSession }] of eligible.entries()) {
-    const user = users[i];
-    if (!user || !isActiveStudentUser(user, args.schoolId)) continue;
-    if (graduatedInSession) {
-      active.push(student);
-      continue;
-    }
-    const latestPromo = await studentPromotionContext(ctx, {
-      student,
-      schoolId: args.schoolId,
-      sessionId: args.session._id,
-    });
-    if (latestPromo) {
-      if (latestPromo.schoolId === args.schoolId && latestPromo.toClassId === args.classId) {
-        active.push(student);
+  const sessionCache: AcademicSessionCache = new Map([
+    [String(args.session._id), Promise.resolve(args.session)],
+  ]);
+  const checked = await Promise.all(
+    eligible.map(async ({ student, graduatedInSession }, i) => {
+      const user = users[i];
+      if (!user || !isActiveStudentUser(user, args.schoolId)) return null;
+      if (graduatedInSession) return student;
+      const latestPromo = await studentPromotionContext(ctx, {
+        student,
+        schoolId: args.schoolId,
+        sessionId: args.session._id,
+        targetSession: args.session,
+        sessionCache,
+      });
+      if (latestPromo) {
+        return latestPromo.schoolId === args.schoolId && latestPromo.toClassId === args.classId
+          ? student
+          : null;
       }
-    } else if (args.sessionPhase === "active" && student.classId === args.classId) {
-      active.push(student);
-    }
-  }
+      return args.sessionPhase === "active" && student.classId === args.classId ? student : null;
+    }),
+  );
+  const active = checked.filter((student): student is Doc<"students"> => student !== null);
   return { status: "available", students: active };
 }
 
@@ -1134,7 +1162,7 @@ export const getSchoolResultCloseoutSummary = query({
       }>,
     };
 
-    const [classRows, modeRows, publications, receipts] = await Promise.all([
+    const [classRows, modeRows, publications, receipts, schoolExclusions] = await Promise.all([
       ctx.db
         .query("classes")
         .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
@@ -1164,15 +1192,33 @@ export const getSchoolResultCloseoutSummary = query({
             .eq("termId", args.termId),
         )
         .take(MAX_SCHOOL_RECEIPTS + 1),
+      ctx.db
+        .query("classResultExclusions")
+        .withIndex("by_school_and_session_and_term_and_class", (q) =>
+          q
+            .eq("schoolId", args.schoolId)
+            .eq("sessionId", args.sessionId)
+            .eq("termId", args.termId),
+        )
+        .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
+        .take(MAX_SCHOOL_EXCLUSIONS + 1),
     ]);
 
     if (
       classRows.length > MAX_CLASSES ||
       modeRows.length > MAX_CLASS_MODES ||
       publications.length > MAX_PUBLICATIONS ||
-      receipts.length > MAX_SCHOOL_RECEIPTS
+      receipts.length > MAX_SCHOOL_RECEIPTS ||
+      schoolExclusions.length > MAX_SCHOOL_EXCLUSIONS
     ) {
       return limitReachedResponse;
+    }
+
+    const exclusionsByClass = new Map<Id<"classes">, Doc<"classResultExclusions">[]>();
+    for (const exclusion of schoolExclusions) {
+      const list = exclusionsByClass.get(exclusion.classId);
+      if (list) list.push(exclusion);
+      else exclusionsByClass.set(exclusion.classId, [exclusion]);
     }
 
     const activeClasses = classRows
@@ -1233,157 +1279,192 @@ export const getSchoolResultCloseoutSummary = query({
     let totalExcluded = 0;
     let totalParentOpened = 0;
 
-    for (const klass of activeClasses) {
-      const mode: "graded" | "narrative" = narrativeClassIds.has(klass._id)
-        ? "narrative"
-        : "graded";
-      const rosterResult = await resolveActiveClassStudents(ctx, {
-        schoolId: args.schoolId,
-        classId: klass._id,
-        session,
-        sessionPhase,
-        termId: args.termId,
-      });
-      if (rosterResult.status === "limit_reached") return limitReachedResponse;
+    const CLASS_BATCH_SIZE = 8;
+    for (let start = 0; start < activeClasses.length; start += CLASS_BATCH_SIZE) {
+      const batch = activeClasses.slice(start, start + CLASS_BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map(async (klass) => {
+          const mode: "graded" | "narrative" = narrativeClassIds.has(klass._id)
+            ? "narrative"
+            : "graded";
+          const openedInClass = parentOpenedByClass.get(klass._id) ?? new Set<Id<"students">>();
+          const pubs = pubByClass.get(klass._id);
 
-      const studentCount = rosterResult.students.length;
-      const openedInClass = parentOpenedByClass.get(klass._id) ?? new Set<Id<"students">>();
-
-      let certifiedCount = 0;
-      let releasedCount = 0;
-      let excludedCount = 0;
-      let parentOpenedCount = 0;
-      let releaseState: "not_released" | "scheduled" | "released" | "revoked" = "not_released";
-      let releasedAt: number | null = null;
-
-      if (mode === "narrative") {
-        const issued = await ctx.db
-          .query("issuedNarrativeReports")
-          .withIndex("by_classId_and_sessionId_and_termId", (q) =>
-            q
-              .eq("classId", klass._id)
-              .eq("sessionId", args.sessionId)
-              .eq("termId", args.termId),
-          )
-          .take(MAX_CLASS_ROSTER + 1);
-        if (issued.length > MAX_CLASS_ROSTER) return limitReachedResponse;
-        const issuedStudents = new Set<Id<"students">>();
-        let latestIssuedAt = 0;
-        for (const row of issued) {
-          if (row.schoolId !== args.schoolId) continue;
-          issuedStudents.add(row.studentId);
-          if (row.issuedAt > latestIssuedAt) latestIssuedAt = row.issuedAt;
-        }
-        certifiedCount = issuedStudents.size;
-        releasedCount = issuedStudents.size;
-        if (releasedCount > 0) {
-          releaseState = "released";
-          releasedAt = latestIssuedAt;
-          for (const studentId of issuedStudents) {
-            if (openedInClass.has(studentId)) parentOpenedCount += 1;
-          }
-        }
-      } else {
-        const [issuedCards, exclusions] = await Promise.all([
-          ctx.db
-            .query("issuedReportCards")
-            .withIndex("by_class_and_session_and_term", (q) =>
-              q
-                .eq("classId", klass._id)
-                .eq("sessionId", args.sessionId)
-                .eq("termId", args.termId),
-            )
-            .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
-            .take(MAX_CLASS_ROSTER * 3 + 1),
-          ctx.db
-            .query("classResultExclusions")
-            .withIndex("by_school_and_session_and_term_and_class", (q) =>
-              q
-                .eq("schoolId", args.schoolId)
-                .eq("sessionId", args.sessionId)
-                .eq("termId", args.termId)
-                .eq("classId", klass._id),
-            )
-            .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
-            .take(MAX_EXCLUSIONS + 1),
-        ]);
-        if (issuedCards.length > MAX_CLASS_ROSTER * 3 || exclusions.length > MAX_EXCLUSIONS) {
-          return limitReachedResponse;
-        }
-        const activeCertified = new Set<Id<"students">>();
-        for (const card of issuedCards) {
-          if (card.schoolId !== args.schoolId || card.supersededByReportCardId !== undefined) continue;
-          activeCertified.add(card.studentId);
-        }
-        certifiedCount = activeCertified.size;
-
-        const pubs = pubByClass.get(klass._id);
-        if (pubs?.released) {
-          releaseState = "released";
-          releasedAt = pubs.released.releasedAt;
-          const inclusions = await ctx.db
-            .query("classResultPublicationStudents")
-            .withIndex("by_publication_and_student", (q) =>
-              q.eq("publicationId", pubs.released!._id),
-            )
-            .take(MAX_CLASS_ROSTER + 1);
-          if (inclusions.length > MAX_CLASS_ROSTER) return limitReachedResponse;
-          const releasedStudents = new Set<Id<"students">>();
-          for (const inc of inclusions) releasedStudents.add(inc.studentId);
-          releasedCount = releasedStudents.size;
-          const frozenExcluded = new Set<Id<"students">>();
-          for (const ex of exclusions) {
-            if (
-              isActiveExclusion(ex) &&
-              exclusionFrozenFor(ex, pubs.released) &&
-              !releasedStudents.has(ex.studentId)
-            ) {
-              frozenExcluded.add(ex.studentId);
+          if (mode === "narrative") {
+            const [rosterResult, issued] = await Promise.all([
+              resolveActiveClassStudents(ctx, {
+                schoolId: args.schoolId,
+                classId: klass._id,
+                session,
+                sessionPhase,
+                termId: args.termId,
+              }),
+              ctx.db
+                .query("issuedNarrativeReports")
+                .withIndex("by_classId_and_sessionId_and_termId", (q) =>
+                  q
+                    .eq("classId", klass._id)
+                    .eq("sessionId", args.sessionId)
+                    .eq("termId", args.termId),
+                )
+                .take(MAX_CLASS_ROSTER + 1),
+            ]);
+            if (rosterResult.status === "limit_reached" || issued.length > MAX_CLASS_ROSTER) {
+              return "limit_reached" as const;
             }
-          }
-          excludedCount = frozenExcluded.size;
-          for (const studentId of releasedStudents) {
-            if (openedInClass.has(studentId)) parentOpenedCount += 1;
-          }
-        } else {
-          if (pubs?.scheduled) {
-            releaseState = "scheduled";
-            releasedAt = pubs.scheduled.scheduledFor ?? null;
-          } else if (pubs?.revoked) {
-            releaseState = "revoked";
-            releasedAt = null;
-          }
-          const manualExcluded = new Set<Id<"students">>();
-          for (const ex of exclusions) {
-            if (isActiveExclusion(ex) && !isPolicyExclusion(ex)) {
-              manualExcluded.add(ex.studentId);
+            const issuedStudents = new Set<Id<"students">>();
+            let latestIssuedAt = 0;
+            for (const row of issued) {
+              if (row.schoolId !== args.schoolId) continue;
+              issuedStudents.add(row.studentId);
+              if (row.issuedAt > latestIssuedAt) latestIssuedAt = row.issuedAt;
             }
+            const certifiedCount = issuedStudents.size;
+            const releasedCount = issuedStudents.size;
+            let parentOpenedCount = 0;
+            let releaseState: "not_released" | "scheduled" | "released" | "revoked" = "not_released";
+            let releasedAt: number | null = null;
+            if (releasedCount > 0) {
+              releaseState = "released";
+              releasedAt = latestIssuedAt;
+              for (const studentId of issuedStudents) {
+                if (openedInClass.has(studentId)) parentOpenedCount += 1;
+              }
+            }
+            return {
+              summary: {
+                classId: klass._id,
+                className: formatClassDisplayName(klass),
+                mode,
+                studentCount: rosterResult.students.length,
+                certifiedCount,
+                excludedCount: 0,
+                releaseState,
+                releasedAt,
+                parentOpenedCount,
+                openRatePercent:
+                  releasedCount > 0 ? Math.round((parentOpenedCount / releasedCount) * 100) : null,
+              },
+              releasedCount,
+            };
           }
-          excludedCount = manualExcluded.size;
-        }
+
+          const exclusions = exclusionsByClass.get(klass._id) ?? [];
+          if (exclusions.length > MAX_EXCLUSIONS) {
+            return "limit_reached" as const;
+          }
+          const [rosterResult, issuedCards, inclusions] = await Promise.all([
+            resolveActiveClassStudents(ctx, {
+              schoolId: args.schoolId,
+              classId: klass._id,
+              session,
+              sessionPhase,
+              termId: args.termId,
+            }),
+            ctx.db
+              .query("issuedReportCards")
+              .withIndex("by_class_and_session_and_term", (q) =>
+                q
+                  .eq("classId", klass._id)
+                  .eq("sessionId", args.sessionId)
+                  .eq("termId", args.termId),
+              )
+              .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
+              .take(MAX_CLASS_ROSTER * 3 + 1),
+            pubs?.released
+              ? ctx.db
+                  .query("classResultPublicationStudents")
+                  .withIndex("by_publication_and_student", (q) =>
+                    q.eq("publicationId", pubs.released!._id),
+                  )
+                  .take(MAX_CLASS_ROSTER + 1)
+              : Promise.resolve(null),
+          ]);
+          if (
+            rosterResult.status === "limit_reached" ||
+            issuedCards.length > MAX_CLASS_ROSTER * 3 ||
+            (inclusions !== null && inclusions.length > MAX_CLASS_ROSTER)
+          ) {
+            return "limit_reached" as const;
+          }
+
+          const activeCertified = new Set<Id<"students">>();
+          for (const card of issuedCards) {
+            if (card.schoolId !== args.schoolId || card.supersededByReportCardId !== undefined) continue;
+            activeCertified.add(card.studentId);
+          }
+          const certifiedCount = activeCertified.size;
+          let releasedCount = 0;
+          let excludedCount = 0;
+          let parentOpenedCount = 0;
+          let releaseState: "not_released" | "scheduled" | "released" | "revoked" = "not_released";
+          let releasedAt: number | null = null;
+
+          if (pubs?.released && inclusions !== null) {
+            releaseState = "released";
+            releasedAt = pubs.released.releasedAt;
+            const releasedStudents = new Set<Id<"students">>();
+            for (const inc of inclusions) releasedStudents.add(inc.studentId);
+            releasedCount = releasedStudents.size;
+            const frozenExcluded = new Set<Id<"students">>();
+            for (const ex of exclusions) {
+              if (
+                isActiveExclusion(ex) &&
+                exclusionFrozenFor(ex, pubs.released) &&
+                !releasedStudents.has(ex.studentId)
+              ) {
+                frozenExcluded.add(ex.studentId);
+              }
+            }
+            excludedCount = frozenExcluded.size;
+            for (const studentId of releasedStudents) {
+              if (openedInClass.has(studentId)) parentOpenedCount += 1;
+            }
+          } else {
+            if (pubs?.scheduled) {
+              releaseState = "scheduled";
+              releasedAt = pubs.scheduled.scheduledFor ?? null;
+            } else if (pubs?.revoked) {
+              releaseState = "revoked";
+              releasedAt = null;
+            }
+            const manualExcluded = new Set<Id<"students">>();
+            for (const ex of exclusions) {
+              if (isActiveExclusion(ex) && !isPolicyExclusion(ex)) {
+                manualExcluded.add(ex.studentId);
+              }
+            }
+            excludedCount = manualExcluded.size;
+          }
+
+          return {
+            summary: {
+              classId: klass._id,
+              className: formatClassDisplayName(klass),
+              mode,
+              studentCount: rosterResult.students.length,
+              certifiedCount,
+              excludedCount,
+              releaseState,
+              releasedAt,
+              parentOpenedCount,
+              openRatePercent:
+                releasedCount > 0 ? Math.round((parentOpenedCount / releasedCount) * 100) : null,
+            },
+            releasedCount,
+          };
+        }),
+      );
+
+      for (const item of batchResults) {
+        if (item === "limit_reached") return limitReachedResponse;
+        totalStudents += item.summary.studentCount;
+        totalCertified += item.summary.certifiedCount;
+        totalReleased += item.releasedCount;
+        totalExcluded += item.summary.excludedCount;
+        totalParentOpened += item.summary.parentOpenedCount;
+        classSummaries.push(item.summary);
       }
-
-      const openRatePercent =
-        releasedCount > 0 ? Math.round((parentOpenedCount / releasedCount) * 100) : null;
-
-      totalStudents += studentCount;
-      totalCertified += certifiedCount;
-      totalReleased += releasedCount;
-      totalExcluded += excludedCount;
-      totalParentOpened += parentOpenedCount;
-
-      classSummaries.push({
-        classId: klass._id,
-        className: formatClassDisplayName(klass),
-        mode,
-        studentCount,
-        certifiedCount,
-        excludedCount,
-        releaseState,
-        releasedAt,
-        parentOpenedCount,
-        openRatePercent,
-      });
     }
 
     return {
@@ -1499,66 +1580,90 @@ export const getScoreEntryCompletionProgress = query({
       },
     });
 
-    for (const cs of pageResult.page) {
-      if (cs.schoolId !== args.schoolId) continue;
+    const schoolPageRows = pageResult.page.filter((cs) => cs.schoolId === args.schoolId);
+    const uniqueClassIds = [...new Set(schoolPageRows.map((cs) => cs.classId))];
+    const uniqueSubjectIds = [...new Set(schoolPageRows.map((cs) => cs.subjectId))];
 
-      let klass = classCache.get(cs.classId);
-      if (klass === undefined) {
-        klass = await ctx.db.get(cs.classId);
-        classCache.set(cs.classId, klass);
-      }
-      if (!klass || klass.schoolId !== args.schoolId || klass.isArchived) continue;
+    const [classDocs, subjectDocs] = await Promise.all([
+      Promise.all(uniqueClassIds.map((classId) => ctx.db.get(classId))),
+      Promise.all(uniqueSubjectIds.map((subjectId) => ctx.db.get(subjectId))),
+    ]);
+    for (let i = 0; i < uniqueClassIds.length; i += 1) {
+      classCache.set(uniqueClassIds[i], classDocs[i]);
+    }
+    for (let i = 0; i < uniqueSubjectIds.length; i += 1) {
+      subjectCache.set(uniqueSubjectIds[i], subjectDocs[i]);
+    }
 
-      let isNarrative = narrativeModeCache.get(cs.classId);
-      if (isNarrative === undefined) {
-        const modeRow = await ctx.db
+    const activeClassIdsOnPage = uniqueClassIds.filter((classId) => {
+      const klass = classCache.get(classId);
+      return Boolean(klass && klass.schoolId === args.schoolId && !klass.isArchived);
+    });
+    const modeDocs = await Promise.all(
+      activeClassIdsOnPage.map((classId) =>
+        ctx.db
           .query("classSessionReportModes")
           .withIndex("by_classId_and_sessionId", (q) =>
-            q.eq("classId", cs.classId).eq("sessionId", args.sessionId),
+            q.eq("classId", classId).eq("sessionId", args.sessionId),
           )
-          .unique();
-        isNarrative = Boolean(modeRow && modeRow.schoolId === args.schoolId && modeRow.mode === "narrative");
-        narrativeModeCache.set(cs.classId, isNarrative);
-      }
-      if (isNarrative) continue;
+          .unique(),
+      ),
+    );
+    for (let i = 0; i < activeClassIdsOnPage.length; i += 1) {
+      const modeRow = modeDocs[i];
+      narrativeModeCache.set(
+        activeClassIdsOnPage[i],
+        Boolean(modeRow && modeRow.schoolId === args.schoolId && modeRow.mode === "narrative"),
+      );
+    }
 
-      let subject = subjectCache.get(cs.subjectId);
-      if (subject === undefined) {
-        subject = await ctx.db.get(cs.subjectId);
-        subjectCache.set(cs.subjectId, subject);
-      }
-      if (!subject || subject.schoolId !== args.schoolId || subject.isArchived) continue;
+    const candidateRows = schoolPageRows.flatMap((cs) => {
+      const klass = classCache.get(cs.classId);
+      if (!klass || klass.schoolId !== args.schoolId || klass.isArchived) return [];
+      if (narrativeModeCache.get(cs.classId)) return [];
+      const subject = subjectCache.get(cs.subjectId);
+      if (!subject || subject.schoolId !== args.schoolId || subject.isArchived) return [];
+      return [{ cs, klass, subject }];
+    });
 
-      let umbrellaSubjects = umbrellaSubjectCache.get(cs.classId);
-      if (umbrellaSubjects === undefined) {
-        const aggs = await ctx.db
-          .query("classSubjectAggregations")
-          .withIndex("by_class", (q) => q.eq("classId", cs.classId))
-          .take(MAX_CLASSES + 1);
-        if (aggs.length > MAX_CLASSES) {
-          umbrellaSubjects = null;
-        } else {
-          umbrellaSubjects = new Set(
-            aggs
-              .filter((agg) => agg.schoolId === args.schoolId && agg.isActive)
-              .map((agg) => agg.umbrellaSubjectId),
-          );
-        }
-        umbrellaSubjectCache.set(cs.classId, umbrellaSubjects);
-      }
-      if (!umbrellaSubjects) {
-        return limitReachedPage();
-      }
+    const candidateClassIds = [...new Set(candidateRows.map((entry) => entry.cs.classId))];
+    await Promise.all(
+      candidateClassIds.map(async (classId) => {
+        const [aggs, classAssignments] = await Promise.all([
+          ctx.db
+            .query("classSubjectAggregations")
+            .withIndex("by_class", (q) => q.eq("classId", classId))
+            .take(MAX_CLASSES + 1),
+          ctx.db
+            .query("teacherAssignments")
+            .withIndex("by_class", (q) => q.eq("classId", classId))
+            .take(MAX_TEACHER_ASSIGNMENTS_PER_CLASS),
+        ]);
+        umbrellaSubjectCache.set(
+          classId,
+          aggs.length > MAX_CLASSES
+            ? null
+            : new Set(
+                aggs
+                  .filter((agg) => agg.schoolId === args.schoolId && agg.isActive)
+                  .map((agg) => agg.umbrellaSubjectId),
+              ),
+        );
+        assignmentsCache.set(classId, classAssignments);
+      }),
+    );
+
+    const authorizedRows: Array<{
+      cs: Doc<"classSubjects">;
+      klass: Doc<"classes">;
+      subject: Doc<"subjects">;
+      teacherIdSet: Set<Id<"users">>;
+    }> = [];
+    for (const { cs, klass, subject } of candidateRows) {
+      const umbrellaSubjects = umbrellaSubjectCache.get(cs.classId);
+      if (!umbrellaSubjects) return limitReachedPage();
       if (umbrellaSubjects.has(cs.subjectId)) continue;
-
-      let classAssignments = assignmentsCache.get(cs.classId);
-      if (classAssignments === undefined) {
-        classAssignments = await ctx.db
-          .query("teacherAssignments")
-          .withIndex("by_class", (q) => q.eq("classId", cs.classId))
-          .take(MAX_TEACHER_ASSIGNMENTS_PER_CLASS);
-        assignmentsCache.set(cs.classId, classAssignments);
-      }
+      const classAssignments = assignmentsCache.get(cs.classId) ?? [];
       const teacherIdSet = new Set<Id<"users">>();
       if (cs.teacherId) teacherIdSet.add(cs.teacherId);
       for (const assignment of classAssignments) {
@@ -1566,41 +1671,41 @@ export const getScoreEntryCompletionProgress = query({
           teacherIdSet.add(assignment.teacherId);
         }
       }
-      if (!canViewAllClasses &&
-          (!actor.userId || (klass.formTeacherId !== actor.userId && !teacherIdSet.has(actor.userId)))) {
+      if (
+        !canViewAllClasses &&
+        (!actor.userId || (klass.formTeacherId !== actor.userId && !teacherIdSet.has(actor.userId)))
+      ) {
         continue;
       }
+      authorizedRows.push({ cs, klass, subject, teacherIdSet });
+    }
 
-      let activeStudentIds = rosterCache.get(cs.classId);
-      if (activeStudentIds === undefined) {
-        const roster = await resolveActiveClassStudents(ctx, {
-          schoolId: args.schoolId,
-          classId: cs.classId,
-          session,
-          sessionPhase,
-          termId: args.termId,
-          allowGraduatedInSession: true,
-        });
-        activeStudentIds =
+    const authorizedClassIds = [...new Set(authorizedRows.map((entry) => entry.cs.classId))];
+    await Promise.all(
+      authorizedClassIds.map(async (classId) => {
+        const [roster, selections] = await Promise.all([
+          resolveActiveClassStudents(ctx, {
+            schoolId: args.schoolId,
+            classId,
+            session,
+            sessionPhase,
+            termId: args.termId,
+            allowGraduatedInSession: true,
+          }),
+          ctx.db
+            .query("studentSubjectSelections")
+            .withIndex("by_class_and_session", (q) =>
+              q.eq("classId", classId).eq("sessionId", args.sessionId),
+            )
+            .take(MAX_CLASS_SUBJECT_SELECTIONS + 1),
+        ]);
+        const activeStudentIds =
           roster.status === "available"
             ? new Set(roster.students.map((student) => student._id))
             : null;
-        rosterCache.set(cs.classId, activeStudentIds);
-      }
-      if (!activeStudentIds) {
-        return limitReachedPage();
-      }
-
-      let selectionsInfo = selectionCache.get(cs.classId);
-      if (selectionsInfo === undefined) {
-        const selections = await ctx.db
-          .query("studentSubjectSelections")
-          .withIndex("by_class_and_session", (q) =>
-            q.eq("classId", cs.classId).eq("sessionId", args.sessionId),
-          )
-          .take(MAX_CLASS_SUBJECT_SELECTIONS + 1);
-        if (selections.length > MAX_CLASS_SUBJECT_SELECTIONS) {
-          selectionsInfo = null;
+        rosterCache.set(classId, activeStudentIds);
+        if (!activeStudentIds || selections.length > MAX_CLASS_SUBJECT_SELECTIONS) {
+          selectionCache.set(classId, null);
         } else {
           const studentsWithAnySelection = new Set<Id<"students">>();
           const bySubject = new Map<Id<"subjects">, Set<Id<"students">>>();
@@ -1614,14 +1719,46 @@ export const getScoreEntryCompletionProgress = query({
             }
             set.add(sel.studentId);
           }
-          selectionsInfo = { studentsWithAnySelection, bySubject };
+          selectionCache.set(classId, { studentsWithAnySelection, bySubject });
         }
-        selectionCache.set(cs.classId, selectionsInfo);
-      }
-      if (!selectionsInfo) {
+      }),
+    );
+
+    for (const { cs } of authorizedRows) {
+      if (!rosterCache.get(cs.classId) || !selectionCache.get(cs.classId)) {
         return limitReachedPage();
       }
+    }
 
+    const uniqueTeacherIds = [
+      ...new Set(authorizedRows.flatMap((entry) => [...entry.teacherIdSet])),
+    ];
+    await Promise.all(uniqueTeacherIds.map((teacherId) => getTeacherName(teacherId)));
+
+    const sheetRecordsPerRow = await Promise.all(
+      authorizedRows.map(({ cs }) =>
+        ctx.db
+          .query("assessmentRecords")
+          .withIndex("by_sheet", (q) =>
+            q
+              .eq("schoolId", args.schoolId)
+              .eq("sessionId", args.sessionId)
+              .eq("termId", args.termId)
+              .eq("classId", cs.classId)
+              .eq("subjectId", cs.subjectId),
+          )
+          .take(MAX_SHEET_RECORDS + 1),
+      ),
+    );
+
+    for (let i = 0; i < authorizedRows.length; i += 1) {
+      const { cs, klass, subject, teacherIdSet } = authorizedRows[i];
+      const records = sheetRecordsPerRow[i];
+      if (records.length > MAX_SHEET_RECORDS) {
+        return limitReachedPage();
+      }
+      const activeStudentIds = rosterCache.get(cs.classId)!;
+      const selectionsInfo = selectionCache.get(cs.classId)!;
       const explicitlySelected = selectionsInfo.bySubject.get(cs.subjectId);
       const expectedSet = new Set<Id<"students">>();
       for (const studentId of activeStudentIds) {
@@ -1633,21 +1770,6 @@ export const getScoreEntryCompletionProgress = query({
         }
       }
 
-      const records = await ctx.db
-        .query("assessmentRecords")
-        .withIndex("by_sheet", (q) =>
-          q
-            .eq("schoolId", args.schoolId)
-            .eq("sessionId", args.sessionId)
-            .eq("termId", args.termId)
-            .eq("classId", cs.classId)
-            .eq("subjectId", cs.subjectId),
-        )
-        .take(MAX_SHEET_RECORDS + 1);
-      if (records.length > MAX_SHEET_RECORDS) {
-        return limitReachedPage();
-      }
-
       const recordedStudents = new Set<Id<"students">>();
       for (const record of records) {
         if (expectedSet.has(record.studentId)) {
@@ -1655,9 +1777,8 @@ export const getScoreEntryCompletionProgress = query({
         }
       }
 
-      const teacherNames = (
-        await Promise.all([...teacherIdSet].map((teacherId) => getTeacherName(teacherId)))
-      )
+      const teacherNames = [...teacherIdSet]
+        .map((teacherId) => teacherNameCache.get(teacherId) ?? null)
         .filter((name): name is string => Boolean(name))
         .sort((a, b) => a.localeCompare(b));
 

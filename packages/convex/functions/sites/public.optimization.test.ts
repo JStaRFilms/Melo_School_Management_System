@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, expect, it, vi } from "vitest";
 import schema from "../../schema";
 import type { Doc } from "../../_generated/dataModel";
-import { publicAtTime, assetAtTime } from "./public";
+import { publicAtTime, assetAtTime, verifyAssetStillActive } from "./public";
 import { approvedAsset, assetSubject, contentCanonical, fieldValueDigest, sha256 } from "./shared";
 import { observeReads, queryHandler } from "../academic/__tests__/readMetrics";
 
@@ -10,6 +10,7 @@ const modules = Object.fromEntries(Object.entries(import.meta.glob("../../**/*.t
   .map(([path, load]) => [path.replace(/^\.\.\/\.\.\//, "./"), load]));
 const readPage = queryHandler(publicAtTime);
 const readAsset = queryHandler(assetAtTime);
+const verifyAsset = queryHandler(verifyAssetStillActive);
 const now = 1_800_000_000_000;
 const projectId = "prj_1234567890123456";
 const hostname = "canonical.synthetic.edu";
@@ -139,4 +140,44 @@ it("rechecks revocation, consent, expiry, tenant ownership, kind and domain fres
   expect(await check(now + 15 * 60_000)).toEqual(denied);
   await f.t.run((ctx) => ctx.db.patch(f.domainId, { status: "suspended" }));
   expect(await check()).toEqual(denied);
+});
+
+it("verifies post-fetch asset liveness with fewer reads while preserving TOCTOU revocation checks", async () => {
+  const f = await fixture();
+  const asset = f.assets[0];
+  const initial = await f.t.run(async (ctx) => {
+    const observed = observeReads(ctx.db);
+    const result = await readAsset({ ...ctx, db: observed.db }, { hostname, assetId: asset.assetId, now });
+    return { result, metrics: observed.metrics };
+  });
+  expect(initial.result).not.toBeNull();
+  const { storageId, mediaType } = initial.result!;
+
+  const recheck = (at = now, overrides?: Partial<{ storageId: typeof storageId; mediaType: string }>) =>
+    f.t.run(async (ctx) => {
+      const observed = observeReads(ctx.db);
+      const ok = await verifyAsset({ ...ctx, db: observed.db }, {
+        hostname,
+        assetId: asset.assetId,
+        storageId: overrides?.storageId ?? storageId,
+        mediaType: overrides?.mediaType ?? mediaType,
+        now: at,
+      });
+      return { ok, metrics: observed.metrics };
+    });
+
+  const active = await recheck();
+  expect(active.ok).toBe(true);
+  expect(active.metrics.documents).toBeLessThan(initial.metrics.documents);
+
+  // MediaType mismatch or revocation fails closed
+  expect((await recheck(now, { mediaType: "image/jpeg" })).ok).toBe(false);
+  for (const evidenceId of [asset.rightsId, asset.classificationId, asset.consentId]) {
+    await f.t.run((ctx) => ctx.db.patch(evidenceId, { revokedAt: now }));
+    expect((await recheck()).ok).toBe(false);
+    await f.t.run((ctx) => ctx.db.patch(evidenceId, { revokedAt: undefined }));
+  }
+  expect((await recheck(now + 15 * 60_000)).ok).toBe(false);
+  await f.t.run((ctx) => ctx.db.patch(f.domainId, { status: "suspended" }));
+  expect((await recheck()).ok).toBe(false);
 });

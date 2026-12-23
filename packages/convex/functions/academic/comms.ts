@@ -5,7 +5,7 @@ import { components, internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { parentScope, resolveParentAudience, type CommsRecipient } from "./commsAudience";
-import { assertUtcDate, campaignDeliveries, cancelCampaignBySourceOrIdHelper, getResendUsage, remainingDailyQuota, scheduleCommsBatch } from "./commsQueue";
+import { assertUtcDate, campaignDeliveries, cancelCampaignBySourceOrIdHelper, getResendUsage, remainingDailyQuota, runChunked, scheduleCommsBatch } from "./commsQueue";
 import { commsTemplateKey, extractCalendarEventStartsAt, prepareCommsTemplate, type CommsTemplateKey, type ResultReminderContext } from "./commsTemplates";
 import { dispatchCommsCampaign } from "./commsTransport";
 import { normalizeDeliverableEmail, resolveConfiguredEmailSender, schoolSender } from "./emailSender";
@@ -53,15 +53,15 @@ export async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, 
     totalRecipients: args.recipients.length, skippedNoEmailCount: args.skippedNoEmailCount,
     sentCount: 0, failedCount: 0, pausedCount: 0, createdAt: now, updatedAt: now,
   });
-  for (const recipient of args.recipients) {
-    await ctx.db.insert("commsDeliveries", {
+  await runChunked(args.recipients, (recipient) =>
+    ctx.db.insert("commsDeliveries", {
       campaignId, schoolId: school._id, audienceKind: args.audienceKind,
       recipientUserId: recipient.userId, recipientEmail: recipient.email, recipientName: recipient.name,
       billingEmailBindings: recipient.billingEmailBindings,
       dedupeKey: `${campaignId}:${recipient.email}`, state: "pending", attemptCount: 0,
       nextAttemptAt: Math.max(now, args.scheduledFor), createdAt: now, updatedAt: now,
-    });
-  }
+    }),
+  );
   if (args.recipients.length) {
     await ctx.db.patch(campaignId, { scheduledJobId: await scheduleCommsBatch(ctx, campaignId, Math.max(now, args.scheduledFor)) });
   }
@@ -358,9 +358,9 @@ export const retryFailedCommsDeliveries = mutation({
     const failed = await campaignDeliveries(ctx, campaignId, "failed");
     const retryable = failed.filter(({ lastErrorCode }) => lastErrorCode !== "provider_unconfirmed");
     const now = Date.now();
-    for (const { _id } of retryable) {
-      await ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, lastErrorCode: undefined, updatedAt: now });
-    }
+    await runChunked(retryable, ({ _id }) =>
+      ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, lastErrorCode: undefined, updatedAt: now }),
+    );
     const unconfirmedCount = failed.length - retryable.length;
     if (retryable.length) {
       await ctx.db.patch(campaignId, { status: "queued", failedCount: campaign.failedCount - retryable.length,

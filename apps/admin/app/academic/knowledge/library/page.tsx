@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import {
@@ -16,11 +17,21 @@ import {
 import {
   getUserFacingErrorMessage,
   hasEffectiveCapability,
-  KnowledgeMaterialUploadForm,
+  useDebouncedValue,
+} from "@school/shared";
+import {
   resolveKnowledgeMaterialUploadEndpoint,
   type KnowledgeMaterialUploadInput,
   type KnowledgeMaterialUploadReadiness,
-} from "@school/shared";
+} from "@school/shared/components/KnowledgeMaterialUploadForm";
+
+const KnowledgeMaterialUploadForm = dynamic(
+  () =>
+    import("@school/shared/components/KnowledgeMaterialUploadForm").then(
+      (mod) => mod.KnowledgeMaterialUploadForm,
+    ),
+  { ssr: false },
+);
 import { appToast } from "@school/shared/toast";
 
 import { PageHeader } from "@school/ui";
@@ -173,21 +184,24 @@ export default function KnowledgeLibraryPage() {
   const topics = useQuery("functions/academic/lessonKnowledgeAdmin:listAdminKnowledgeTopics" as never) as Array<{ _id: string; title: string; subjectId: string; subjectName: string; level: string; termId: string; status: string; }> | undefined;
 
   const [filters, setFilters] = useState<KnowledgeLibraryFilterState>(DEFAULT_FILTERS);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
   const isMobile = useIsMobile();
-  const deferredSearch = useDeferredValue(filters.searchQuery);
-  const queryArgs = useKnowledgeLibraryQueryArgs(filters, deferredSearch);
+  const debouncedSearch = useDebouncedValue(filters.searchQuery, 250);
+  const queryArgs = useKnowledgeLibraryQueryArgs(filters, debouncedSearch);
   const libraryData = useQuery(
     "functions/academic/lessonKnowledgeAdmin:listAdminKnowledgeMaterials" as never,
     queryArgs as never
   ) as KnowledgeLibraryListResponse | undefined;
   const [readinessObservedAt, setReadinessObservedAt] = useState(() => Date.now());
   useEffect(() => {
+    if (!isUploadOpen) return;
+    setReadinessObservedAt(Date.now());
     const interval = window.setInterval(() => setReadinessObservedAt(Date.now()), 60_000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [isUploadOpen]);
   const uploadReadinessData = useQuery(
     "functions/academic/knowledgeUploadReadiness:getKnowledgeMaterialUploadReadiness" as never,
-    schoolId ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
+    schoolId && isUploadOpen ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
   ) as {
     fingerprintVersion?: 0 | 1;
     hasPlanningPermission: boolean;
@@ -233,7 +247,6 @@ export default function KnowledgeLibraryPage() {
   const [isSavingDetails, setIsSavingDetails] = useState(false);
   const [isSavingState, setIsSavingState] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [trackedUploadIds, setTrackedUploadIds] = useState<string[]>([]);
 

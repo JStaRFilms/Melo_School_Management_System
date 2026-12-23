@@ -33,11 +33,13 @@ vi.mock("@school/shared", async (importOriginal) => ({
     state.extrasHref = extrasHref;
     return null;
   },
-  ReportCardPdfPrintView: () => null,
   ReportCardDigitalView: () => <p>Graded results</p>,
   ReportCardToolbar: () => null,
   ReportCardPrintBlockedNotice: () => null,
   buildReportCardExtrasHref: () => "/assessments/report-card-extras",
+}));
+vi.mock("@school/shared/components/ReportCardPdfPrintView", () => ({
+  ReportCardPdfPrintView: () => null,
 }));
 afterEach(() => {
   cleanup();

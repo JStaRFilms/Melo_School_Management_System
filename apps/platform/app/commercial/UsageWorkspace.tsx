@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -11,17 +11,76 @@ import { EntitlementControls } from "./EntitlementControls";
 
 const usage = api.functions.academic.usageEntitlements;
 const meters = { storage_bytes: "File storage", ai_tokens: "AI tokens", ocr_pages: "OCR pages" } as const;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const COARSE_FALLBACK_MS = 15 * 60_000;
+
 function mib(bytes: number) { return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`; }
+
+function getNextUsageBoundary(
+  now: number,
+  cycle: { startAt?: number; endAt?: number } | null | undefined,
+  contracts?: Array<{ effectiveFrom?: number; effectiveTo?: number }>,
+): number | null {
+  const candidates: number[] = [];
+  if (typeof cycle?.startAt === "number" && Number.isFinite(cycle.startAt) && cycle.startAt > now) {
+    candidates.push(cycle.startAt);
+  }
+  if (typeof cycle?.endAt === "number" && Number.isFinite(cycle.endAt) && cycle.endAt > now) {
+    candidates.push(cycle.endAt);
+  }
+  for (const contract of contracts ?? []) {
+    if (typeof contract.effectiveFrom === "number" && Number.isFinite(contract.effectiveFrom) && contract.effectiveFrom > now) {
+      candidates.push(contract.effectiveFrom);
+    }
+    if (typeof contract.effectiveTo === "number" && Number.isFinite(contract.effectiveTo) && contract.effectiveTo > now) {
+      candidates.push(contract.effectiveTo);
+    }
+  }
+  return candidates.length > 0 ? Math.min(...candidates) : null;
+}
 
 export function UsageWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
   const allowance = useQuery(usage.getUsageWorkspace, { schoolId, now });
   const workspace = useQuery(usage.getPlatformEntitlementWorkspace, { schoolId });
   const commercial = useQuery(api.functions.academic.commercial.getCommercialWorkspace, { schoolId });
+
+  const hasAllowance = allowance !== undefined;
+  const hasActiveCycle = Boolean(allowance?.cycle);
+  const nextBoundaryAt = useMemo(
+    () => getNextUsageBoundary(now, allowance?.cycle, commercial?.contracts),
+    [now, allowance?.cycle, commercial?.contracts],
+  );
+
+  useEffect(() => {
+    if (!hasAllowance) return;
+    const currentNow = Date.now();
+    let delay: number;
+    let targetTimestamp: number | null = null;
+    if (nextBoundaryAt !== null) {
+      const remaining = nextBoundaryAt - currentNow;
+      if (remaining <= 0) {
+        setNow(Math.trunc(Math.max(currentNow, nextBoundaryAt)));
+        return;
+      }
+      if (remaining <= MAX_TIMEOUT_MS) {
+        delay = remaining + 1;
+        targetTimestamp = nextBoundaryAt;
+      } else {
+        delay = MAX_TIMEOUT_MS;
+      }
+    } else if (!hasActiveCycle) {
+      delay = COARSE_FALLBACK_MS;
+    } else {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const firedAt = Date.now();
+      setNow(targetTimestamp !== null ? Math.trunc(Math.max(firedAt, targetTimestamp)) : firedAt);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [hasActiveCycle, hasAllowance, nextBoundaryAt]);
   return <div className="space-y-4">
     <p className="text-sm text-ui-fg-muted">Payment mode and school term apply to balances. Provider costs and allowances below have their own reporting periods.</p>
     <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">

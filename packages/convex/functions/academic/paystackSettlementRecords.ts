@@ -71,33 +71,39 @@ async function findMatches(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">,
     if (existing) existing.push(item);
     else byRef.set(item.transactionRef, [item]);
   }
+  const entries = [...byRef.entries()];
+  const FIND_MATCHES_CHUNK = 25;
   const matches = [];
-  for (const [ref, items] of byRef) {
-    // Match the subaccount and currency among a bounded set of raw rows; fail closed only past the bound.
-    const rows = await ctx.db.query("settlementLedgers").withIndex("by_school_and_ref", q =>
-      q.eq("schoolId", schoolId).eq("transactionRef", ref)).take(MAX_LEDGER_ROWS_PER_REF + 1);
-    if (rows.length > MAX_LEDGER_ROWS_PER_REF) continue;
-    const candidates = rows.filter(row => row.providerMode === "live" && row.routingMode === "mode_b_split" &&
-      items.some(item => item.subaccount === row.destinationAccount && item.currency === row.currency));
-    if (candidates.length !== 1) continue;
-    const [row] = candidates;
-    const matching = items.filter(item => item.subaccount === row.destinationAccount && item.currency === row.currency);
-    // Do not infer which batch won when Paystack reports multiple batches for one payment.
-    const [item] = matching;
-    if (matching.some(other => other.batchReference !== item.batchReference || other.status !== item.status ||
-      other.payoutDate !== item.payoutDate)) continue;
-    if ((row.providerSettlementObservedAt ?? 0) > observedAt ||
-      (row.providerSettlementReference && row.providerSettlementReference !== item.batchReference &&
-        (row.settledAt ?? row.estimatedSettlementDate ?? 0) >= item.payoutDate) ||
-      (row.status === "settled" && row.providerSettlementReference !== item.batchReference && item.status !== "settled")) continue;
-    if ((row.refundedGrossKobo ?? 0) > 0 || (row.status === "held_dispute" && !row.providerSettlementObservedAt)) continue;
-    const legs = await ctx.db.query("settlementLegs").withIndex("by_settlementId", q => q.eq("settlementId", row._id)).take(101);
-    if (legs.length === 101 || legs.some(leg => leg.kind === "refund" || leg.kind === "dispute")) continue;
-    const willUpdate = row.status !== item.status || row.providerSettlementReference !== item.batchReference ||
-      row.providerClearingCycle !== CLEARING_CYCLE || row.clearingCycle !== "provider_reported" ||
-      row.settledAt !== (item.status === "settled" ? item.payoutDate : undefined) ||
-      row.estimatedSettlementDate !== (item.status === "settled" ? undefined : item.payoutDate);
-    matches.push({ ...item, id: row._id, previousStatus: row.status, previousBatch: row.providerSettlementReference ?? null, willUpdate });
+  for (let i = 0; i < entries.length; i += FIND_MATCHES_CHUNK) {
+    const chunk = entries.slice(i, i + FIND_MATCHES_CHUNK);
+    const chunkMatches = await Promise.all(chunk.map(async ([ref, items]) => {
+      // Match the subaccount and currency among a bounded set of raw rows; fail closed only past the bound.
+      const rows = await ctx.db.query("settlementLedgers").withIndex("by_school_and_ref", q =>
+        q.eq("schoolId", schoolId).eq("transactionRef", ref)).take(MAX_LEDGER_ROWS_PER_REF + 1);
+      if (rows.length > MAX_LEDGER_ROWS_PER_REF) return null;
+      const candidates = rows.filter(row => row.providerMode === "live" && row.routingMode === "mode_b_split" &&
+        items.some(item => item.subaccount === row.destinationAccount && item.currency === row.currency));
+      if (candidates.length !== 1) return null;
+      const [row] = candidates;
+      const matching = items.filter(item => item.subaccount === row.destinationAccount && item.currency === row.currency);
+      // Do not infer which batch won when Paystack reports multiple batches for one payment.
+      const [item] = matching;
+      if (matching.some(other => other.batchReference !== item.batchReference || other.status !== item.status ||
+        other.payoutDate !== item.payoutDate)) return null;
+      if ((row.providerSettlementObservedAt ?? 0) > observedAt ||
+        (row.providerSettlementReference && row.providerSettlementReference !== item.batchReference &&
+          (row.settledAt ?? row.estimatedSettlementDate ?? 0) >= item.payoutDate) ||
+        (row.status === "settled" && row.providerSettlementReference !== item.batchReference && item.status !== "settled")) return null;
+      if ((row.refundedGrossKobo ?? 0) > 0 || (row.status === "held_dispute" && !row.providerSettlementObservedAt)) return null;
+      const legs = await ctx.db.query("settlementLegs").withIndex("by_settlementId", q => q.eq("settlementId", row._id)).take(101);
+      if (legs.length === 101 || legs.some(leg => leg.kind === "refund" || leg.kind === "dispute")) return null;
+      const willUpdate = row.status !== item.status || row.providerSettlementReference !== item.batchReference ||
+        row.providerClearingCycle !== CLEARING_CYCLE || row.clearingCycle !== "provider_reported" ||
+        row.settledAt !== (item.status === "settled" ? item.payoutDate : undefined) ||
+        row.estimatedSettlementDate !== (item.status === "settled" ? undefined : item.payoutDate);
+      return { ...item, id: row._id, previousStatus: row.status, previousBatch: row.providerSettlementReference ?? null, willUpdate };
+    }));
+    for (const match of chunkMatches) if (match) matches.push(match);
   }
   return matches.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -130,9 +136,15 @@ export const applyEvidence = internalMutation({
     if (args.previewFingerprint && args.previewFingerprint !== await fingerprint(matches)) {
       throw new ConvexError("Settlement records changed after the preview. Preview again before syncing.");
     }
+    const groupLink = await ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .unique();
     const audit = {
       schoolId: args.schoolId,
+      groupId: groupLink?.groupId ?? null,
       actorKind: operator ? "platform_admin" as const : "system" as const,
+      actorPlatformAdminId: operator ? operator._id : null,
       actorEmailSnapshot: operator?.email ?? "billing-system@melo.internal",
       module: "commercial",
       outcome: "success" as const,
@@ -142,24 +154,32 @@ export const applyEvidence = internalMutation({
     const runId = await ctx.db.insert("paystackSettlementSyncRuns", {
       schoolId: args.schoolId, idempotencyKey: args.idempotencyKey, request: args.request, ...result, createdAt: Date.now(),
     });
-    for (const match of matches) {
-      if (!match.willUpdate) {
-        // A newer confirmation must also make an older in-flight response stale.
-        await ctx.db.patch(match.id, { providerSettlementObservedAt: args.observedAt });
-        continue;
-      }
-      await ctx.db.patch(match.id, {
-        status: match.status,
-        clearingCycle: "provider_reported",
-        providerSettlementReference: match.batchReference,
-        providerClearingCycle: CLEARING_CYCLE,
-        settledAt: match.status === "settled" ? match.payoutDate : undefined,
-        estimatedSettlementDate: match.status === "settled" ? undefined : match.payoutDate,
-        providerSettlementObservedAt: args.observedAt,
-      });
-      await recordAuditEventHelper(ctx, { ...audit, correlationId: runId, action: "settlement.batch_evidence_applied",
-        targetType: "settlementLedger", targetId: match.id, beforeSummary: match.previousStatus, afterSummary: match.status,
-        safeSummary: "Applied verified Paystack batch evidence." });
+    const APPLY_CHUNK_SIZE = 50;
+    for (let i = 0; i < matches.length; i += APPLY_CHUNK_SIZE) {
+      const chunk = matches.slice(i, i + APPLY_CHUNK_SIZE);
+      await Promise.all(
+        chunk.map(async (match) => {
+          if (!match.willUpdate) {
+            // A newer confirmation must also make an older in-flight response stale.
+            await ctx.db.patch(match.id, { providerSettlementObservedAt: args.observedAt });
+            return;
+          }
+          await Promise.all([
+            ctx.db.patch(match.id, {
+              status: match.status,
+              clearingCycle: "provider_reported",
+              providerSettlementReference: match.batchReference,
+              providerClearingCycle: CLEARING_CYCLE,
+              settledAt: match.status === "settled" ? match.payoutDate : undefined,
+              estimatedSettlementDate: match.status === "settled" ? undefined : match.payoutDate,
+              providerSettlementObservedAt: args.observedAt,
+            }),
+            recordAuditEventHelper(ctx, { ...audit, correlationId: runId, action: "settlement.batch_evidence_applied",
+              targetType: "settlementLedger", targetId: match.id, beforeSummary: match.previousStatus, afterSummary: match.status,
+              safeSummary: "Applied verified Paystack batch evidence." }),
+          ]);
+        }),
+      );
     }
     await recordAuditEventHelper(ctx, { ...audit, correlationId: runId, action: "settlement.sync_completed",
       targetType: "paystackSettlementSyncRun", targetId: runId, safeSummary: `Matched ${result.matched}; updated ${result.updated}.` });

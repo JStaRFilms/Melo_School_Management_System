@@ -15,11 +15,12 @@ vi.mock("convex/react", () => ({
     const name = typeof reference === "string" ? reference : getFunctionName(reference);
     if (name.endsWith(":hasViewerCapability")) return false;
     if (name.endsWith(":listSchoolAdmins")) return { viewerUserId: "viewer", leadAdmin: null, admins: [] };
+    if (name.includes("audit")) return undefined;
     return [];
   },
   useConvex: vi.fn(),
   useMutation: vi.fn(),
-  usePaginatedQuery: vi.fn(),
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({

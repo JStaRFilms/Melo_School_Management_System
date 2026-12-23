@@ -45,7 +45,7 @@ function scrollInnerIntoView(element: HTMLElement, center = false) {
     node = node.parentElement;
   }
 }
-function useOfferingNow() { const [now, setNow] = useState(() => Date.now()); useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []); return now; }
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 function queueTone(state: string) {
   switch (state) {
@@ -87,8 +87,25 @@ export function AdmissionsDashboard() {
   const canApproveFinance = hasEffectiveCapability(workspaceAccess, "finance.fee_plans.manage");
   const canApproveDocuments = hasEffectiveCapability(workspaceAccess, "enrollment.documents.review");
   const canApproveSensitiveFields = hasEffectiveCapability(workspaceAccess, "enrollment.applications.view_sensitive");
-  const offeringNow = useOfferingNow();
+  const [offeringNow, setOfferingNow] = useState(() => Date.now());
   const campaigns = useQuery(listCampaignsRef, schoolId && canManage ? { schoolId, now: offeringNow } : "skip");
+  useEffect(() => {
+    if (!campaigns || campaigns.length === 0) return;
+    const now = Date.now();
+    let nextBoundary = Number.POSITIVE_INFINITY;
+    for (const campaign of campaigns) {
+      if (campaign.opensAt > now && campaign.opensAt < nextBoundary) {
+        nextBoundary = campaign.opensAt;
+      }
+      if (campaign.closesAt > now && campaign.closesAt < nextBoundary) {
+        nextBoundary = campaign.closesAt;
+      }
+    }
+    if (!Number.isFinite(nextBoundary)) return;
+    const delay = Math.min(Math.max(1_000, nextBoundary - now + 1_000), MAX_TIMEOUT_MS);
+    const timer = window.setTimeout(() => setOfferingNow(Date.now()), delay);
+    return () => window.clearTimeout(timer);
+  }, [campaigns, offeringNow]);
   const [queueState, setQueueState] = useState<"submitted" | "under_review" | "changes_requested" | "waitlisted" | "accepted" | "rejected">("submitted");
   const [cursor, setCursor] = useState<string | null>(null);
   const queue = useQuery(listQueuePageRef, schoolId && canList ? { schoolId, state: queueState, paginationOpts: { numItems: 20, cursor } } : "skip");

@@ -1,5 +1,3 @@
-"use node";
-
 import { reportConvexError } from "@school/observability/convex";
 import { ConvexError, v } from "convex/values";
 import { assertPaidUsageAvailable } from "../foundation/paidUsageGate";
@@ -289,6 +287,16 @@ async function runOpenRouterMistralOcr(args: { apiKey: string; fileData: string;
   return fallbackText ? [{ pageNumber: 1, text: fallbackText }] : [];
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x4000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(parts.join(""));
+}
+
 async function buildStoredFileDataUrl(args: { storageUrl: string; fallbackContentType: string }) {
   const response = await fetch(args.storageUrl);
   if (!response.ok) {
@@ -300,7 +308,7 @@ async function buildStoredFileDataUrl(args: { storageUrl: string; fallbackConten
     ? responseContentType
     : args.fallbackContentType;
   const arrayBuffer = await response.arrayBuffer();
-  const base64 = Buffer.from(arrayBuffer).toString("base64");
+  const base64 = arrayBufferToBase64(arrayBuffer);
   return `data:${contentType};base64,${base64}`;
 }
 
@@ -395,40 +403,35 @@ export const processKnowledgeMaterialOcrJobInternal = internalAction({
         tokenEstimate: estimateKnowledgeMaterialTokens(chunk.chunkText),
       }));
 
-      await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.applyKnowledgeMaterialIngestionResultInternal, {
+      await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.finalizeKnowledgeMaterialOcrJobInternal, {
+        jobId: args.jobId,
+        jobStatus: "succeeded",
+        errorCode: null,
+        errorMessage: null,
         materialId: job.materialId,
         actorUserId: job.requestedByUserId,
         actorRole: job.actorRole,
         schoolId: job.schoolId,
-        status: "ready",
+        materialStatus: "ready",
         searchText,
         labelSuggestions: labels,
         chunks,
         ingestionErrorMessage: null,
       });
-
-      await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.completeKnowledgeMaterialOcrJobInternal, {
-        jobId: args.jobId,
-        status: "succeeded",
-        errorCode: null,
-        errorMessage: null,
-      });
       return null;
     } catch (error) {
       const safe = safeProviderError(error);
       try {
-        await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.completeKnowledgeMaterialOcrJobInternal, {
+        await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.finalizeKnowledgeMaterialOcrJobInternal, {
           jobId: args.jobId,
-          status: "failed",
+          jobStatus: "failed",
           errorCode: safe.code,
           errorMessage: safe.message,
-        });
-        await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.applyKnowledgeMaterialIngestionResultInternal, {
           materialId: job.materialId,
           actorUserId: job.requestedByUserId,
           actorRole: job.actorRole,
           schoolId: job.schoolId,
-          status: "ocr_needed",
+          materialStatus: "ocr_needed",
           searchText: buildKnowledgeMaterialSearchText([job.title, job.topicLabel, job.description ?? undefined]),
           labelSuggestions: suggestKnowledgeMaterialLabels({ title: job.title, topicLabel: job.topicLabel, description: job.description ?? undefined }),
           chunks: [],

@@ -6,6 +6,7 @@ import { deriveSchoolTheme } from "@school/shared/theme";
 import { afterEach, expect, it, vi } from "vitest";
 import PortalLayout from "../app/(portal)/layout";
 import { AuthProvider } from "../lib/AuthProvider";
+import { usePortalBootstrap } from "../lib/PortalBootstrapContext";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -44,10 +45,15 @@ it.each([false, true])("uses the settled Portal access decision (%s) when the le
     if (args === "skip") return undefined;
     switch (getFunctionName(reference)) {
       case "functions/auth:getViewerContext": return responses.viewer;
-      case "functions/portal:canAccessPortal": return responses.portalAccess;
-      case "functions/portal:getPortalShellContext":
-        return { schoolId: "school", selectedStudentId: "student", viewerRole: "parent", viewerName: "Example Guardian" };
-      case "functions/academic/schoolBranding:getCurrentSchoolBranding": return null;
+      case "functions/portal:getPortalBootstrap":
+        if (responses.portalAccess === undefined) return undefined;
+        return responses.portalAccess
+          ? {
+              canAccessPortal: true,
+              shellContext: { schoolId: "school", selectedStudentId: "student", viewerRole: "parent", viewerName: "Example Guardian" },
+              schoolBranding: null,
+            }
+          : { canAccessPortal: false, shellContext: null, schoolBranding: null };
     }
   });
 
@@ -76,24 +82,37 @@ it.each([false, true])("uses the settled Portal access decision (%s) when the le
     expect(screen.queryByText("Portal home")).not.toBeInTheDocument();
   }
   expect(mocks.replace).not.toHaveBeenCalled();
+
+  const calledFunctions = new Set(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref)));
+  expect(calledFunctions.has("functions/portal:getPortalBootstrap")).toBe(true);
+  expect(calledFunctions.has("functions/portal:canAccessPortal")).toBe(false);
+  expect(calledFunctions.has("functions/portal:getPortalShellContext")).toBe(false);
+  expect(calledFunctions.has("functions/academic/schoolBranding:getCurrentSchoolBranding")).toBe(false);
 });
 
-it("applies the selected child's school theme and preserves child context in the dock", () => {
+it("applies the selected child's school theme, preserves child context in the dock, and provides bootstrap context", () => {
   const primaryColor = "#173731";
   const accentColor = "#1d4ed8";
   mocks.query.mockImplementation((reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
     switch (getFunctionName(reference)) {
       case "functions/auth:getViewerContext": return null;
-      case "functions/portal:canAccessPortal": return true;
-      case "functions/portal:getPortalShellContext":
-        return { schoolId: "school", selectedStudentId: "student", viewerRole: "parent", viewerName: "Example Guardian" };
-      case "functions/academic/schoolBranding:getCurrentSchoolBranding":
-        return { schoolId: "school", status: "active", name: "School", theme: { primaryColor, accentColor } };
+      case "functions/portal:getPortalBootstrap":
+        return {
+          canAccessPortal: true,
+          shellContext: { schoolId: "school", selectedStudentId: "student", viewerRole: "parent", viewerName: "Example Guardian" },
+          schoolBranding: { schoolId: "school", status: "active", name: "School", theme: { primaryColor, accentColor } },
+        };
     }
   });
 
-  render(<PortalLayout>Portal home</PortalLayout>, { wrapper: AuthProvider });
+  function BootstrapProbe() {
+    const bootstrap = usePortalBootstrap();
+    return <span data-testid="bootstrap-student">{bootstrap?.selectedStudentId ?? "none"}</span>;
+  }
+
+  render(<PortalLayout><BootstrapProbe />Portal home</PortalLayout>, { wrapper: AuthProvider });
+  expect(screen.getByTestId("bootstrap-student")).toHaveTextContent("student");
   const control = screen.getByRole("button", { name: "Color theme" });
   expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);

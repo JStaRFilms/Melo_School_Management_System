@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useQuery } from "convex/react";
-import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { hasEffectiveCapability } from "@school/shared";
 import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { MeloBalanceStatement } from "./MeloBalanceStatement";
@@ -12,18 +11,23 @@ export default function SubscriptionPage() {
   const { session, workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const schoolName = workspaceAccess?.state === "ready" ? workspaceAccess.branch.name : "";
-  const allowed = useQuery(api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "finance.reports.view" } : "skip");
+  const allowed = workspaceAccess?.state === "ready"
+    ? hasEffectiveCapability(workspaceAccess, "finance.reports.view") : undefined;
   const canCheckCheckout = workspaceAccess?.state === "ready" && workspaceAccess.compatibility.legacyDefaultSchoolId === schoolId && allowed === true;
-  const viewer = useQuery(api.functions.auth.getViewerContext,
-    canCheckCheckout ? { capability: "finance.reports.view" } : "skip");
-  const canViewSettlements = workspaceAccess?.state === "ready" &&
-    workspaceAccess.effectiveCapabilities.includes("finance.settlements.view");
+  const canViewSettlements = hasEffectiveCapability(workspaceAccess, "finance.settlements.view");
 
   if (allowed === false) return <p role="alert">Subscription access denied.</p>;
   if (!schoolId || allowed !== true) return <p role="status">Checking subscription access…</p>;
   const accountId = session?.user.id;
-  const checkoutViewer = accountId && viewer?.authUserId === accountId && viewer.schoolId === schoolId && viewer.isSchoolAdmin ? viewer.appUserId : null;
+  const checkoutViewer =
+    canCheckCheckout &&
+    accountId &&
+    workspaceAccess?.state === "ready" &&
+    workspaceAccess.compatibility.mode !== "platform" &&
+    workspaceAccess.compatibility.legacyIsSchoolAdmin &&
+    workspaceAccess.compatibility.legacyUserId
+      ? (workspaceAccess.compatibility.legacyUserId as Id<"users">)
+      : null;
 
   return (
     <main className={workspaceContentClass}>
@@ -35,7 +39,7 @@ export default function SubscriptionPage() {
       </nav>
       <MeloBalanceStatement key={`${schoolId}:${session?.session.id ?? "signed-out"}:${accountId ?? "none"}:${checkoutViewer ?? "statement"}`}
         schoolId={schoolId} schoolName={schoolName}
-        checkoutViewer={canCheckCheckout && viewer === undefined ? undefined : checkoutViewer} />
+        checkoutViewer={checkoutViewer} />
       <SubscriptionRecords key={`${schoolId}:${session?.session.id ?? "signed-out"}:${accountId ?? "none"}`} schoolId={schoolId} />
     </main>
   );

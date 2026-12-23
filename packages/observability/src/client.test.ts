@@ -15,7 +15,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 async function init() {
   const client = await import("./client");
-  client.initClientObservability({ app: "portal", environment: "production", token: "phc_fixture", release: "release-test" });
+  await client.initClientObservability({ app: "portal", environment: "production", token: "phc_fixture", release: "release-test" });
   return { client, config: configForTest() };
 }
 
@@ -48,7 +48,7 @@ describe("browser exception adapter", () => {
     await reportClientError(new Error("Needs an active client"), { app: "portal" });
     expect(posthog.init).not.toHaveBeenCalled();
     expect(posthog.captureException).not.toHaveBeenCalled();
-    initClientObservability({ app: "portal", environment: "qa", token: "phc_fixture", explicitEnabled: "true" });
+    await initClientObservability({ app: "portal", environment: "qa", token: "phc_fixture", explicitEnabled: "true" });
     expect(posthog.init).toHaveBeenCalledOnce();
   });
 

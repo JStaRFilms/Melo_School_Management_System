@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
+import { recordContentAuditEventHelper } from "./lessonKnowledgeIngestion";
 import {
   mutation,
   query,
@@ -442,7 +442,7 @@ async function writeMaterialAuditEvent(
     changeSummary: string;
   }
 ) {
-  await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+  await recordContentAuditEventHelper(ctx, {
     schoolId: args.schoolId,
     actorUserId: args.actorUserId,
     actorRole: args.actorRole,
@@ -664,7 +664,7 @@ export const createAdminKnowledgeTopic = mutation({
       updatedBy: userId,
     });
 
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId,
       actorUserId: userId,
       actorRole: role === "admin" ? "admin" : "teacher",

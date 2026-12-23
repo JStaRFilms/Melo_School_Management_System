@@ -3,7 +3,19 @@ import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import Usage from "../app/billing/usage/page";
 const state = vi.hoisted(() => ({ allowed: true as boolean | undefined, populated: false, activeCycle: false, mutate: vi.fn() }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } } }) }));
+vi.mock("@/AuthProvider", () => ({
+  useAuth: () => ({
+    workspaceAccess:
+      state.allowed === undefined
+        ? undefined
+        : {
+            state: "ready",
+            branch: { schoolId: "school" },
+            effectiveCapabilities: state.allowed ? ["finance.reports.view"] : [],
+            compatibility: { permissionManaged: true },
+          },
+  }),
+}));
 vi.mock("convex/react", () => ({ useMutation: () => state.mutate, useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
   if (args === "skip") return undefined;
   const name = getFunctionName(ref);

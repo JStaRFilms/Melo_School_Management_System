@@ -15,7 +15,7 @@ import {
   History,
   Plus
 } from "lucide-react";
-import { buildTeacherPlanningWorkspaceHref } from "@school/shared";
+import { buildTeacherPlanningWorkspaceHref, useDebouncedValue } from "@school/shared";
 import { TeacherHeader } from "@/lib/components/ui/TeacherHeader";
 import { StatGroup } from "@/lib/components/ui/StatGroup";
 import { TeacherSheet } from "@/lib/components/ui/TeacherSheet";
@@ -171,10 +171,11 @@ export default function PlanningIndexPage() {
       : ("skip" as never)
   ) as TopicOption[] | undefined;
   
+  const debouncedWorkSearchQuery = useDebouncedValue(workSearchQuery, 250);
   const planningWorkResponse = useQuery(
     "functions/academic/lessonKnowledgeTeacher:listTeacherPlanningTopicWork" as never,
     {
-      searchQuery: workSearchQuery.trim() || undefined,
+      searchQuery: debouncedWorkSearchQuery.trim() || undefined,
       subjectId: selectedSubjectFilter === "all" ? undefined : selectedSubjectFilter,
       limit: planningWorkLimit,
     } as never
@@ -197,7 +198,7 @@ export default function PlanningIndexPage() {
       subjectCounts: [...subjectCounts.values()].sort((a, b) => a.name.localeCompare(b.name)),
     };
   }, [planningWorkLimit, planningWorkResponse]);
-  const planningScopeKey = `${workSearchQuery.trim()}\u0000${selectedSubjectFilter}`;
+  const planningScopeKey = `${debouncedWorkSearchQuery.trim()}\u0000${selectedSubjectFilter}`;
   const [settledPlanningWork, setSettledPlanningWork] = useState<{
     scopeKey: string;
     result: PlanningWorkResult;
@@ -216,7 +217,7 @@ export default function PlanningIndexPage() {
 
   useEffect(() => {
     setPlanningWorkLimit(PLANNING_TOPIC_PAGE_SIZE);
-  }, [workSearchQuery]);
+  }, [debouncedWorkSearchQuery]);
 
   useEffect(() => {
     setPlanningWorkLimit(PLANNING_TOPIC_PAGE_SIZE);

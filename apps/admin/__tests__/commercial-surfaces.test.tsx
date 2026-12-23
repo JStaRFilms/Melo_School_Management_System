@@ -15,12 +15,15 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({
-    workspaceAccess: {
-      state: "ready",
-      branch: { schoolId: "school", name: "Example School" },
-      compatibility: { legacyDefaultSchoolId: "school" },
-      effectiveCapabilities: mocks.capabilities,
-    },
+    workspaceAccess:
+      mocks.allowed === undefined
+        ? undefined
+        : {
+            state: "ready",
+            branch: { schoolId: "school", name: "Example School" },
+            compatibility: { legacyDefaultSchoolId: "school", permissionManaged: true },
+            effectiveCapabilities: mocks.allowed ? mocks.capabilities : [],
+          },
   }),
 }));
 const start = Date.UTC(2026, 8, 11);

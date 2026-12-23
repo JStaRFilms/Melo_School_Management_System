@@ -11,7 +11,15 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({
-    workspaceAccess: { state: "ready", branch: { schoolId: "school" } },
+    workspaceAccess:
+      allowed === undefined
+        ? undefined
+        : {
+            state: "ready",
+            branch: { schoolId: "school" },
+            effectiveCapabilities: allowed ? ["academic.grading_bands.manage"] : [],
+            compatibility: { permissionManaged: true },
+          },
   }),
 }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));

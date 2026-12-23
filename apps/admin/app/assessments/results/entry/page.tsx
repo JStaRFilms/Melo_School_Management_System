@@ -136,18 +136,26 @@ function LiveAdminScoreEntryPage({
   const isSheetReady = Boolean(
     context && selection.subjectId && isSelectedSubjectAvailable && entryMode?.mode === "graded"
   );
-  const [refreshKey, setRefreshKey] = useState(() => Math.floor(Date.now() / 60_000));
-  useEffect(() => {
-    if (!isSheetReady) return;
-    const timer = window.setInterval(() => setRefreshKey(Math.floor(Date.now() / 60_000)), 60_000);
-    return () => window.clearInterval(timer);
-  }, [isSheetReady]);
+  const sheetIdentity = isSheetReady
+    ? `${schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${selection.subjectId}`
+    : null;
+  const [asOfState, setAsOfState] = useState<{ sheetIdentity: string | null; asOf: number }>(() => ({
+    sheetIdentity,
+    asOf: Date.now(),
+  }));
+  const asOf =
+    sheetIdentity !== asOfState.sheetIdentity
+      ? Math.max(Date.now(), asOfState.asOf + 1)
+      : asOfState.asOf;
+  if (sheetIdentity !== asOfState.sheetIdentity) {
+    setAsOfState({ sheetIdentity, asOf });
+  }
   const sheetData = useQuery(
     "functions/academic/assessmentRecords:getExamEntrySheet" as never,
     isSheetReady
       ? ({
           schoolId,
-          refreshKey,
+          asOf,
           sessionId: selection.sessionId,
           termId: selection.termId,
           classId: selection.classId,
@@ -155,6 +163,33 @@ function LiveAdminScoreEntryPage({
         } as never)
       : ("skip" as never)
   ) as ExamEntrySheetResponse | undefined;
+  const nextRefreshDelayMs = useMemo(() => {
+    if (!isSheetReady || !sheetData) return null;
+    const nextRefreshAt = sheetData.nextRefreshAt;
+    const evaluatedAt = sheetData.editingState?.evaluatedAt;
+    if (
+      typeof nextRefreshAt !== "number" ||
+      !Number.isFinite(nextRefreshAt) ||
+      typeof evaluatedAt !== "number" ||
+      !Number.isFinite(evaluatedAt) ||
+      nextRefreshAt <= evaluatedAt
+    ) {
+      return null;
+    }
+    return Math.max(1, Math.ceil(nextRefreshAt - evaluatedAt));
+  }, [isSheetReady, sheetData]);
+  useEffect(() => {
+    if (!isSheetReady || nextRefreshDelayMs === null) return;
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const delay = Math.min(nextRefreshDelayMs, MAX_TIMEOUT_MS);
+    const timer = window.setTimeout(() => {
+      setAsOfState((prev) => ({
+        sheetIdentity: prev.sheetIdentity,
+        asOf: Math.max(Date.now(), prev.asOf + 1),
+      }));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [asOf, isSheetReady, nextRefreshDelayMs]);
   const upsertAssessmentRecordsBulk = useMutation(
     "functions/academic/assessmentRecords:upsertAssessmentRecordsBulk" as never
   );

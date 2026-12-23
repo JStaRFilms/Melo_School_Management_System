@@ -1,7 +1,5 @@
 "use client";
 
-export const dynamic = "force-dynamic";
-
 import { AdminHeader } from "@/components/ui/AdminHeader";
 import { buildReportCardHref } from "@school/shared";
 import { useMutation,useQuery } from "convex/react";

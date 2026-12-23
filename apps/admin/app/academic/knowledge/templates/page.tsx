@@ -1,8 +1,8 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, useDebouncedValue } from "@school/shared";
 
 import type { SubjectRecord } from "@/types";
 
@@ -73,7 +73,7 @@ export default function InstructionTemplateStudioPage() {
   const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never) as ClassOptionRecord[] | undefined;
   const [outputType, setOutputType] = useState<InstructionTemplateOutputType>("lesson_plan");
   const [searchQuery, setSearchQuery] = useState("");
-  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 250);
 
   const levelOptions = useMemo<LevelOption[]>(() => {
     const seen = new Set<string>();
@@ -96,7 +96,7 @@ export default function InstructionTemplateStudioPage() {
     "functions/academic/lessonKnowledgeTemplates:listInstructionTemplates" as never,
     ({
       outputType,
-      searchQuery: deferredSearchQuery.trim() || undefined,
+      searchQuery: debouncedSearchQuery.trim() || undefined,
     } as never)
   ) as InstructionTemplateListResponse | undefined;
 

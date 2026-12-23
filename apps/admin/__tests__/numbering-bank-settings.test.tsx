@@ -33,8 +33,14 @@ const toastSuccessSpy = vi.spyOn(appToast, "success");
 
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({
-    workspaceAccess: { state: "ready", branch: { schoolId: "school", status: "active" }, effectiveCapabilities: ["enrollment.intakes.manage"],
-      compatibility: { mode: "canonical", permissionManaged: true, legacyRole: "admin", legacyUserId: "user", legacyDefaultSchoolId: "school" } },
+    workspaceAccess: {
+      state: "ready",
+      branch: { schoolId: "school", status: "active" },
+      effectiveCapabilities: mocks.allowed
+        ? ["enrollment.intakes.manage", "finance.bank_details.manage"]
+        : [],
+      compatibility: { mode: "canonical", permissionManaged: true, legacyRole: "admin", legacyUserId: "user", legacyDefaultSchoolId: "school" },
+    },
   }),
 }));
 vi.mock("convex/react", () => ({

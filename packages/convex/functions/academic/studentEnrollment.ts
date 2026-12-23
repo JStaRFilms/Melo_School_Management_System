@@ -160,8 +160,9 @@ async function findStudentsByAdmissionNumber(
 ) {
   return await ctx.db
     .query("students")
-    .withIndex("by_school", (q: any) => q.eq("schoolId", schoolId))
-    .filter((q: any) => q.eq(q.field("admissionNumber"), admissionNumber))
+    .withIndex("by_school_and_admission_number", (q) =>
+      q.eq("schoolId", schoolId).eq("admissionNumber", admissionNumber),
+    )
     .collect();
 }
 

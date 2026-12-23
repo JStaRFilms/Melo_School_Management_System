@@ -1,13 +1,28 @@
 "use client";
 
-import {
-  KnowledgeMaterialUploadForm,
-  type KnowledgeMaterialUploadInput,
-  type KnowledgeMaterialUploadReadiness,
-} from "@school/shared";
+import dynamic from "next/dynamic";
+import type {
+  KnowledgeMaterialUploadInput,
+  KnowledgeMaterialUploadReadiness,
+} from "@school/shared/components/KnowledgeMaterialUploadForm";
 import { Filter, Plus, Search, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LevelOption, TeacherLibrarySubject } from "../types";
+
+const KnowledgeMaterialUploadForm = dynamic(
+  () =>
+    import("@school/shared/components/KnowledgeMaterialUploadForm").then(
+      (mod) => mod.KnowledgeMaterialUploadForm,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div role="status" className="py-6 text-center text-xs font-semibold text-slate-400">
+        Loading upload form...
+      </div>
+    ),
+  },
+);
 
 interface LibrarySidebarProps {
   searchQuery: string;

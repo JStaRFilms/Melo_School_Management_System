@@ -4,6 +4,7 @@ import { getFunctionName, makeFunctionReference as makeRef, type FunctionReferen
 import {
   attachWarmQueryCache,
   clearWarmQueryCache,
+  defaultShouldCacheQuery,
   getWarmQueryCache,
   type WarmableConvexClient,
 } from "@school/auth";
@@ -336,5 +337,33 @@ describe("Warm Convex query cache", () => {
     expect(cache.idleSize).toBe(0);
 
     cache.dispose();
+  });
+
+  it("excludes ephemeral search, timestamp/refresh, and non-null cursor queries while keeping base list queries warm", () => {
+    expect(defaultShouldCacheQuery("functions/adminSearch:searchAll", { query: "ada" })).toBe(false);
+    expect(defaultShouldCacheQuery("functions/students:list", { search: "ada" })).toBe(false);
+    expect(defaultShouldCacheQuery("functions/students:list", { searchQuery: "ada" })).toBe(false);
+    expect(defaultShouldCacheQuery("functions/billing:list", { now: Date.now() })).toBe(false);
+    expect(defaultShouldCacheQuery("functions/billing:list", { refreshKey: 1 })).toBe(false);
+    expect(
+      defaultShouldCacheQuery("functions/billing:list", {
+        paginationOpts: { numItems: 25, cursor: "cursor_page_2" },
+      }),
+    ).toBe(false);
+    expect(
+      defaultShouldCacheQuery("functions/billing:list", {
+        historyPaginationOpts: { numItems: 25, cursor: "cursor_hist_2" },
+      }),
+    ).toBe(false);
+
+    // Default empty search and initial first-page manual pagination (without monotonic id) remain cacheable.
+    expect(defaultShouldCacheQuery("functions/students:list", { search: "" })).toBe(true);
+    expect(defaultShouldCacheQuery("functions/students:list", { searchQuery: "   " })).toBe(true);
+    expect(
+      defaultShouldCacheQuery("functions/billing:list", {
+        paginationOpts: { numItems: 25, cursor: null },
+        historyPaginationOpts: { numItems: 10, cursor: null },
+      }),
+    ).toBe(true);
   });
 });

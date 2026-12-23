@@ -230,16 +230,76 @@ export const assignCover = mutation({
   },
 });
 
-async function slotNeedsCover(ctx: ReadCtx, slot: Slot) {
-  if (slot.cancelled || !overlapsAbsence(slot, await getAbsence(ctx, slot))) return false;
-  if (!slot.coverTeacherId) return true;
-  try {
-    await checkTeacher(ctx, slot.schoolId, slot.coverTeacherId);
-    return overlapsAbsence(slot, await getAbsence(ctx, { ...slot, teacherId: slot.coverTeacherId }));
-  } catch (error) {
-    if (!(error instanceof ConvexError)) throw error;
-    return true;
+type DisplaySlotCache = {
+  classes: Map<Id<"classes">, Promise<Doc<"classes"> | null>>;
+  subjects: Map<Id<"subjects">, Promise<Doc<"subjects"> | null>>;
+  users: Map<Id<"users">, Promise<Doc<"users"> | null>>;
+  activeMemberships: Map<Id<"users">, Promise<boolean>>;
+  dayAbsences?: Map<Id<"users">, Doc<"teacherAbsenceDays">>;
+  absences: Map<Id<"users">, Promise<Doc<"teacherAbsenceDays"> | null>>;
+};
+
+function createDisplaySlotCache(
+  dayAbsences?: Map<Id<"users">, Doc<"teacherAbsenceDays">>,
+): DisplaySlotCache {
+  return {
+    classes: new Map(),
+    subjects: new Map(),
+    users: new Map(),
+    activeMemberships: new Map(),
+    dayAbsences,
+    absences: new Map(),
+  };
+}
+
+function memoizeMap<K, V>(map: Map<K, Promise<V>>, key: K, load: () => Promise<V>): Promise<V> {
+  let pending = map.get(key);
+  if (!pending) {
+    pending = load();
+    map.set(key, pending);
   }
+  return pending;
+}
+
+function getCachedUser(ctx: ReadCtx, userId: Id<"users">, cache?: DisplaySlotCache) {
+  return cache ? memoizeMap(cache.users, userId, () => ctx.db.get(userId)) : ctx.db.get(userId);
+}
+
+function getCachedAbsence(ctx: ReadCtx, key: TeacherDay, cache?: DisplaySlotCache) {
+  if (cache?.dayAbsences) {
+    return Promise.resolve(cache.dayAbsences.get(key.teacherId) ?? null);
+  }
+  if (cache) {
+    return memoizeMap(cache.absences, key.teacherId, () => getAbsence(ctx, key));
+  }
+  return getAbsence(ctx, key);
+}
+
+async function isActiveTeacherInSchool(
+  ctx: ReadCtx,
+  schoolId: Id<"schools">,
+  teacherId: Id<"users">,
+  cache?: DisplaySlotCache,
+): Promise<boolean> {
+  const user = await getCachedUser(ctx, teacherId, cache);
+  if (!isSchoolTeacher(user, schoolId)) return false;
+  if (cache) {
+    return memoizeMap(cache.activeMemberships, user._id, async () =>
+      Boolean(await activeStaffMembership(ctx, user)),
+    );
+  }
+  return Boolean(await activeStaffMembership(ctx, user));
+}
+
+async function slotNeedsCover(ctx: ReadCtx, slot: Slot, cache?: DisplaySlotCache) {
+  if (slot.cancelled || !overlapsAbsence(slot, await getCachedAbsence(ctx, slot, cache))) return false;
+  if (!slot.coverTeacherId) return true;
+  const [validCover, coverAbsence] = await Promise.all([
+    isActiveTeacherInSchool(ctx, slot.schoolId, slot.coverTeacherId, cache),
+    getCachedAbsence(ctx, { ...slot, teacherId: slot.coverTeacherId }, cache),
+  ]);
+  if (!validCover) return true;
+  return overlapsAbsence(slot, coverAbsence);
 }
 
 const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, undefined, { numeric: true });
@@ -334,8 +394,8 @@ export const listTimetableSubjects = query({
   },
 });
 
-function teacherLabel(ctx: ReadCtx, schoolId: Id<"schools">, id: Id<"users">) {
-  return ctx.db.get(id).then(row => row?.schoolId === schoolId && row.role === "teacher" ? getReadableUserName(row).displayName : null);
+function teacherLabel(ctx: ReadCtx, schoolId: Id<"schools">, id: Id<"users">, cache?: DisplaySlotCache) {
+  return getCachedUser(ctx, id, cache).then(row => row?.schoolId === schoolId && row.role === "teacher" ? getReadableUserName(row).displayName : null);
 }
 
 const slotOutput = v.object({
@@ -344,11 +404,14 @@ const slotOutput = v.object({
   teacherLabel: v.union(v.string(), v.null()), coverTeacherLabel: v.union(v.string(), v.null()),
 });
 
-async function displaySlot(ctx: ReadCtx, slot: Slot) {
+async function displaySlot(ctx: ReadCtx, slot: Slot, cache?: DisplaySlotCache) {
   const { schoolId } = slot;
   const [klass, subject, teacher, cover, needsCover] = await Promise.all([
-    ctx.db.get(slot.classId), ctx.db.get(slot.subjectId), teacherLabel(ctx, schoolId, slot.teacherId),
-    slot.coverTeacherId ? teacherLabel(ctx, schoolId, slot.coverTeacherId) : null, slotNeedsCover(ctx, slot),
+    cache ? memoizeMap(cache.classes, slot.classId, () => ctx.db.get(slot.classId)) : ctx.db.get(slot.classId),
+    cache ? memoizeMap(cache.subjects, slot.subjectId, () => ctx.db.get(slot.subjectId)) : ctx.db.get(slot.subjectId),
+    teacherLabel(ctx, schoolId, slot.teacherId, cache),
+    slot.coverTeacherId ? teacherLabel(ctx, schoolId, slot.coverTeacherId, cache) : null,
+    slotNeedsCover(ctx, slot, cache),
   ]);
   return { ...slot, needsCover,
     classLabel: klass?.schoolId === schoolId ? formatClassDisplayName(klass) : null,
@@ -368,6 +431,8 @@ export const getTimetableSlot = query({
   },
 });
 
+const DAY_ABSENCE_PREFETCH_LIMIT = 1_500;
+
 export const listDaySlots = query({
   args: { ...dayScope, paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(slotOutput),
@@ -375,9 +440,29 @@ export const listDaySlots = query({
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
     const { schoolId } = args;
-    const result = await ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_start_minute", (q) =>
-      q.eq("schoolId", schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
-    return { ...result, page: await Promise.all(result.page.map(slot => displaySlot(ctx, slot))) };
+    const [result, prefetchedAbsences] = await Promise.all([
+      ctx.db
+        .query("classTimetableSlots")
+        .withIndex("by_school_and_day_and_start_minute", (q) =>
+          q.eq("schoolId", schoolId).eq("day", args.day),
+        )
+        .paginate({ ...args.paginationOpts, maximumRowsRead: 100 }),
+      ctx.db
+        .query("teacherAbsenceDays")
+        .withIndex("by_school_and_day_and_teacher_id", (q) =>
+          q.eq("schoolId", schoolId).eq("day", args.day),
+        )
+        .take(DAY_ABSENCE_PREFETCH_LIMIT + 1),
+    ]);
+    const dayAbsences =
+      prefetchedAbsences.length <= DAY_ABSENCE_PREFETCH_LIMIT
+        ? new Map(prefetchedAbsences.map((row) => [row.teacherId, row]))
+        : undefined;
+    const cache = createDisplaySlotCache(dayAbsences);
+    return {
+      ...result,
+      page: await Promise.all(result.page.map((slot) => displaySlot(ctx, slot, cache))),
+    };
   },
 });
 

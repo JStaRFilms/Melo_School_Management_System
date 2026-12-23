@@ -5,8 +5,12 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { hasEffectiveCapability } from "@school/shared";
 import { workspaceControlClass, workspaceInputClass, WorkspaceProgressTrack } from "@school/ui";
 type LocalMutation = (args: Record<string, unknown>) => Promise<unknown>;
+
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const FALLBACK_REFRESH_MS = 5 * 60_000;
 
 const meterLabels = {
   ai_tokens: { name: "AI tokens", unit: "token" },
@@ -28,14 +32,27 @@ const eventLabels: Partial<Record<string, string>> = {
 export default function UsagePage() {
   const { workspaceAccess } = useAuth();
   const [readinessNow, setReadinessNow] = useState(() => Date.now());
-  useEffect(() => { const timer = window.setInterval(() => setReadinessNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   const schoolId = workspaceAccess?.state === "ready"
     ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
-  const allowed = useQuery(api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "finance.reports.view" } : "skip");
+  const allowed = workspaceAccess?.state === "ready"
+    ? hasEffectiveCapability(workspaceAccess, "finance.reports.view") : undefined;
   const args = schoolId && allowed ? { schoolId } : "skip";
   const meters = useQuery(api.functions.academic.metering.getUsageStatus, args);
   const entitlement = useQuery(api.functions.academic.usageEntitlements.getUsageWorkspace, schoolId && allowed ? { schoolId, now: readinessNow } : "skip");
+  const cycleStartAt = entitlement?.cycle?.startAt;
+  const cycleEndAt = entitlement?.cycle?.endAt;
+  useEffect(() => {
+    if (!schoolId || !allowed || entitlement === undefined) return;
+    const now = Date.now();
+    const candidates = [cycleStartAt, cycleEndAt].filter(
+      (boundary): boundary is number => typeof boundary === "number" && boundary > now,
+    );
+    const delay = candidates.length > 0
+      ? Math.min(Math.max(1_000, Math.min(...candidates) - now + 1_000), MAX_TIMEOUT_MS)
+      : FALLBACK_REFRESH_MS;
+    const timer = window.setTimeout(() => setReadinessNow(Date.now()), delay);
+    return () => window.clearTimeout(timer);
+  }, [allowed, cycleEndAt, cycleStartAt, entitlement, readinessNow, schoolId]);
   const requestException = useMutation("functions/academic/usageEntitlements:requestUsageException" as never) as unknown as LocalMutation;
   const allocatePool = useMutation("functions/academic/usageEntitlements:allocateGroupPoolToBranch" as never) as unknown as LocalMutation;
   const [allocationId, setAllocationId] = useState(() => crypto.randomUUID());

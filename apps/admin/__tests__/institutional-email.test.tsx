@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(), guard: vi.fn(), loadMore: vi.fn(), begin: vi.fn(), draftSave: vi.fn(), draftDiscard: vi.fn(), draftCommit: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
-  workspaceAccess: { state: "ready", branch: { schoolId: "school", status: "active" }, effectiveCapabilities: ["settings.domains.manage"],
-    compatibility: { mode: "canonical", permissionManaged: true, legacyRole: "admin", legacyUserId: "user", legacyDefaultSchoolId: "school" } },
+  workspaceAccess: mocks.allowed === undefined
+    ? undefined
+    : { state: "ready", branch: { schoolId: "school", status: "active" }, effectiveCapabilities: mocks.allowed ? ["settings.domains.manage"] : [],
+      compatibility: { mode: "canonical", permissionManaged: true, legacyRole: "admin", legacyUserId: "user", legacyDefaultSchoolId: "school" } },
   session: { user: { id: "account" } },
 }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "account" }) }));
@@ -78,7 +80,7 @@ beforeEach(() => {
 afterEach(cleanup);
 it("distinguishes permission loading, denied, data loading and empty states without exposing controls", () => {
   mocks.allowed = undefined; render(<EmailDomainsPage />);
-  expect(screen.getByText("Checking email permissions…")).toBeTruthy(); cleanup();
+  expect(screen.getByText("Checking email workspace access…")).toBeTruthy(); cleanup();
   mocks.allowed = false; render(<EmailDomainsPage />);
   expect(screen.getByRole("alert").textContent).toContain("access denied");
   expect(screen.queryByLabelText("Domain")).toBeNull(); cleanup();

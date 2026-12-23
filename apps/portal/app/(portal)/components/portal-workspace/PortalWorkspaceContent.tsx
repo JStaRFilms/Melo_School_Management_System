@@ -3,12 +3,12 @@ import {
   getUserFacingErrorMessage,
   InvoicePaymentInstructions,
   ReportCardDigitalView,
-  ReportCardPdfPrintView,
   ReportCardToolbar,
   ReportScoringPrintWarning,
   type ReportCardSheetData,
 } from "@school/shared";
 import { resolveGradeColor } from "@school/shared/exam-recording";
+import { usePortalBootstrap } from "@/PortalBootstrapContext";
 
 import type {
 PortalBillingData,
@@ -34,9 +34,35 @@ import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalI
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { ArrowRight,ChevronRight } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
 import { useEffect,useMemo,useRef,useState } from "react";
+
+const ReportCardPdfPrintView = dynamic(
+  () =>
+    import("@school/shared/components/ReportCardPdfPrintView").then(
+      (mod) => mod.ReportCardPdfPrintView
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        className="mx-auto max-w-4xl rounded-xl border border-ui-border bg-ui-surface p-6 text-sm text-ui-fg-muted"
+      >
+        Preparing printable report view…
+      </div>
+    ),
+  }
+);
+
+const PORTAL_HISTORY_QUERY_LIMIT = 8;
+const EVENTS_BUCKET_MS = 300_000;
+
+function getEventsBucket(timestamp: number) {
+  return Math.floor(timestamp / EVENTS_BUCKET_MS) * EVENTS_BUCKET_MS;
+}
 
 function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]) {
   if (state === "revoked") {
@@ -109,38 +135,37 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
   const searchParams = useSearchParams();
   const initializePortalPayment = useAction(api.functions.billing.initializePortalOnlinePayment);
 
+  const bootstrap = usePortalBootstrap();
   const studentId = searchParams.get("studentId");
   const sessionId = searchParams.get("sessionId");
   const termId = searchParams.get("termId");
   const resultKind = searchParams.get("resultKind");
   const unsupportedKind = resultKind !== null && resultKind !== "end_of_term";
   const showEvents = !unsupportedKind && (mode === "dashboard" || mode === "notifications");
-  const [now, setNow] = useState<number | null>(null);
+  const [eventsNow, setEventsNow] = useState<number>(() => getEventsBucket(Date.now()));
   useEffect(() => {
-    if (!showEvents) {
-      setNow(null);
+    if (!showEvents) return;
+    const currentBucket = getEventsBucket(Date.now());
+    if (currentBucket !== eventsNow) {
+      setEventsNow(currentBucket);
       return;
     }
-    const refresh = () => setNow(Date.now());
-    refresh();
-    const interval = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [showEvents]);
+    const nextBoundary = currentBucket + EVENTS_BUCKET_MS;
+    const delayMs = Math.max(1_000, nextBoundary - Date.now());
+    const timeout = window.setTimeout(() => {
+      setEventsNow(getEventsBucket(Date.now()));
+    }, delayMs);
+    return () => window.clearTimeout(timeout);
+  }, [showEvents, eventsNow]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
   const [billingNotice, setBillingNotice] = useState<{ message: string; reference?: string; studentId: string } | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const paymentInitializingRef = useRef(false);
 
-  const historyLimit = mode === "results" ? 8 : mode === "report-cards" ? 6 : 4;
-
   const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
     unsupportedKind ? "skip" : {
-      ...buildQueryArgs(studentId, sessionId, termId, historyLimit),
+      ...buildQueryArgs(studentId, sessionId, termId, PORTAL_HISTORY_QUERY_LIMIT),
       ...(mode === "billing" ? { omitAcademicContent: true as const } : {}),
     }
   );
@@ -158,9 +183,15 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
     (!studentId || workspace.selectedStudentId === studentId) &&
     (!sessionId || workspace.selectedSessionId === sessionId) &&
     (!termId || workspace.selectedTermId === termId);
-  const eventStudentId = matchesSelection && !selectionPending ? workspaceData?.selectedStudentId : null;
+  const bootstrapStudentId =
+    bootstrap && (!studentId || bootstrap.selectedStudentId === studentId)
+      ? bootstrap.selectedStudentId
+      : null;
+  const eventStudentId = !selectionPending
+    ? (bootstrapStudentId ?? (matchesSelection ? workspaceData?.selectedStudentId ?? null : null))
+    : null;
   const events = useQuery(api.functions.portal.listUpcomingEvents,
-    showEvents && eventStudentId && now !== null ? { studentId: eventStudentId, now } : "skip");
+    showEvents && eventStudentId ? { studentId: eventStudentId, now: eventsNow } : "skip");
 
   useEffect(() => {
     if (pendingSelection && pendingSelection.from !== selectionKey) setPendingSelection(null);
@@ -613,7 +644,7 @@ export function PortalReportCardLayout({
                   Full-term and narrative reports
                 </p>
                 <div className="grid gap-2">
-                  {workspace.history.map((item) => {
+                  {workspace.history.slice(0, 6).map((item) => {
                     const isActive =
                       item.sessionId === workspace.selectedSessionId &&
                       item.termId === workspace.selectedTermId;
