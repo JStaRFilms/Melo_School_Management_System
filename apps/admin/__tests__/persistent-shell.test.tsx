@@ -22,7 +22,7 @@ let path = "/admin/dashboard";
 const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   state: "ready",
   branch: { schoolId: "default", name: "Default School", slug: "default", status: "active" },
-  membership: null,
+  membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: false },
   displayTitle: null,
   effectiveCapabilities: [
     "settings.general.view",
@@ -145,6 +145,7 @@ describe("PersistentAdminShell", () => {
       ["/academic/students", <p key="students">Students</p>, true],
       ["/assessments/report-cards", <p key="reports">Report Cards</p>, true],
       ["/students/import", <p key="import">Import Students</p>, true],
+      ["/operations/agent-control", <p key="agent-control">Agent Control</p>, false],
       ["/admin/settings", <p key="settings">Settings</p>, false],
       ["/admin/dashboard", <p key="dashboard">Dashboard</p>, false],
     ];
@@ -178,6 +179,18 @@ describe("PersistentAdminShell", () => {
       </PersistentAdminShell>,
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("finds Agent Control from Operations and page search", () => {
+    path = "/operations/agent-control";
+    render(<PersistentAdminShell><p>Agent Control workspace</p></PersistentAdminShell>);
+    const nav = screen.getByRole("navigation", { name: "Primary workspace navigation" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Operations" }));
+    expect(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("link", { name: /Agent Control/ })).toHaveAttribute("href", path);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a page or record" }), { target: { value: "MCP" } });
+    expect(within(screen.getByRole("dialog", { name: "Search pages and records" })).getByRole("link", { name: /Agent Control/ })).toHaveAttribute("href", path);
   });
 
   it.each([

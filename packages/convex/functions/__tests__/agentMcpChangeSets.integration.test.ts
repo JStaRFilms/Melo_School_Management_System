@@ -94,6 +94,22 @@ async function setup({ auto = false, scored = false }: { auto?: boolean; scored?
   return { t, schoolId, otherSchoolId, operator, reviewer: reviewer.auth, teacherId, ownerAssignment, fixture, assignment, deactivate, client, readSets, getTarget, person };
 }
 
+test("Admin overview reports live proprietor, issuance, and Operations audit access for the selected school", async () => {
+  const f = await setup({ auto: true });
+  const overview = api.functions.agentControlCredentials.getAgentControlOverview;
+  const scope = { schoolId: f.schoolId };
+  await expect(f.operator.auth.query(overview, scope)).resolves.toEqual({ enabled: true, isProprietor: true, canIssueCredentials: true, canViewActivity: true });
+  await expect(f.reviewer.query(overview, scope)).resolves.toMatchObject({ isProprietor: false, canIssueCredentials: true, canViewActivity: true });
+  const { ownerAssignment } = f;
+  if (!ownerAssignment) throw new Error("Missing proprietor assignment");
+  await f.t.run(ctx => ctx.db.delete(ownerAssignment));
+  await expect(f.operator.auth.query(overview, scope)).resolves.toMatchObject({ isProprietor: false, canViewActivity: false });
+  await expect(f.operator.auth.query(adminApi.listAgentAuditEvents, { ...scope, ...page })).rejects.toThrow(/don’t have access|don't have access/);
+  vi.stubEnv("MELO_AGENT_MCP_ENABLED", "");
+  await expect(f.reviewer.query(overview, scope)).resolves.toMatchObject({ enabled: false, canIssueCredentials: false, canViewActivity: true });
+  await expect(f.reviewer.query(overview, { schoolId: f.otherSchoolId })).rejects.toThrow();
+});
+
 test("reviewed batches apply atomically and Undo restores exact rows; request replays do not repeat effects", async () => {
   const f = await setup();
   const client = await f.client();

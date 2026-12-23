@@ -9,6 +9,7 @@ import { operationDigest, requiredText } from "./admissionsOpsSupport";
 import { recordAuditEventHelper } from "./academic/audit";
 import { resolveMembershipForVerifiedIdentity } from "./academic/auth";
 import { evaluateEffectiveCapabilities, isMembershipProprietor, isPermissionManaged } from "./academic/rbac";
+import { canViewAgentAudit } from "./agentChangeSetAccess";
 import { availableMcpTools } from "./agentMcpTools";
 import { isSchoolModuleEnabledForSchool } from "./foundation/moduleAccess";
 
@@ -80,6 +81,23 @@ async function requireActor(ctx: QueryCtx, { schoolId, branchId }: Infer<typeof 
   const membership = await ctx.db.get(actor.membershipId);
   return { ...actor, issuerIdentity, isProprietor: Boolean(membership && await isMembershipProprietor(ctx, membership)) };
 }
+
+export const getAgentControlOverview = query({
+  args: scope,
+  returns: v.object({ enabled: v.boolean(), isProprietor: v.boolean(), canIssueCredentials: v.boolean(), canViewActivity: v.boolean() }),
+  handler: async (ctx, args) => {
+    const actor = await requireActor(ctx, args);
+    const enabled = agentMcpEnabled();
+    const effectiveCapabilities = await evaluateEffectiveCapabilities(ctx, actor.membershipId);
+    const billingEnabled = enabled && await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "billing");
+    return {
+      enabled,
+      isProprietor: actor.isProprietor,
+      canIssueCredentials: enabled && availableMcpTools(["read", "academics", "people", "finance", "operations"], effectiveCapabilities, billingEnabled).length > 0,
+      canViewActivity: await canViewAgentAudit(ctx, { membershipId: actor.membershipId, effectiveCapabilities }),
+    };
+  },
+});
 
 const issueInput = v.object(issueArgs);
 async function reviewIssue(ctx: QueryCtx, args: Infer<typeof issueInput>) {
