@@ -485,7 +485,7 @@ export const upsertAssessmentRecordsBulk = mutation({
       throw new ConvexError("Unauthorized");
     }
 
-    const [aggregation, editingPolicy, settings, gradingBandsResult, activeSession] =
+    const [aggregation, editingPolicy, settings, gradingBandsResult, activeSession, offering] =
       await Promise.all([
         getActiveAggregationByUmbrellaSubject(ctx, {
           schoolId,
@@ -501,8 +501,11 @@ export const upsertAssessmentRecordsBulk = mutation({
         // Use the same effective local/inherited policy as previews and issued reports.
         resolveEffectiveGradingBands(ctx, schoolId),
         getActiveSession(ctx, schoolId),
+        ctx.db.query("classSubjects").withIndex("by_class_and_subject", q =>
+          q.eq("classId", args.classId).eq("subjectId", args.subjectId)).first(),
       ]);
 
+    if (offering?.schoolId === schoolId && offering.inactive) throw new ConvexError("This subject is inactive in this class.");
     if (aggregation) {
       throw new ConvexError(
         "This subject is derived from component subjects and cannot be entered directly."

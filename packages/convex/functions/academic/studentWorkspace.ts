@@ -119,7 +119,7 @@ async function classSetup(ctx: QueryCtx, klass: Doc<"classes">, session: Doc<"ac
 
 async function loadOfferedSubjects(ctx: QueryCtx, classId: Id<"classes">, schoolId: Id<"schools">, read: MembershipRead) {
   const offerings = await read(ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", classId)), 200);
-  const subjects = await Promise.all([...new Set(offerings.filter(row => row.schoolId === schoolId).map(row => row.subjectId))]
+  const subjects = await Promise.all([...new Set(offerings.filter(row => row.schoolId === schoolId && !row.inactive).map(row => row.subjectId))]
     .map(id => ctx.db.get(id)));
   return new Set(subjects.flatMap(subject => subject?.schoolId === schoolId && !subject.isArchived ? [subject._id] : []));
 }

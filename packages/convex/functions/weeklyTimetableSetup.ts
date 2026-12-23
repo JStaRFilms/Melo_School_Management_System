@@ -31,7 +31,7 @@ export async function classOfferings(ctx: ReadCtx, { schoolId, classId }: ClassS
   const sessionTeacher = activeSession && await ctx.db.query("classSessionFormTeachers").withIndex("by_class_and_session", (q) =>
     q.eq("classId", classId).eq("sessionId", activeSession._id)).unique();
   const formTeacherId = sessionTeacher?.schoolId === schoolId ? sessionTeacher.formTeacherId : classRow.formTeacherId;
-  const schoolOfferings = offerings.filter((row) => row.schoolId === schoolId);
+  const schoolOfferings = offerings.filter((row) => row.schoolId === schoolId && !row.inactive);
   const schoolAssignments = assignments.filter((row) => row.schoolId === schoolId);
   const teacherIds = new Set([
     ...schoolOfferings.flatMap((row) => row.teacherId ? [row.teacherId] : []),

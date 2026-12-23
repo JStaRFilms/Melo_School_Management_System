@@ -2055,6 +2055,8 @@ export default defineSchema({
     schoolId: v.id("schools"),
     classId: v.id("classes"),
     subjectId: v.id("subjects"),
+    // Keep the offering ID and historical links when it is taken out of use.
+    inactive: v.optional(v.boolean()),
     teacherId: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),

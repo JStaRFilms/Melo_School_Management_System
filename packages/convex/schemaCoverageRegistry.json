@@ -1327,6 +1327,150 @@
     "storage": {},
     "shape": "1549:aaf549c:a90a74ba"
   },
+  "agentChangeSets": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned Agent Control change sets and bounded undo snapshots. Purge and demo reset remove them by school.",
+    "references": [
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "credentialId",
+        "target": "agentMcpCredentials",
+        "optional": false
+      },
+      {
+        "path": "decision.membershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "decision.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "linkedApprovalRequestId",
+        "target": "approvalRequests",
+        "optional": true
+      },
+      {
+        "path": "operations[].classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "operations[].invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      },
+      {
+        "path": "operations[].subjectId",
+        "target": "subjects",
+        "optional": false
+      },
+      {
+        "path": "operations[].targetSubjectId",
+        "target": "subjects",
+        "optional": false
+      },
+      {
+        "path": "operations[].teacherId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "requestedByMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "requestedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "rollbackSnapshot.steps[].before.formTeacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].before.teacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].before.updatedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].formTeacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "assessmentRecords",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "classSessionFormTeachers",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "classSubjects",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "teacherAssignments",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].subjectId",
+        "target": "subjects",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].teacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].updatedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "undo.membershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "undo.personId",
+        "target": "persons",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "7980:a7fa0f54:676f7fac"
+  },
   "agentCoverCredentials": {
     "ownership": "direct-indexed",
     "reason": "School-owned revocable Class Cover credential hashes, with no plaintext secrets; indexed tenant purge and demo reset.",
@@ -2393,7 +2537,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "460:d2c06c5:83965c45"
+    "shape": "520:94ac8440:e74037d0"
   },
   "commercialContractChoices": {
     "ownership": "direct-indexed",

@@ -272,10 +272,14 @@ export async function calculateLiveReportCard(
   const selectionDocsForClass = sessionSelectionDocs.filter(
     (selection) => String(selection.classId) === String(reportCardClassId)
   );
-  const explicitSubjectIds =
-    selectionDocsForClass.length > 0
-      ? selectionDocsForClass.map((selection) => String(selection.subjectId))
-      : classSubjectDocs.map((classSubject) => String(classSubject.subjectId));
+  const inactive = new Set(classSubjectDocs.filter(row => row.schoolId === school._id && row.inactive).map(row => row.subjectId));
+  // Retiring an offering must not hide a student's existing scores from reports.
+  const recorded = new Set([...allSessionRecords, ...historicalTermTotals, ...manualAdjustments]
+    .filter(row => row.classId === reportCardClassId && (row.termId === term._id || useCumulativeAnnualMode))
+    .map(row => row.subjectId));
+  const explicitSubjectIds = (selectionDocsForClass.length > 0 ? selectionDocsForClass : classSubjectDocs)
+    .filter(row => !inactive.has(row.subjectId) || recorded.has(row.subjectId))
+    .map(row => String(row.subjectId));
   const effectiveSubjectIds = deriveEffectiveSubjectSelectionIds({
     explicitSubjectIds,
     aggregations,

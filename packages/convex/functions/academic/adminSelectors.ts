@@ -112,7 +112,7 @@ export const getSubjectsByClass = query({
     ]);
 
     const subjects = await Promise.all(
-      offerings.map((offering: any) => ctx.db.get(offering.subjectId))
+      offerings.filter(offering => !offering.inactive).map(offering => ctx.db.get(offering.subjectId))
     );
 
     return subjects
