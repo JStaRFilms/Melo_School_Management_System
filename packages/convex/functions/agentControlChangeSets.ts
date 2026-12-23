@@ -57,12 +57,9 @@ export const listChangeSets = query({
       : ctx.db.query("agentChangeSets").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
     const page = await source.order("desc").filter(q => args.domain ? q.eq(q.field("domain"), args.domain) : true).paginate(boundedPage(args.paginationOpts));
     return { ...page, page: page.page.filter(row => visibleChangeSet(row, actor) && allowed(row.operations)).map(row => {
-      // Keep inbox reads O(page); previewUndoChangeSet, getChangeSetDetail, and undoChangeSet run the full live dependency recheck.
+      // Keep inbox reads O(page): report only snapshot presence here; live canUndo/undoBlockedReason live in previewUndoChangeSet, getChangeSetDetail, and undoChangeSet.
       const hasRollbackSnapshot = row.status === "applied" && !!row.rollbackSnapshot?.steps.length;
-      return { ...changeSetSummary(row, actor), hasRollbackSnapshot, canUndo: hasRollbackSnapshot,
-        undoBlockedReason: hasRollbackSnapshot ? null : row.linkedApprovalRequestId
-          ? "Finance reviews and reverses reductions through its own approval process."
-          : row.status === "applied" ? "This change set has no changes to undo." : "Only applied change sets can be undone." };
+      return { ...changeSetSummary(row, actor), hasRollbackSnapshot };
     }) };
   },
 });
