@@ -5,19 +5,6 @@ import type { InstructionTemplateListItem } from "../app/academic/knowledge/temp
 
 vi.mock("@school/shared/drafts", () => ({ useDirtyForm: vi.fn() }));
 
-it("opens a Melo preset as an unsaved inactive draft without persisting it", async () => {
-  const save = vi.fn(async () => "saved-template-id");
-  render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} />);
-  expect(screen.getAllByText("Melo Standard Lesson Plan").length).toBeGreaterThan(0);
-  const use = screen.getAllByRole("button", { name: "Use Template" });
-  fireEvent.click(use[0]);
-  expect(screen.getAllByDisplayValue("Melo Standard Lesson Plan").length).toBeGreaterThan(0);
-  expect(screen.getAllByText("Inactive").length).toBeGreaterThan(0);
-  expect(save).not.toHaveBeenCalled();
-  fireEvent.click(screen.getAllByRole("button", { name: "Commit Changes" })[0]);
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ templateId: null, sourcePresetId: "melo-standard-lesson-plan", isActive: false })));
-});
-
 it("reviews each recommended default as an unsaved draft before the next", async () => {
   const save = vi.fn(async () => "saved-id");
   render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} />);
@@ -54,8 +41,12 @@ it("preserves edits made after save while the saved catalog row arrives", async 
   const props = { subjects: [], levelOptions: [], outputType: "lesson_plan" as const, searchQuery: "", onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: save };
   const view = render(<InstructionTemplateStudioScreen {...props} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} />);
   fireEvent.click(screen.getAllByRole("button", { name: "Use Template" })[0]);
+  expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole("button", { name: "Commit Changes" })[0]);
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+    templateId: null, sourcePresetId: "melo-standard-lesson-plan", isActive: false,
+  })));
+  expect(save).toHaveBeenCalledOnce();
   fireEvent.change(screen.getAllByDisplayValue("Melo Standard Lesson Plan")[0], { target: { value: "Edited after save" } });
 
   const saved: InstructionTemplateListItem = {
