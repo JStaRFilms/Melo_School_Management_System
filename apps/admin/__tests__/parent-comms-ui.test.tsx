@@ -85,9 +85,6 @@ vi.mock("../app/admin/settings/components/SchoolReportAssets", () => ({
   SCHOOL_IMAGE_TYPES: ["image/png"],
   SchoolReportAssets: () => null,
 }));
-vi.mock("../app/admin/settings/components/SchoolReportTemplatePicker", () => ({
-  SchoolReportTemplatePicker: () => null,
-}));
 vi.mock("../app/admin/group/GroupBranding", () => ({
   BranchBrandingEditor: () => null,
 }));
@@ -585,10 +582,13 @@ describe("Parent Comms & Scheduled Release UI", () => {
     mocks.capabilities = ["settings.general.edit"];
     view.rerender(<SchoolSettingsPage />);
     expect(input).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Classic Academic/i })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Modern Editorial/i })).toBeDisabled();
     if (!desktopSave) throw new Error("Missing desktop Save settings button");
     fireEvent.click(desktopSave);
     await waitFor(() => expect(mocks.updateProfile.mock.calls).toHaveLength(4));
     expect(mocks.updateProfile.mock.lastCall?.[0]).not.toHaveProperty("reportAuthorityTitle");
+    expect(mocks.updateProfile.mock.lastCall?.[0]?.reportCardTemplateId).toBeUndefined();
   });
 
   it("hides CommunicationsSettingsCard for branding-only users and rejects nonexistent DST wall-clock times", () => {

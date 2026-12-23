@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { render, screen } from "@testing-library/react";
 import AdminManagementPage from "../app/admin/page";
+import AuditPage from "../app/admin/audit/page";
 
 const mocks = vi.hoisted(() => ({
   capabilities: ["staff.list.view"] as string[],
@@ -10,10 +11,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (reference: string | FunctionReference<"query">) =>
-    (typeof reference === "string" ? reference : getFunctionName(reference)).includes("listSchoolAdmins")
-      ? { viewerUserId: "viewer", leadAdmin: null, admins: [] }
-      : [],
+  useQuery: (reference: string | FunctionReference<"query">) => {
+    const name = typeof reference === "string" ? reference : getFunctionName(reference);
+    if (name.endsWith(":hasViewerCapability")) return false;
+    if (name.endsWith(":listSchoolAdmins")) return { viewerUserId: "viewer", leadAdmin: null, admins: [] };
+    return [];
+  },
+  useConvex: vi.fn(),
+  useMutation: vi.fn(),
+  usePaginatedQuery: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({
@@ -99,4 +105,14 @@ it("shows the school-group link only with group audit authority", () => {
     "href",
     "/admin/group",
   );
+});
+
+it("does not advertise cross-governance routes in Audit without their capabilities", () => {
+  mocks.capabilities = ["audit.branch.view"];
+  const view = render(<AuditPage />);
+  const related = ["Administration", "School group", "Permissions"];
+  for (const name of related) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+  mocks.capabilities.push("audit.group.view", "staff.list.view", "staff.permissions.manage");
+  view.rerender(<AuditPage />);
+  for (const name of related) expect(screen.getByRole("link", { name })).toBeVisible();
 });

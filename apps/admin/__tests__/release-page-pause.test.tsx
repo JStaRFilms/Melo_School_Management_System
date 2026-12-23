@@ -135,6 +135,33 @@ describe("release page selectors", () => {
     rerender(<ClassReleasePage />);
     expect(screen.getByText("Example School / Year 2 / 2027 / Second · Full-Term Report Card")).toBeInTheDocument();
   });
+  it("requires a reason and acknowledgement before pausing and retains a failed resume", async () => {
+    mocks.context.mockReturnValue({ ...school, canExclude: true, releasesPaused: false });
+    mocks.pause.mockResolvedValueOnce({ releasesPaused: true }).mockRejectedValueOnce(new Error("Permission denied"));
+    const view = render(<ClassReleasePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Pause releases" }));
+    const confirm = screen.getByRole("button", { name: "Confirm pause" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Class roster needs review" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I confirm this change/ }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mocks.pause).toHaveBeenCalledWith({ schoolId: "school", releasesPaused: true, reason: "Class roster needs review" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm pause" })).not.toBeInTheDocument());
+
+    mocks.context.mockReturnValue({ ...school, canExclude: true, releasePauseReason: "Class roster needs review" });
+    view.rerender(<ClassReleasePage />);
+    expect(screen.getByText(/Published reports remain visible to families/)).toBeInTheDocument();
+    expect(screen.getByText(/Latest pause reason: Class roster needs review/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resume releases" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Roster review completed" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /I confirm this change/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm resume" }));
+    expect(await screen.findByText("Permission denied")).toBeInTheDocument();
+    expect(mocks.pause).toHaveBeenLastCalledWith({ schoolId: "school", releasesPaused: false, reason: "Roster review completed" });
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Roster review completed");
+    expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
+  });
   it("uses the selected non-default branch for selectors and pause, then drops the old tuple on switch", async () => {
     mocks.schoolId = "branch-b";
     mocks.context.mockImplementation((args: { schoolId: string }) => ({ ...school, schoolId: args.schoolId,
