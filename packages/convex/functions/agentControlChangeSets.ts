@@ -7,7 +7,8 @@ import { agentChangeDomain, agentChangeStatus } from "../schema/v2AgentControl";
 import { requiredText } from "./admissionsOpsSupport";
 import { restoreAcademicSteps } from "./agentChangeSetAcademics";
 import { adminChangeActor, auditChangeSet, canViewAgentAudit, changeSetAccess, changeSetSummary, projectChangeSetOperations, visibleChangeSet, type ChangeSet } from "./agentChangeSetAccess";
-import { applyAcademicReview, buildChangeReview, financeInput, undoBlockedReason } from "./agentChangeSetReview";
+import { applyChangeReview, buildChangeReview, financeInput, undoBlockedReason } from "./agentChangeSetReview";
+import { isCreatedStep, undoCreatedRecords } from "./agentChangeSetSetupUndo";
 
 const scope = { schoolId: v.id("schools"), branchId: v.optional(v.id("schools")) };
 const target = { ...scope, changeSetId: v.id("agentChangeSets") };
@@ -35,6 +36,7 @@ const isPending = (row: ChangeSet) => row.status === "pending_approval";
 const missingStaff = "A linked staff account is required to apply this change set.";
 function needsStaffAccount(row: ChangeSet) {
   return row.operations.some(op => op.kind === "assign_class_form_teacher" || op.kind === "propose_invoice_reduction" ||
+    op.kind === "create_fee_plan_draft" ||
     (op.kind === "deactivate_class_subject" && op.scoreHandling === "move_scores"));
 }
 
@@ -70,7 +72,7 @@ export const getChangeSetDetail = query({
     const now = reviewTime(row, args.asOf);
     const freshness = isPending(row) ? await approveReview(ctx, row, now) : { stale: false, staleReasons: [] };
     const reason = await undoBlockedReason(ctx, row, now);
-    return { ...changeSetSummary(row, actor), operations: projectChangeSetOperations(row, actor), previewDigest: row.previewSummary.previewDigest,
+    return { ...changeSetSummary(row, actor), operations: await projectChangeSetOperations(ctx, row, actor), previewDigest: row.previewSummary.previewDigest,
       previewedAt: row.previewSummary.previewedAt, linkedApprovalRequestId: row.linkedApprovalRequestId ?? null,
       stale: freshness.stale, staleReasons: freshness.staleReasons,
       perOperation: "review" in freshness ? freshness.review.perOperation : [],
@@ -119,7 +121,7 @@ export const approveChangeSet = mutation({
         reason: op.reason, idempotencyKey: `change-set:${row._id}`,
       });
     }
-    const rollbackSnapshot = review.summary.reversible ? await applyAcademicReview(ctx, row, review, actor.userId, now) : undefined;
+    const rollbackSnapshot = review.summary.reversible ? await applyChangeReview(ctx, row, review, actor, now) : undefined;
     await ctx.db.patch(row._id, { decision: { kind: "approved", at: now, reason, idempotencyKey,
       personId: actor.personId, membershipId: actor.membershipId }, status: "applied", appliedAt: now, rollbackSnapshot, linkedApprovalRequestId });
     await auditChangeSet(ctx, actor, row, "approve", true);
@@ -171,6 +173,7 @@ export const undoChangeSet = mutation({
       await auditChangeSet(ctx, actor, row, "undo", false);
       return { ok: false as const, undoBlockedReason: blocked ?? "There are no changes to undo." };
     }
+    await undoCreatedRecords(ctx, row.rollbackSnapshot.steps.filter(isCreatedStep), actor.userId);
     await restoreAcademicSteps(ctx, row.rollbackSnapshot.steps);
     await ctx.db.patch(row._id, { status: "undone", undo: { at: now, reason, idempotencyKey,
       personId: actor.personId, membershipId: actor.membershipId } });

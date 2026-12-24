@@ -117,7 +117,7 @@ async function findTeacherByEmailRecords(
     .take(2);
 }
 
-function normalizeClassLevel(level: string) {
+export function normalizeClassLevel(level: string) {
   const normalized = normalizeHumanName(level);
   if (!normalized) {
     throw new ConvexError("Class level is required");

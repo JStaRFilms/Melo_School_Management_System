@@ -105,7 +105,7 @@ export const dispatchMcp = internalMutation({
       execution = isChangeTool(tool) ? await executeChangeTool(ctx, credential._id, tool, args, now)
         : await ctx.runQuery(internal.functions.agentMcpTools.executeMcpRead, {
           schoolId: actor.schoolId, branchId: credential.branchId, executionMode: credential.executionMode,
-          scopes: credential.scopes, effectiveCapabilities: actor.effectiveCapabilities, tool, argsJson: JSON.stringify(args),
+          scopes: credential.scopes, effectiveCapabilities: actor.effectiveCapabilities, tool, argsJson: JSON.stringify(args), now,
         });
     } catch {
       await auditMcp(ctx, credential, `agent_mcp.tool.${tool}`, "failed", "An Agent Control tool could not complete.");

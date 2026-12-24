@@ -6,7 +6,8 @@ import { agentChangeOperation } from "../schema/v2AgentControl";
 import { operationDigest, requiredText } from "./admissionsOpsSupport";
 import { activeMcpCredentialActor } from "./agentControlCredentials";
 import { canAccessOperation, changeSetAccess, changeSetSummary, operationAccess, visibleChangeSet, type ChangeActor, type Operation } from "./agentChangeSetAccess";
-import { applyAcademicReview, buildChangeReview, maxChangeOperations, validateBatch } from "./agentChangeSetReview";
+import { applyChangeReview, buildChangeReview, maxChangeOperations, validateBatch } from "./agentChangeSetReview";
+import { maxDraftFeeItems } from "./agentChangeSetSetup";
 import { pageCursor, pageOptions, type McpArgs, type Scope } from "./agentMcpReadSupport";
 
 type Result = { ok: true; dataJson: string } | { ok: false; message: string; code?: "stale_preview" | "conflict" };
@@ -20,6 +21,11 @@ function jsonField(field: ValidatorJSON): object {
     case "number": return { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
     case "literal": return { const: field.value };
     case "union": return { anyOf: field.value.map(jsonField) };
+    case "boolean": return { type: "boolean" };
+    case "array": return { type: "array", items: jsonField(field.value), minItems: 1, maxItems: maxDraftFeeItems };
+    case "object": return { type: "object", additionalProperties: false,
+      properties: Object.fromEntries(Object.entries(field.value).map(([name, entry]) => [name, jsonField(entry.fieldType)])),
+      required: Object.entries(field.value).filter(([, entry]) => !entry.optional).map(([name]) => name) };
     default: throw new Error("Unsupported change set input field");
   }
 }
@@ -59,6 +65,29 @@ function requireId<T extends TableNames>(ctx: QueryCtx, table: T, raw: unknown):
   if (!id) throw new ConvexError("Invalid record reference.");
   return id;
 }
+function operationText(value: unknown, label: string) {
+  if (typeof value !== "string") throw new ConvexError(`${label} is required.`);
+  return requiredText(value, label, 240);
+}
+
+function positiveInteger(value: unknown) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
+    throw new ConvexError("Enter a positive whole number.");
+  return value;
+}
+
+type FeeItem = Extract<Operation, { kind: "create_fee_plan_draft" }>["lineItems"][number];
+function readFeeItem(value: unknown): FeeItem {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key =>
+    !["label", "amountMinor", "category", "isOptional"].includes(key))) throw new ConvexError("Invalid fee item.");
+  const item: McpArgs = { ...value };
+  const { category, isOptional } = item;
+  if ((category !== undefined && category !== "tuition" && category !== "boarding" && category !== "transport" &&
+      category !== "exam" && category !== "activity" && category !== "other") ||
+      (isOptional !== undefined && typeof isOptional !== "boolean")) throw new ConvexError("Invalid fee item.");
+  return { label: operationText(item.label, "Fee item name"), amountMinor: positiveInteger(item.amountMinor), category, isOptional };
+}
+
 function readOperation(ctx: QueryCtx, value: unknown): Operation {
   if (!value || typeof value !== "object" || Array.isArray(value) || !("kind" in value)) throw new ConvexError("Invalid change operation.");
   const row: McpArgs = { ...value };
@@ -70,12 +99,22 @@ function readOperation(ctx: QueryCtx, value: unknown): Operation {
       throw new ConvexError("Provide a positive amount in kobo and a reason.");
     return { kind, invoiceId: requireId(ctx, "studentInvoices", row.invoiceId), amountMinor: row.amountMinor, reason: requiredText(row.reason, "Reason", 240) };
   }
+  if (kind === "create_subject") return { kind, name: operationText(row.name, "Subject name"), code: operationText(row.code, "Subject code") };
+  if (kind === "create_class") return { kind, name: operationText(row.name, "Class name"), level: operationText(row.level, "Class level"),
+    capacity: row.capacity === undefined ? undefined : positiveInteger(row.capacity) };
+  if (kind === "create_fee_plan_draft") {
+    if (!Array.isArray(row.lineItems) || !row.lineItems.length || row.lineItems.length > maxDraftFeeItems) throw new ConvexError("Invalid fee items.");
+    return { kind, name: operationText(row.name, "Fee plan name"), currency: operationText(row.currency, "Currency"), lineItems: row.lineItems.map(readFeeItem) };
+  }
   const classId = requireId(ctx, "classes", row.classId);
+  if (kind === "create_student_record") return { kind, classId, name: operationText(row.name, "Student name"),
+    admissionNumber: operationText(row.admissionNumber, "Admission number"),
+    familyId: row.familyId === undefined ? undefined : requireId(ctx, "families", row.familyId) };
   if (kind === "assign_class_form_teacher") return { kind, classId, teacherId: requireId(ctx, "users", row.teacherId) };
   const subjectId = requireId(ctx, "subjects", row.subjectId);
   if (kind === "assign_subject_teacher" || kind === "upsert_staff_subject_assignment")
     return { kind, classId, subjectId, teacherId: requireId(ctx, "users", row.teacherId) };
-  if (kind === "reactivate_class_subject") return { kind, classId, subjectId };
+  if (kind === "reactivate_class_subject" || kind === "create_class_subject_offering") return { kind, classId, subjectId };
   if (kind === "deactivate_class_subject") {
     const { scoreHandling } = row;
     if (scoreHandling === "move_scores") return { kind, classId, subjectId, scoreHandling, targetSubjectId: requireId(ctx, "subjects", row.targetSubjectId) };
@@ -133,7 +172,7 @@ export const submitChangeSet = internalMutation({
       title, domain, operations, previewSummary: { ...review.summary, previewedAt: now },
       status: appliedAutomatically ? "applied" as const : "pending_approval" as const, appliedAutomatically, idempotencyKey,
       appliedAt: appliedAutomatically ? now : undefined };
-    const rollbackSnapshot = appliedAutomatically ? await applyAcademicReview(ctx, row, review, actor.userId, now) : undefined;
+    const rollbackSnapshot = appliedAutomatically ? await applyChangeReview(ctx, row, review, actor, now) : undefined;
     const changeSetId = await ctx.db.insert("agentChangeSets", { ...row, rollbackSnapshot });
     return ok({ ...changeSetSummary({ ...row, _id: changeSetId, _creationTime: now }, actor), replayed: false });
   },

@@ -16,7 +16,7 @@ const rateModules = import.meta.glob("../../node_modules/@convex-dev/rate-limite
 const adminApi = api.functions.agentControlChangeSets;
 const time = { createdAt: 1, updatedAt: 1 };
 const caps: PermissionCapability[] = ["academic.classes.manage", "academic.subjects.manage", "academic.assessments.adjust", "staff.assignments.manage",
-  "finance.waivers.request", "finance.waivers.approve", "finance.reports.view", "audit.branch.view"];
+  "finance.waivers.request", "finance.waivers.approve", "finance.reports.view", "finance.fee_plans.manage", "enrollment.intakes.manage", "audit.branch.view"];
 const page = { paginationOpts: { cursor: null, numItems: 10 } };
 const denied = { error: { code: -32602 } };
 const toolResult = (data: object) => ({ result: { isError: false, structuredContent: data } });
@@ -290,6 +290,159 @@ test("stale submission and approval never change records; rejection is idempoten
   expect(await f.reviewer.mutation(adminApi.rejectChangeSet, reject)).toEqual({ replayed: true });
   expect(await client.call("get_change_set", { changeSetId: target.changeSetId })).toMatchObject(toolResult({ status: "rejected" }));
   expect(await f.t.run(ctx => ctx.db.get(f.fixture.offeringId))).not.toHaveProperty("teacherId");
+});
+
+test("auto-applies class and subject setup, stores capacity on the active session, and undoes only unused records", async () => {
+  const f = await setup({ auto: true });
+  const c = await f.client();
+  const subject = { kind: "create_subject", name: "Visual Arts", code: "ART" } as const;
+  const klass = { kind: "create_class", name: "Primary 4", level: "pri", capacity: 12 } as const;
+  expect(await c.preview([subject, klass])).toMatchObject(toolResult({ eligibleForAutoApply: true, alwaysRequiresApproval: false, blockingConflicts: [] }));
+  expect(await c.call("preview_change_set", { operations: [{ ...klass, capacity: 0 }] })).toMatchObject(denied);
+  expect(await f.t.run(ctx => ctx.db.query("classSeatCapacities").take(1))).toEqual([]);
+  const submission = await c.prepare([subject, klass]);
+  expect(await c.submit(submission)).toMatchObject(toolResult({ status: "applied", appliedAutomatically: true }));
+  expect(await c.submit(submission)).toMatchObject(toolResult({ status: "applied", replayed: true }));
+  const [change] = await f.readSets();
+  const created = change.rollbackSnapshot?.steps;
+  const subjectStep = created?.find(step => step.kind === "created_subject");
+  const classStep = created?.find(step => step.kind === "created_class");
+  if (!subjectStep || !classStep?.capacityId) throw new Error("Setup records were not captured for Undo");
+  const { capacityId } = classStep;
+  expect(await f.t.run(({ db }) => db.get(capacityId))).toMatchObject({ schoolId: f.schoolId, classId: classStep.id,
+    academicSessionId: f.fixture.sessionId, seatLimit: 12 });
+  expect(await c.preview([{ ...subject, name: "visual   arts", code: "art" }])).toMatchObject(toolResult({ skippedOperationCount: 1, blockingConflicts: [] }));
+  expect(await c.preview([{ ...subject, name: "Drawing", code: "art" }, { ...klass, name: "PRIMARY 4", level: "Primary" }]))
+    .toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ kind: subject.kind }), expect.objectContaining({ kind: klass.kind })] }));
+  const unrelatedClass = f.fixture.classId;
+  const dependent = await f.t.run(ctx => ctx.db.insert("classSubjects", { schoolId: f.schoolId, classId: unrelatedClass, subjectId: subjectStep.id, ...time }));
+  const target = await f.getTarget();
+  const undo = { ...target, idempotencyKey: "undo-setup" };
+  await expect(f.reviewer.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: false, undoBlockedReason: expect.stringMatching(/subject has linked records/i) });
+  await f.t.run(ctx => ctx.db.delete(dependent));
+  const assigned = await f.t.run(ctx => ctx.db.insert("classSessionFormTeachers", { schoolId: f.schoolId, classId: classStep.id,
+    sessionId: f.fixture.sessionId, formTeacherId: f.teacherId, updatedBy: f.teacherId, ...time }));
+  await expect(f.reviewer.query(adminApi.previewUndoChangeSet, target)).resolves.toMatchObject({ canUndo: false, undoBlockedReason: expect.stringMatching(/class has linked records/i) });
+  await f.t.run(ctx => ctx.db.delete(assigned));
+  await expect(f.reviewer.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: true });
+  expect(await f.t.run(({ db }) => Promise.all([db.get(subjectStep.id), db.get(classStep.id), db.get(capacityId)]))).toEqual([null, null, null]);
+});
+
+test("offering creation requires both capabilities and refuses existing, inactive or foreign links; a recorded zero blocks Undo", async () => {
+  const f = await setup({ auto: true });
+  const c = await f.client();
+  const { classId, subjectId, offeringId, score } = f.fixture;
+  const op = { kind: "create_class_subject_offering", classId, subjectId } as const;
+  expect(await c.preview([op])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ message: expect.stringMatching(/already has/) })] }));
+  await f.t.run(ctx => ctx.db.patch(offeringId, { inactive: true }));
+  expect(await c.preview([op])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ message: expect.stringContaining("reactivate_class_subject") })] }));
+  const foreignSubject = await f.t.run(ctx => ctx.db.insert("subjects", { schoolId: f.otherSchoolId, name: "Art", code: "ART", ...time }));
+  expect(await c.preview([{ ...op, subjectId: foreignSubject }])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ kind: op.kind })] }));
+  await f.t.run(ctx => ctx.db.delete(offeringId));
+  const args = await c.prepare([op]);
+  const reviewerWithoutSubjects = await f.person("class-only", f.schoolId, ["academic.classes.manage"]);
+  expect(await c.submit(args)).toMatchObject(toolResult({ status: "applied", appliedAutomatically: true }));
+  await expect(reviewerWithoutSubjects.auth.query(adminApi.getChangeSetDetail, await f.getTarget())).rejects.toThrow(/not found/);
+  const target = await f.getTarget();
+  const undo = { ...target, idempotencyKey: "undo-offering" };
+  const scoreId = await f.t.run(ctx => ctx.db.insert("assessmentRecords", score));
+  await expect(f.reviewer.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: false, undoBlockedReason: expect.stringMatching(/offering has linked records/i) });
+  await f.t.run(ctx => ctx.db.delete(scoreId));
+  await expect(f.reviewer.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: true });
+  expect(await f.t.run(ctx => ctx.db.query("classSubjects").withIndex("by_class_and_subject", q => q.eq("classId", classId).eq("subjectId", subjectId)).first())).toBeNull();
+});
+
+test("draft fee plans require Admin approval and write no bills, applications or ledger entries", async () => {
+  const f = await setup({ auto: true });
+  const c = await f.client();
+  const draft: Operation = { kind: "create_fee_plan_draft", name: "Autumn fees", currency: "NGN",
+    lineItems: [{ label: "Tuition", amountMinor: 205_025, category: "tuition" }] };
+  expect(await c.preview([draft])).toMatchObject(toolResult({ alwaysRequiresApproval: true, eligibleForAutoApply: false, reversible: true }));
+  expect(await c.preview([{ ...draft, currency: "USD" }])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ message: expect.stringMatching(/currency/) })] }));
+  for (const badItem of [{ label: "Tuition", amountMinor: 1.5 }, { ...draft.lineItems[0], bankAccountId: "not-an-input" }])
+    expect(await c.call("preview_change_set", { operations: [{ ...draft, lineItems: [badItem] }] })).toMatchObject(denied);
+  const companion = { kind: "create_subject", name: "History", code: "HIS" } as const;
+  const key = "draft";
+  const submitted = await c.submit(await c.prepare([draft, companion], key, "Private 205025 draft details"));
+  expect(submitted).toMatchObject(toolResult({ status: "pending_approval", appliedAutomatically: false }));
+  // Removing the proprietor role invalidates its automatic credential, so exercise
+  // the redacted MCP view with a delegated credential in a separate school fixture.
+  const delegated = await setup();
+  const delegatedClient = await delegated.client();
+  await delegated.t.run(ctx => ctx.db.insert("membershipDirectRestrictions", { membershipId: delegated.operator.member.membershipId,
+    capability: "finance.reports.view", restrictedAt: 1 }));
+  const redacted = await delegatedClient.submit(await delegatedClient.prepare([draft, companion], key, "Private 205025 draft details"));
+  expect(redacted).toMatchObject(toolResult({ status: "pending_approval", title: "School setup changes" }));
+  expect(JSON.stringify(redacted)).not.toMatch(/205025|Tuition|Autumn fees/);
+  const target = await f.getTarget(key);
+  const reviewer = await f.person("draft-reviewer", f.schoolId, ["finance.fee_plans.manage", "academic.subjects.manage"]);
+  const detail = await reviewer.auth.query(adminApi.getChangeSetDetail, target);
+  expect(detail).toMatchObject({ title: "School setup changes", operations: [{ kind: draft.kind }, { kind: companion.kind }], canApprove: true });
+  expect(detail.operations[0]).toEqual({ kind: draft.kind });
+  expect(JSON.stringify(detail)).not.toMatch(/205025|Tuition|Autumn fees/);
+  await expect(f.reviewer.query(adminApi.getChangeSetDetail, target)).resolves.toMatchObject({ operations: [draft, companion] });
+  expect(await f.t.run(ctx => ctx.db.query("feePlans").take(1))).toEqual([]);
+  await expect(reviewer.auth.mutation(adminApi.approveChangeSet, { ...target, idempotencyKey: "save-draft" })).resolves.toMatchObject({ ok: true, linkedApprovalRequestId: null });
+  const [plan] = await f.t.run(ctx => ctx.db.query("feePlans").take(2));
+  expect(plan).toMatchObject({ name: draft.name, isActive: false, targetClassIds: [], currency: "NGN", lineItems: [{ amount: 2050.25 }] });
+  expect(await f.t.run(async ({ db }) => [await db.query("studentInvoices").take(2).then(rows => rows.length),
+    await db.query("feePlanApplications").first(), await db.query("ledgerEntries").first()])).toEqual([1, null, null]);
+  expect(await c.preview([{ ...draft, name: "autumn fees" }])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ kind: draft.kind })] }));
+  const application = await f.t.run(ctx => ctx.db.insert("feePlanApplications", { schoolId: f.schoolId, feePlanId: plan._id,
+    classId: f.fixture.classId, sessionId: f.fixture.sessionId, termId: f.fixture.termId, studentCount: 0, createdInvoiceCount: 0,
+    skippedInvoiceCount: 0, createdBy: f.teacherId, ...time }));
+  const undo = { ...target, idempotencyKey: "undo-draft" };
+  await expect(reviewer.auth.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: false, undoBlockedReason: expect.stringMatching(/has been applied/i) });
+  await f.t.run(ctx => ctx.db.delete(application));
+  await expect(reviewer.auth.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: true });
+  expect(await f.t.run(ctx => ctx.db.get(plan._id))).toBeNull();
+});
+
+test("student enrollment is approval-only, validates the whole batch against seat limits, and keeps admission history on Undo", async () => {
+  const f = await setup({ auto: true });
+  const c = await f.client();
+  const { classId, termId, sessionId } = f.fixture;
+  const [capacityId, familyId, countId] = await f.t.run(async ({ db }) => {
+    const member = await db.get(f.operator.member.membershipId);
+    if (!member) throw new Error("Missing operator membership");
+    return [await db.insert("classSeatCapacities", { schoolId: f.schoolId, academicSessionId: sessionId, classId, termId,
+      seatLimit: 2, updatedByPersonId: member.personId, updatedAt: 1 }),
+    await db.insert("families", { schoolId: f.schoolId, name: "Example family", createdBy: f.teacherId, updatedBy: f.teacherId, ...time }),
+    await db.insert("schoolEnrollmentCounts", { schoolId: f.schoolId, currentStudentCount: 1, updatedAt: 1 })] as const;
+  });
+  const student = { kind: "create_student_record", classId, name: "New Pupil", admissionNumber: "M-2", familyId } as const;
+  expect(await c.preview([student, { ...student, admissionNumber: " M-2 " }])).toMatchObject(toolResult({
+    blockingConflicts: expect.arrayContaining([expect.objectContaining({ message: expect.stringMatching(/repeats an admission number/) })]),
+  }));
+  expect(await c.preview([{ ...student, admissionNumber: "M-1" }])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ message: expect.stringMatching(/already been used/) })] }));
+  expect(await c.preview([student, { ...student, name: "Second Pupil", admissionNumber: "M-3" }])).toMatchObject(toolResult({
+    blockingConflicts: [expect.objectContaining({ message: expect.stringMatching(/class is full/) }), expect.objectContaining({ message: expect.stringMatching(/class is full/) })],
+  }));
+  expect(await c.preview([student])).toMatchObject(toolResult({ alwaysRequiresApproval: true, eligibleForAutoApply: false, blockingConflicts: [] }));
+  expect(await c.submit(await c.prepare([student]))).toMatchObject(toolResult({ status: "pending_approval", appliedAutomatically: false }));
+  const target = await f.getTarget();
+  const approve = { ...target, idempotencyKey: "admit" };
+  expect(await f.t.run(ctx => ctx.db.query("students").take(2))).toHaveLength(1);
+  await f.t.run(ctx => ctx.db.patch(capacityId, { seatLimit: 1 }));
+  await expect(f.reviewer.mutation(adminApi.approveChangeSet, approve)).resolves.toMatchObject({ ok: false, code: "stale_preview" });
+  await f.t.run(ctx => ctx.db.patch(capacityId, { seatLimit: 2 }));
+  await expect(f.reviewer.mutation(adminApi.approveChangeSet, approve)).resolves.toMatchObject({ ok: true });
+  const [, created] = await f.t.run(ctx => ctx.db.query("students").take(2));
+  expect(created).toMatchObject({ classId, familyId, admissionNumber: "M-2", enrollmentStatus: "active", enrollmentRevision: 1 });
+  const stub = await f.t.run(ctx => ctx.db.get(created.userId));
+  expect(stub).toMatchObject({ name: "New Pupil", role: "student" });
+  expect(stub).not.toHaveProperty("authTokenIdentifier");
+  expect(await f.t.run(ctx => ctx.db.get(countId))).toMatchObject({ currentStudentCount: 2 });
+  const attendance = await f.t.run(ctx => ctx.db.insert("attendanceDaily", { schoolId: f.schoolId, studentId: created._id, dateKey: "2026-12-01", firstArrivalAt: 1 }));
+  const undo = { ...target, idempotencyKey: "undo-student" };
+  await expect(f.reviewer.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: false, undoBlockedReason: expect.stringMatching(/student has linked records/i) });
+  await f.t.run(ctx => ctx.db.delete(attendance));
+  await expect(f.reviewer.mutation(adminApi.undoChangeSet, undo)).resolves.toMatchObject({ ok: true });
+  expect(await f.t.run(({ db }) => Promise.all([db.get(created._id), db.get(created.userId)]))).toEqual([null, null]);
+  expect(await f.t.run(ctx => ctx.db.get(countId))).toMatchObject({ currentStudentCount: 1 });
+  expect(await f.t.run(ctx => ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", created._id)).take(3)))
+    .toMatchObject([{ type: "admitted" }, { type: "withdraw", afterStatus: "withdrawn" }]);
+  expect(await c.preview([student])).toMatchObject(toolResult({ blockingConflicts: [expect.objectContaining({ message: expect.stringMatching(/already been used/) })] }));
 });
 
 test("a bounded scan cannot clear a change if too many academic terms exist", async () => {

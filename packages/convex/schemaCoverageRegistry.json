@@ -1362,6 +1362,11 @@
         "optional": false
       },
       {
+        "path": "operations[].familyId",
+        "target": "families",
+        "optional": true
+      },
+      {
         "path": "operations[].invoiceId",
         "target": "studentInvoices",
         "optional": false
@@ -1407,6 +1412,11 @@
         "optional": true
       },
       {
+        "path": "rollbackSnapshot.steps[].capacityId",
+        "target": "classSeatCapacities",
+        "optional": true
+      },
+      {
         "path": "rollbackSnapshot.steps[].formTeacherId",
         "target": "users",
         "optional": true
@@ -1433,6 +1443,21 @@
       },
       {
         "path": "rollbackSnapshot.steps[].id",
+        "target": "feePlans",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
+        "target": "subjects",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].id",
         "target": "teacherAssignments",
         "optional": true
       },
@@ -1448,6 +1473,11 @@
       },
       {
         "path": "rollbackSnapshot.steps[].updatedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "rollbackSnapshot.steps[].userId",
         "target": "users",
         "optional": true
       },
@@ -1469,7 +1499,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "7980:a7fa0f54:676f7fac"
+    "shape": "11048:c8b663d5:718c7811"
   },
   "agentCoverCredentials": {
     "ownership": "direct-indexed",

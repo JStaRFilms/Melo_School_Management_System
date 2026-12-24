@@ -6,13 +6,14 @@ import { getAssessmentEditingState, normalizeAssessmentEditingPolicy } from "./a
 import { getActiveSession, getActiveTerm } from "./academic/sessionScope";
 import { boundedRows } from "./agentMcpReadSupport";
 import type { Operation } from "./agentChangeSetAccess";
+import type { SetupOperation } from "./agentChangeSetSetup";
 import { evidenceForSubject, scoreImpactReader } from "./agentScoreImpact";
 import { activeStaffMembership } from "./staffAttendanceSupport";
 
 export type UndoStep = Infer<typeof agentUndoStep>;
-type AcademicOp = Exclude<Operation, { kind: "propose_invoice_reduction" }>;
-type Apply = (ctx: MutationCtx, userId: Id<"users"> | undefined, now: number) => Promise<UndoStep[]>;
-export type AcademicPlan = { evidence: unknown; apply?: Apply; conflict?: string;
+type AcademicOp = Exclude<Operation, SetupOperation | { kind: "propose_invoice_reduction" }>;
+type Apply = (ctx: MutationCtx, userId: Id<"users"> | undefined, now: number, personId: Id<"persons">) => Promise<UndoStep[]>;
+export type ChangePlan = { evidence: unknown; apply?: Apply; conflict?: string;
   scoreWarning?: { affectedStudentCount: number; complete: boolean }; skipped?: boolean; incomplete?: boolean };
 const unavailable = "A class, subject, or teacher is not available in this school.";
 const incompleteMessage = "The review could not check all related records. Use a smaller change set or review the records in Admin.";
@@ -47,7 +48,7 @@ export function academicChangeReader(ctx: QueryCtx, schoolId: Id<"schools">, now
   const offeringFor = (classId: Id<"classes">, subjectId: Id<"subjects">) =>
     db.query("classSubjects").withIndex("by_class_and_subject", q => q.eq("classId", classId).eq("subjectId", subjectId)).take(2);
 
-  return async (op: AcademicOp): Promise<AcademicPlan> => {
+  return async (op: AcademicOp): Promise<ChangePlan> => {
     const { classId } = op;
     const klass = await db.get(classId);
     if (!klass || klass.schoolId !== schoolId || klass.isArchived) return { evidence: null, conflict: unavailable };

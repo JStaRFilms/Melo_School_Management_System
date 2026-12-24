@@ -7,8 +7,8 @@ import { actionError, credentials, modeLabels, Notice, scopeLabels, type Overvie
 const scopeHelp = {
   read: "Read school context your permissions allow.",
   academics: "Work with classes, subjects and assignments.",
-  people: "Work with staff and student records. Does not grant role management.",
-  finance: "Read allowed finance records and propose reductions for approval.",
+  people: "Work with staff, students and households, and propose enrollments. Does not grant role management.",
+  finance: "Read allowed finance records and propose fee plan drafts or bill reductions.",
   operations: "Reserved. No tools use this scope yet.",
 } satisfies Record<Token["scopes"][number], string>;
 const scopeOptions = ["read", "academics", "people", "finance", "operations"] as const;
@@ -90,7 +90,7 @@ export function IssueToken({ scope, overview, onClose, onIssued }: {
           </span>
         </label>
       </fieldset>
-      <Notice><strong>Always requires human approval:</strong> finance, billing, ledger and destructive actions.</Notice>
+      <Notice><strong>Always requires human approval:</strong> student enrollment, fee plan drafts, bill reductions and moving scores.</Notice>
       {autoApply && <Notice warning><label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-ui-accent-fg" checked={consent} disabled={busy || !overview.isProprietor} onChange={event => setConsent(event.target.checked)} />
         I want eligible reversible changes to apply without waiting for my approval.

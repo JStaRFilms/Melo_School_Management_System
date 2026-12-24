@@ -39,12 +39,12 @@ const target = { schoolId: access.branch.schoolId };
 const pending: ChangeSet = {
   changeSetId: "academic-change" as Id<"agentChangeSets">, code: "CS-0142", title: "Deactivate Computer Studies for JSS 2",
   credentialLabel: "Academic setup", domain: "academics", status: "pending_approval", appliedAutomatically: false,
-  alwaysRequiresApproval: false, reversible: true, impactSummary: { operationCount: 1, affectedOperationCount: 1, skippedOperationCount: 0,
+  alwaysRequiresApproval: false, reversible: true, requiresFinanceHandoff: false, impactSummary: { operationCount: 1, affectedOperationCount: 1, skippedOperationCount: 0,
     scoreImpactWarnings: [{ operationIndex: 0, affectedStudentCount: 18, complete: true }] },
   createdAt: now, appliedAt: null, decision: null, undo: null, hasRollbackSnapshot: false,
 };
 const finance: ChangeSet = { ...pending, changeSetId: "finance-change" as Id<"agentChangeSets">, code: "CS-0141", title: "Invoice reduction request",
-  domain: "finance", alwaysRequiresApproval: true, impactSummary: { ...pending.impactSummary, scoreImpactWarnings: [] } };
+  domain: "finance", alwaysRequiresApproval: true, requiresFinanceHandoff: true, impactSummary: { ...pending.impactSummary, scoreImpactWarnings: [] } };
 const applied: ChangeSet = { ...pending, changeSetId: "applied-change" as Id<"agentChangeSets">, code: "CS-0140", title: "Assign JSS 2 subjects",
   status: "applied", appliedAutomatically: true, appliedAt: now, hasRollbackSnapshot: true, impactSummary: finance.impactSummary };
 const token: Token = {
@@ -120,6 +120,34 @@ it("lists the scoped inbox, score and finance warnings, and only offers undo for
   expect(mocks.loadMore).toHaveBeenCalledWith(12);
   fireEvent.change(screen.getByRole("combobox", { name: "Filter change set history" }), { target: { value: "rejected" } });
   expect(mocks.page).toHaveBeenCalledWith("listChangeSets", { ...target, status: "rejected" });
+});
+
+it("describes onboarding changes and redacts fee details without promising a Finance handoff", () => {
+  const setup: ChangeSet = { ...pending, title: "School setup changes", domain: "operations", alwaysRequiresApproval: true,
+    impactSummary: { operationCount: 6, affectedOperationCount: 6, skippedOperationCount: 0, scoreImpactWarnings: [] } };
+  mocks.page.mockReturnValue({ results: [setup], status: "Exhausted", loadMore: mocks.loadMore });
+  mocks.query.mockImplementation((name: string) => {
+    if (name === "getAgentControlOverview") return overview;
+    if (name === "previewApproveChangeSet") return { canApprove: true, stale: false, staleReasons: [] };
+    if (name === "getChangeSetDetail") return { ...setup, previewedAt: now, stale: false, staleReasons: [], canApprove: true,
+      canReject: true, perOperation: [], operations: [
+        { kind: "create_subject", name: "Visual Arts", code: "ART" },
+        { kind: "create_class", name: "Primary 4", level: "Primary", capacity: 12 },
+        { kind: "create_class_subject_offering", classId: "class", subjectId: "subject", className: "Primary 4", subjectName: "Visual Arts" },
+        { kind: "create_fee_plan_draft", name: "Autumn fees", currency: "NGN", lineItems: [{ label: "Tuition", amountMinor: 205025 }] },
+        { kind: "create_fee_plan_draft" },
+        { kind: "create_student_record", classId: "class", name: "Example Pupil", admissionNumber: "M-2", className: "Primary 4",
+          householdName: "Example family" },
+      ] };
+  });
+  render(<AgentControlPage />);
+  review(setup.title);
+  for (const text of ["Create a subject", "Visual Arts (ART)", "Create a class", "Primary 4 · Primary · 12 seats for the reviewed session",
+    "Add a subject to a class", "Visual Arts · Primary 4", "Tuition: NGN 2,050.25", "You don’t have permission to view the fee plan details.",
+    "Enroll a student", "Example Pupil · M-2 · Primary 4 · Example family"]) expect(inDialog().getByText(text)).toBeVisible();
+  expect(inDialog().getAllByText("Draft only")).toHaveLength(2);
+  expect(inDialog().getByRole("button", { name: "Approve & apply" })).toBeEnabled();
+  expect(inDialog().queryByRole("button", { name: "Send to Finance" })).not.toBeInTheDocument();
 });
 
 it("uses a live approval preview and waits for confirmation before announcing an apply", async () => {
