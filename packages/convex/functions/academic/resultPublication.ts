@@ -1141,7 +1141,17 @@ export const getClassReadiness = query({
           departureStatus: e.source === "departed_before_term" ? e.departureStatus : null,
           termStartDate: isPolicyExclusion(e) ? e.termStartDate : null })),
       ];
-      if ((isPartial ? originalInclusions.length < released.certifiedCount
+      let expectedPartialCertifiedCount: number | null = null;
+      if (isPartial) {
+        const waves = await reader.db.query("classResultReleaseWaves")
+          .withIndex("by_publication_and_wave_number", q => q.eq("publicationId", released._id))
+          .take(MAX_ROSTER + 1);
+        if (waves.length === 0 || waves.length > MAX_ROSTER) throw new ConvexError("Frozen roster requires reconciliation");
+        const waveStudentIds = waves.flatMap(wave => wave.studentIds);
+        if (new Set(waveStudentIds).size !== waveStudentIds.length) throw new ConvexError("Frozen roster requires reconciliation");
+        expectedPartialCertifiedCount = waveStudentIds.length;
+      }
+      if ((isPartial ? originalInclusions.length !== expectedPartialCertifiedCount
         : originalInclusions.length !== released.eligibleCount || originalInclusions.length !== released.certifiedCount) ||
           excluded.length !== released.excludedCount)
         throw new ConvexError("Frozen roster requires reconciliation");
@@ -1181,7 +1191,7 @@ export const getClassReadiness = query({
       }
       return { ...lifecycle, released: { ...released, releasedByName }, rows,
         eligibleCount: released.eligibleCount,
-        certifiedCount: released.certifiedCount, excludedCount: released.excludedCount,
+        certifiedCount: expectedPartialCertifiedCount ?? released.certifiedCount, excludedCount: released.excludedCount,
         ready: false, reviewKey: null };
     }
     const scheduled = active?.status === "scheduled" ? active : null;

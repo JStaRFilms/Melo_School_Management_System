@@ -2162,13 +2162,41 @@
         "target": "studentInvoices",
         "optional": false
       },
-      { "path": "oldestFirstReview.guardianId", "target": "users", "optional": true },
-      { "path": "oldestFirstReview.periodAllocations[].sessionId", "target": "academicSessions", "optional": true },
-      { "path": "oldestFirstReview.periodAllocations[].termId", "target": "academicTerms", "optional": true },
-      { "path": "oldestFirstReview.scopeInvoiceId", "target": "studentInvoices", "optional": true },
-      { "path": "oldestFirstReview.sessionId", "target": "academicSessions", "optional": true },
-      { "path": "oldestFirstReview.studentId", "target": "students", "optional": true },
-      { "path": "oldestFirstReview.termId", "target": "academicTerms", "optional": true },
+      {
+        "path": "oldestFirstReview.guardianId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "oldestFirstReview.periodAllocations[].sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "oldestFirstReview.periodAllocations[].termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "oldestFirstReview.scopeInvoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "oldestFirstReview.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "oldestFirstReview.studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "oldestFirstReview.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
       {
         "path": "paymentId",
         "target": "billingPayments",
@@ -2188,7 +2216,11 @@
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
     "references": [
-      { "path": "allocationSplit[].invoiceId", "target": "studentInvoices", "optional": true },
+      {
+        "path": "allocationSplit[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
       {
         "path": "invoiceId",
         "target": "studentInvoices",
@@ -2218,17 +2250,61 @@
     "ownership": "direct-indexed",
     "reason": "School-owned bill reviews and issuance outcomes; remove before linked invoices and school records. The bank snapshot contains no storage assets.",
     "references": [
-      { "path": "actor.membershipId", "target": "branchMemberships", "optional": true },
-      { "path": "actor.personId", "target": "persons", "optional": true },
-      { "path": "actor.userId", "target": "users", "optional": false },
-      { "path": "bankAccountId", "target": "schoolBankAccounts", "optional": true },
-      { "path": "classes[].classId", "target": "classes", "optional": false },
-      { "path": "classes[].rows[].outcome.invoiceId", "target": "studentInvoices", "optional": false },
-      { "path": "classes[].rows[].studentId", "target": "students", "optional": false },
-      { "path": "destination.bankAccountId", "target": "schoolBankAccounts", "optional": true },
-      { "path": "schoolId", "target": "schools", "optional": false },
-      { "path": "sessionId", "target": "academicSessions", "optional": false },
-      { "path": "termId", "target": "academicTerms", "optional": false }
+      {
+        "path": "actor.membershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "actor.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "actor.userId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "bankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": true
+      },
+      {
+        "path": "classes[].classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "classes[].rows[].outcome.invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      },
+      {
+        "path": "classes[].rows[].studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "destination.bankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -2855,8 +2931,16 @@
     "ownership": "direct-unindexed",
     "reason": "School-owned arrears reference claims indexed by school and reference; no standalone by_school index or storage.",
     "references": [
-      { "path": "invoiceId", "target": "studentInvoices", "optional": false },
-      { "path": "schoolId", "target": "schools", "optional": false }
+      {
+        "path": "invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
     ],
     "bySchool": false,
     "storage": {},
@@ -3882,8 +3966,16 @@
     "ownership": "direct-indexed",
     "reason": "Immutable school-scoped reduction settings, indexed for tenant and demo cleanup.",
     "references": [
-      { "path": "savedBy", "target": "users", "optional": false },
-      { "path": "schoolId", "target": "schools", "optional": false }
+      {
+        "path": "savedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -3898,7 +3990,11 @@
         "target": "users",
         "optional": true
       },
-      { "path": "allocationSplit[].invoiceId", "target": "studentInvoices", "optional": true },
+      {
+        "path": "allocationSplit[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
       {
         "path": "approvalRequestId",
         "target": "approvalRequests",
@@ -7040,7 +7136,7 @@
       }
     ],
     "bySchool": true,
-    "shape": "1291:e63ada5f:2bc38bf3",
+    "shape": "1297:ac2f31cf:b883350f",
     "storage": {}
   },
   "classResultPublications": {
@@ -7195,7 +7291,11 @@
         "target": "persons",
         "optional": true
       },
-      { "path": "billingEmailBindings[].studentId", "target": "students", "optional": true },
+      {
+        "path": "billingEmailBindings[].studentId",
+        "target": "students",
+        "optional": true
+      },
       {
         "path": "campaignId",
         "target": "commsCampaigns",
@@ -7220,9 +7320,21 @@
     "ownership": "direct-indexed",
     "reason": "Current optional invitation index scoped to a school and student; removed with the school",
     "references": [
-      { "path": "contributionId", "target": "eventContributions", "optional": false },
-      { "path": "schoolId", "target": "schools", "optional": false },
-      { "path": "studentId", "target": "students", "optional": false }
+      {
+        "path": "contributionId",
+        "target": "eventContributions",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -7232,14 +7344,46 @@
     "ownership": "direct-indexed",
     "reason": "Private school contribution reviews; remove with the owning school during purge or demo reset",
     "references": [
-      { "path": "actorId", "target": "users", "optional": false },
-      { "path": "eventId", "target": "schoolEvents", "optional": false },
-      { "path": "inviteFamilies[].familyId", "target": "families", "optional": true },
-      { "path": "inviteFamilies[].studentId", "target": "students", "optional": true },
-      { "path": "schoolId", "target": "schools", "optional": false },
-      { "path": "selection.bankAccountId", "target": "schoolBankAccounts", "optional": false },
-      { "path": "selection.invoiceId", "target": "studentInvoices", "optional": false },
-      { "path": "selection.studentIds[]", "target": "students", "optional": false }
+      {
+        "path": "actorId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "eventId",
+        "target": "schoolEvents",
+        "optional": false
+      },
+      {
+        "path": "inviteFamilies[].familyId",
+        "target": "families",
+        "optional": true
+      },
+      {
+        "path": "inviteFamilies[].studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "selection.bankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": false
+      },
+      {
+        "path": "selection.invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      },
+      {
+        "path": "selection.studentIds[]",
+        "target": "students",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -7273,9 +7417,21 @@
     "ownership": "direct-indexed",
     "reason": "Private guardian preference save receipts; tenant purge and demo reset remove them with the school",
     "references": [
-      { "path": "guardianId", "target": "users", "optional": false },
-      { "path": "personId", "target": "persons", "optional": false },
-      { "path": "schoolId", "target": "schools", "optional": false }
+      {
+        "path": "guardianId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "personId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},

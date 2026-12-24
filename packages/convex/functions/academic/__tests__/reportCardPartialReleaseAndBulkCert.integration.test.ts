@@ -193,7 +193,7 @@ describe("partial class release (#143)", () => {
       idempotencyKey: "with-s5", confirmation: PARTIAL_RELEASE_CONFIRMATION })).rejects.toThrow("Only certified reports");
 
     const wave1 = await f.publish([s1, s2], "wave-1");
-    expect(wave1).toMatchObject({ replayed: false, waveNumber: 1, pendingCount: 3 });
+    expect(wave1).toMatchObject({ replayed: false, waveNumber: 1, remainPendingCount: 3 });
     expect(await f.t.run((ctx) => ctx.db.query("classResultExclusions").collect())).toEqual([]);
     expect(await readS1()).toMatchObject({ student: { _id: s1 } });
     expect(await readS3()).toBeNull();
@@ -229,7 +229,7 @@ describe("partial class release (#143)", () => {
 
     await f.certify(2);
     const wave2 = await f.publish([s3], "wave-2");
-    expect(wave2).toMatchObject({ replayed: false, waveNumber: 2, publicationId: wave1.publicationId, pendingCount: 2 });
+    expect(wave2).toMatchObject({ replayed: false, waveNumber: 2, publicationId: wave1.publicationId, remainPendingCount: 2 });
     expect(await readS3()).toMatchObject({ student: { _id: s3 } });
     expect(await readS1()).toMatchObject({ student: { _id: s1 } });
 
@@ -245,17 +245,24 @@ describe("partial class release (#143)", () => {
     const history = await f.preview();
     expect(states(history)).toEqual({ [s1]: "published", [s2]: "published", [s3]: "published", [s4]: "ready_to_publish", [s5]: "pending" });
     expect(history.waves).toEqual([
-      { waveNumber: 1, releasedAt: wave1.releasedAt, publishedCount: 2, pendingCount: 3, releasedByName: "Officer" },
-      { waveNumber: 2, releasedAt: wave2.releasedAt, publishedCount: 1, pendingCount: 2, releasedByName: "Officer" },
+      { waveNumber: 1, releasedAt: wave1.releasedAt, publishedCount: 2, remainPendingCount: 3, releasedByName: "Officer" },
+      { waveNumber: 2, releasedAt: wave2.releasedAt, publishedCount: 1, remainPendingCount: 2, releasedByName: "Officer" },
     ]);
     const audit = await f.t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).filter(({ action }) => action === "result_release.publish_wave"));
     expect(audit.map(({ targetId }) => targetId)).toEqual([wave1.waveId, wave2.waveId]);
     expect(audit.every(({ actorMembershipId }) => typeof actorMembershipId === "string")).toBe(true);
 
-    // The existing release view still reads a partial release instead of reporting a broken frozen roster.
+    // The existing release view reports the cumulative wave count and validates all wave inclusions.
     const legacyView = await f.officer.query(resultPublication.getClassReadiness, f.period);
     expect(legacyView.released).toMatchObject({ releaseMode: "partial" });
+    expect(legacyView.certifiedCount).toBe(3);
     expect(legacyView.rows.map(({ studentId }) => studentId).sort()).toEqual([s1, s2, s3].sort());
+
+    // Dropping a wave-2 inclusion breaks frozen-roster parity against the wave history.
+    const wave2Inclusion = after.inclusions.find((row) => row.studentId === s3);
+    if (!wave2Inclusion) throw new Error("Missing wave 2 inclusion");
+    await f.t.run((ctx) => ctx.db.delete(wave2Inclusion._id));
+    await expect(f.officer.query(resultPublication.getClassReadiness, f.period)).rejects.toThrow("Frozen roster requires reconciliation");
   });
 
   it("keeps a legacy full class release visible to parents and refuses waves on it", async () => {

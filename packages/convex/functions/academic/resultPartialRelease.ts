@@ -135,7 +135,7 @@ export const previewPartialClassRelease = query({
     const waves = await Promise.all(review.waves.map(async (wave) => {
       const user = await ctx.db.get(wave.releasedBy);
       return { waveNumber: wave.waveNumber, releasedAt: wave.releasedAt, publishedCount: wave.studentIds.length,
-        pendingCount: wave.pendingCount, releasedByName: user?.schoolId === tuple.schoolId ? getReadableUserName(user).displayName : null };
+        remainPendingCount: wave.remainPendingCount, releasedByName: user?.schoolId === tuple.schoolId ? getReadableUserName(user).displayName : null };
     }));
     const { publication } = review;
     return {
@@ -148,7 +148,7 @@ export const previewPartialClassRelease = query({
 
 const publishResult = v.object({
   replayed: v.boolean(), publicationId: v.id("classResultPublications"), waveId: v.id("classResultReleaseWaves"),
-  waveNumber: v.number(), releasedAt: v.number(), publishedStudentIds: v.array(v.id("students")), pendingCount: v.number(),
+  waveNumber: v.number(), releasedAt: v.number(), publishedStudentIds: v.array(v.id("students")), remainPendingCount: v.number(),
 });
 
 export const publishReadyClassReports = mutation({
@@ -165,7 +165,7 @@ export const publishReadyClassReports = mutation({
     if (prior) {
       if (prior.releasedBy !== userId || prior.intentDigest !== intentDigest) throw new ConvexError("This request key has already been used for a different request");
       return { replayed: true, publicationId: prior.publicationId, waveId: prior._id, waveNumber: prior.waveNumber,
-        releasedAt: prior.releasedAt, publishedStudentIds: prior.studentIds, pendingCount: prior.pendingCount };
+        releasedAt: prior.releasedAt, publishedStudentIds: prior.studentIds, remainPendingCount: prior.remainPendingCount };
     }
     if (confirmation !== PARTIAL_RELEASE_CONFIRMATION) throw new ConvexError("Confirm the reviewed reports before publishing");
     const review = await reviewPartialRelease(ctx, tuple, selected);
@@ -187,10 +187,10 @@ export const publishReadyClassReports = mutation({
       await insertFrozenPolicyExclusions(ctx, tuple, publicationId, review.readiness.rows, releasedAt);
     }
     const waveNumber = review.waves.length + 1;
-    const pendingCount = review.counts.remainPendingCount;
+    const remainPendingCount = review.counts.remainPendingCount;
     const waveId = await ctx.db.insert("classResultReleaseWaves", {
       ...tuple, publicationId, waveNumber, releasedAt, releasedBy: userId, releasedByPersonId: auth.personId,
-      releasedByMembershipId: auth.membershipId, idempotencyKey: key, intentDigest, studentIds: selected, pendingCount,
+      releasedByMembershipId: auth.membershipId, idempotencyKey: key, intentDigest, studentIds: selected, remainPendingCount,
     });
     const { releaseKind: _releaseKind, ...period } = tuple;
     await Promise.all(selected.map((studentId) => {
@@ -202,9 +202,9 @@ export const publishReadyClassReports = mutation({
       schoolId: tuple.schoolId, actorKind: "user", actorPersonId: auth.personId, actorMembershipId: auth.membershipId,
       actorEmailSnapshot: role, module: "academic", action: "result_release.publish_wave",
       targetType: "classResultReleaseWaves", targetId: waveId, outcome: "success", alertTier: "tier1_critical",
-      safeSummary: `Published release wave ${waveNumber}: ${selected.length} reports now visible to families, ${pendingCount} still pending`,
+      safeSummary: `Published release wave ${waveNumber}: ${selected.length} reports now visible to families, ${remainPendingCount} remaining unpublished`,
       afterSummary: `publicationId=${publicationId}`,
     });
-    return { replayed: false, publicationId, waveId, waveNumber, releasedAt, publishedStudentIds: selected, pendingCount };
+    return { replayed: false, publicationId, waveId, waveNumber, releasedAt, publishedStudentIds: selected, remainPendingCount };
   },
 });

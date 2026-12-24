@@ -21,7 +21,7 @@ export const v2ReportRelease = {
     intentDigest: v.string(),
     // Bounded by the atomic class roster limit.
     studentIds: v.array(v.id("students")),
-    pendingCount: v.number(),
+    remainPendingCount: v.number(),
   }).index("by_publication_and_wave_number", ["publicationId", "waveNumber"])
     .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"])
     .index("by_school", ["schoolId"]),

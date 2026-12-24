@@ -36,8 +36,8 @@ This PR adds one `report_card.certify_batch` audit event per committed batch. It
 1. `previewPartialClassRelease({ schoolId, sessionId, termId, classId, releaseKind?, studentIds? })` requires `academic.report_cards.preview`. It returns:
    - `rows`: name, admission number, `state`, `reason`, `reasonCode`, `needsReview`, `certifiedAt`, `releasedAt`
    - `selection`: one `disposition` per requested student (`will_publish`, `already_published`, `pending`, `excluded`, `not_on_roster`)
-   - `counts`: `publishedCount`, `readyCount`, `pendingCount`, `excludedCount`, `needsReviewCount`, `publishNowCount`, `remainPendingCount`
-   - `waves`: wave number, time, publisher name, published count and pending count
+   - `counts`: `publishedCount`, `readyCount`, `pendingCount`, `excludedCount`, `needsReviewCount`, `publishNowCount`, `remainPendingCount` (`pending` plus unselected `ready_to_publish`)
+   - `waves`: wave number, time, publisher name, published count and `remainPendingCount` (non-excluded students still unpublished after that wave)
    - `publication`: `releaseMode` `partial` or `full`
    - `unavailableReason` and a `reviewedKey`
 
@@ -51,7 +51,7 @@ A release is unavailable when a full release is already live or scheduled, relea
 
 - `classResultPublications.releaseMode?: "partial"`. Absent means the existing full release, so existing rows keep their meaning.
 - `classResultPublicationStudents.releaseWaveId?`. Absent on every existing inclusion.
-- New table `classResultReleaseWaves` in `schema/v2ReportRelease.ts`. Each row stores the publication, wave number, `releasedAt`, publisher user, person and membership, the exact `studentIds` (at most 80, the atomic roster limit), the remaining pending count and the replay key. Rows are never patched. The table is registered for tenant purge, demo reset and schema coverage.
+- New table `classResultReleaseWaves` in `schema/v2ReportRelease.ts`. Each row stores the publication, wave number, `releasedAt`, publisher user, person and membership, the exact `studentIds` (at most 80, the atomic roster limit), `remainPendingCount` (remaining unpublished non-excluded students after the wave) and the replay key. Rows are never patched. The table is registered for tenant purge, demo reset and schema coverage.
 
 The first wave creates a `released` publication with `releaseMode: "partial"` and freezes policy exclusions the same way a full release does. Each wave inserts one inclusion per selected student with the wave's `releasedAt` and `releaseWaveId`, plus one `result_release.publish_wave` audit event. Earlier inclusions, issued reports and the publication row are never patched by a later wave.
 
