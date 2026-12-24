@@ -9,6 +9,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { getAuthenticatedSchoolMembership, assertAdminForSchool, resolveActiveMembership } from "./auth";
 import { requireCapability } from "./rbac";
+import { requireClassReportAuthority, sectionAuthoritySummary } from "./academicLeadershipAccess";
 import { recordAuditEventHelper } from "./audit";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { compareReportCardDrift, type ChangedArea } from "./reportCardDrift";
@@ -1086,8 +1087,9 @@ async function staffDisplayName(ctx: QueryCtx, schoolId: Id<"schools">, userId: 
 export const getClassReadiness = query({
   args: tupleArgs,
   handler: async (ctx, args) => {
-    const { schoolId } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
-    const { effectiveCapabilities } = await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+    const { viewer: { schoolId }, authority: { effectiveCapabilities } } = await requireClassReportAuthority(
+      ctx, args, "academic.report_cards.preview", "canPublishReports",
+    );
     const tuple = { schoolId, sessionId: args.sessionId, termId: args.termId, classId: args.classId, releaseKind: args.releaseKind };
     const reader = withClassResultReadBudget(ctx);
     const period = await assertReadTuple(reader, tuple);
@@ -1469,13 +1471,16 @@ export const releaseClassResults = mutation({
     acknowledgeIncompleteExams: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { schoolId, userId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.publish_final" });
-    // Publish-final authority also authorizes the release notification.
-    const auth = await requireCapability(ctx, schoolId, "academic.report_cards.publish_final");
+    const { viewer: { schoolId, userId, role }, authority: auth } = await requireClassReportAuthority(
+      ctx, args, "academic.report_cards.publish_final", "canPublishReports",
+    );
     const tuple = { schoolId, sessionId: args.sessionId, termId: args.termId, classId: args.classId, releaseKind: args.releaseKind };
     const mode = args.mode ?? "immediate";
     // Older clients never opted in. New clients send the checkbox value explicitly.
     const notifyParents = args.notifyParents ?? false;
+    if (auth.sectionId && (mode !== "immediate" || notifyParents)) {
+      throw new ConvexError("Section Heads can release reports now without sending parent emails. Ask an administrator to schedule a release or send emails.");
+    }
     const reader = withClassResultReadBudget(ctx);
     const { school, session, term, klass } = await assertReadTuple(reader, tuple);
     const existing = await activePublicationFor(reader, tuple);
@@ -1525,9 +1530,11 @@ export const releaseClassResults = mutation({
       action: scheduledFor === undefined ? "result_release.publish" : "result_release.schedule",
       targetType: "classResultPublications", targetId: publicationId, outcome: "success",
       safeSummary: `${scheduledFor === undefined ? "Released" : "Scheduled"}${tuple.releaseKind === "midterm_ca" ? " midterm reports for" : ""} ${school.name} / ${session.name} / ${term.name} / ${klass.name}: ${readiness.certifiedCount} certified, ${readiness.excludedCount} excluded`,
-      afterSummary: readiness.examCoverageSummary && args.acknowledgeIncompleteExams !== undefined
-        ? `acknowledgeIncompleteExams=${args.acknowledgeIncompleteExams}; ${readiness.examCoverageSummary.examsEnteredCount} of ${readiness.examCoverageSummary.totalExams} exams entered`
-        : undefined,
+      afterSummary: [sectionAuthoritySummary(auth.sectionId),
+        readiness.examCoverageSummary && args.acknowledgeIncompleteExams !== undefined
+          ? `acknowledgeIncompleteExams=${args.acknowledgeIncompleteExams}; ${readiness.examCoverageSummary.examsEnteredCount} of ${readiness.examCoverageSummary.totalExams} exams entered`
+          : undefined,
+      ].filter(Boolean).join("; ") || undefined,
       alertTier: "tier1_critical" });
     return (await ctx.db.get(publicationId))!;
   },

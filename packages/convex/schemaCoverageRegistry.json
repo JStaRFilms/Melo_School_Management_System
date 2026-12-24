@@ -23,6 +23,43 @@
     "storage": {},
     "shape": "1540:6cb1cc6b:8672919b"
   },
+  "academicDepartments": {
+    "ownership": "direct-indexed",
+    "reason": "school-scoped academic leadership; indexed tenant purge and demo reset",
+    "references": [
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "subjectIds[]", "target": "subjects", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "567:d8b4213c:d5ab6bac"
+  },
+  "academicLeadershipAssignments": {
+    "ownership": "direct-indexed",
+    "reason": "school-scoped academic leadership; indexed tenant purge and demo reset",
+    "references": [
+      { "path": "membershipId", "target": "branchMemberships", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "scopeId", "target": "academicDepartments", "optional": false },
+      { "path": "scopeId", "target": "classSections", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "747:1a83a33e:399f920e"
+  },
+  "academicLeadershipRequests": {
+    "ownership": "direct-indexed",
+    "reason": "school-scoped academic leadership; indexed tenant purge and demo reset",
+    "references": [
+      { "path": "actorMembershipId", "target": "branchMemberships", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "scopeId", "target": "academicDepartments", "optional": false },
+      { "path": "scopeId", "target": "classSections", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "484:28d9cbfe:d11bdd2c"
+  },
   "academicSessions": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -2499,6 +2536,17 @@
     "bySchool": true,
     "storage": {},
     "shape": "741:e3f15afc:2e920ab2"
+  },
+  "classSections": {
+    "ownership": "direct-indexed",
+    "reason": "school-scoped academic leadership; indexed tenant purge and demo reset",
+    "references": [
+      { "path": "classIds[]", "target": "classes", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "649:6f8e5c4a:f61f9ce4"
   },
   "classSessionReportModes": {
     "ownership": "direct-indexed",

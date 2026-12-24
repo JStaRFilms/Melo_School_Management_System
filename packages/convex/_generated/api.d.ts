@@ -12,6 +12,9 @@ import type * as betterAuth from "../betterAuth.js";
 import type * as crons from "../crons.js";
 import type * as functions_academic___tests___readMetrics from "../functions/academic/__tests__/readMetrics.js";
 import type * as functions_academic___tests___securityFixtures from "../functions/academic/__tests__/securityFixtures.js";
+import type * as functions_academic_academicDepartmentProgress from "../functions/academic/academicDepartmentProgress.js";
+import type * as functions_academic_academicLeadership from "../functions/academic/academicLeadership.js";
+import type * as functions_academic_academicLeadershipAccess from "../functions/academic/academicLeadershipAccess.js";
 import type * as functions_academic_academicSetup from "../functions/academic/academicSetup.js";
 import type * as functions_academic_accountNotices from "../functions/academic/accountNotices.js";
 import type * as functions_academic_adminLeadership from "../functions/academic/adminLeadership.js";
@@ -307,6 +310,7 @@ import type * as functions_weeklyTimetable from "../functions/weeklyTimetable.js
 import type * as functions_weeklyTimetableSetup from "../functions/weeklyTimetableSetup.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
+import type * as schema_v2AcademicLeadership from "../schema/v2AcademicLeadership.js";
 import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
 import type * as schema_v2AgentControl from "../schema/v2AgentControl.js";
 import type * as schema_v2AgentCover from "../schema/v2AgentCover.js";
@@ -335,6 +339,9 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   "functions/academic/__tests__/readMetrics": typeof functions_academic___tests___readMetrics;
   "functions/academic/__tests__/securityFixtures": typeof functions_academic___tests___securityFixtures;
+  "functions/academic/academicDepartmentProgress": typeof functions_academic_academicDepartmentProgress;
+  "functions/academic/academicLeadership": typeof functions_academic_academicLeadership;
+  "functions/academic/academicLeadershipAccess": typeof functions_academic_academicLeadershipAccess;
   "functions/academic/academicSetup": typeof functions_academic_academicSetup;
   "functions/academic/accountNotices": typeof functions_academic_accountNotices;
   "functions/academic/adminLeadership": typeof functions_academic_adminLeadership;
@@ -630,6 +637,7 @@ declare const fullApi: ApiFromModules<{
   "functions/weeklyTimetableSetup": typeof functions_weeklyTimetableSetup;
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
+  "schema/v2AcademicLeadership": typeof schema_v2AcademicLeadership;
   "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;
   "schema/v2AgentControl": typeof schema_v2AgentControl;
   "schema/v2AgentCover": typeof schema_v2AgentCover;

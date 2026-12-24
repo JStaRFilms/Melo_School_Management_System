@@ -4,8 +4,7 @@ import { mutation, query, type QueryCtx } from "../../_generated/server";
 import { releaseKindValidator } from "../../schema/v2MidtermReports";
 import { requiredText } from "../admissionsOpsSupport";
 import { recordAuditEventHelper } from "./audit";
-import { getAuthenticatedSchoolMembership } from "./auth";
-import { requireCapability } from "./rbac";
+import { requireClassReportAuthority, sectionAuthoritySummary } from "./academicLeadershipAccess";
 import { withClassResultReadBudget } from "./resultReadBudget";
 import {
   activePublicationFor, buildReadiness, exclusionFrozenFor, insertFrozenPolicyExclusions, isActiveExclusion,
@@ -129,8 +128,7 @@ async function reviewPartialRelease(ctx: QueryCtx, tuple: Tuple, selected: Id<"s
 export const previewPartialClassRelease = query({
   args: { ...tupleArgs, studentIds: v.optional(v.array(v.id("students"))) },
   handler: async (ctx, { studentIds = [], ...tuple }) => {
-    await getAuthenticatedSchoolMembership(ctx, { schoolId: tuple.schoolId, capability: "academic.report_cards.preview" });
-    await requireCapability(ctx, tuple.schoolId, "academic.report_cards.preview");
+    await requireClassReportAuthority(ctx, tuple, "academic.report_cards.preview", "canPublishReports");
     const review = await reviewPartialRelease(ctx, tuple, assertSelection(studentIds, 0));
     const waves = await Promise.all(review.waves.map(async (wave) => {
       const user = await ctx.db.get(wave.releasedBy);
@@ -155,8 +153,9 @@ export const publishReadyClassReports = mutation({
   args: { ...tupleArgs, studentIds: v.array(v.id("students")), reviewedKey: v.string(), idempotencyKey: v.string(), confirmation: v.string() },
   returns: publishResult,
   handler: async (ctx, { studentIds, reviewedKey, idempotencyKey, confirmation, ...tuple }) => {
-    const { userId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: tuple.schoolId, capability: "academic.report_cards.publish_final" });
-    const auth = await requireCapability(ctx, tuple.schoolId, "academic.report_cards.publish_final");
+    const { viewer: { userId, role }, authority: auth } = await requireClassReportAuthority(
+      ctx, tuple, "academic.report_cards.publish_final", "canPublishReports",
+    );
     const key = requiredText(idempotencyKey, "Request key", 128);
     const selected = assertSelection(studentIds, 1);
     const intentDigest = await digest([tuple.schoolId, tuple.classId, tuple.sessionId, tuple.termId, tuple.releaseKind ?? "full_term", selected, reviewedKey]);
@@ -203,7 +202,7 @@ export const publishReadyClassReports = mutation({
       actorEmailSnapshot: role, module: "academic", action: "result_release.publish_wave",
       targetType: "classResultReleaseWaves", targetId: waveId, outcome: "success", alertTier: "tier1_critical",
       safeSummary: `Published release wave ${waveNumber}: ${selected.length} reports now visible to families, ${remainPendingCount} remaining unpublished`,
-      afterSummary: `publicationId=${publicationId}`,
+      afterSummary: [`publicationId=${publicationId}`, sectionAuthoritySummary(auth.sectionId)].filter(Boolean).join("; "),
     });
     return { replayed: false, publicationId, waveId, waveNumber, releasedAt, publishedStudentIds: selected, remainPendingCount };
   },

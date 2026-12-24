@@ -16,6 +16,7 @@ import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentControl } from "./schema/v2AgentControl";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2AcademicLeadership } from "./schema/v2AcademicLeadership";
 import { v2ReportRelease } from "./schema/v2ReportRelease";
 import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
@@ -284,6 +285,7 @@ export default defineSchema({
   ...v2AgentCover,
   ...v2AgentControl,
   ...v2BulkCertification,
+  ...v2AcademicLeadership,
   ...v2ReportRelease,
   ...v2TeacherSignatures,
   ...v2MidtermReports,
