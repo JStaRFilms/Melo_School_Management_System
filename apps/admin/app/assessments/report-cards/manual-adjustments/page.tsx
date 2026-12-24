@@ -1,25 +1,11 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import {
-  ArrowLeft,
-  Calculator,
-  CalendarDays,
-  ClipboardPaste,
-  RotateCcw,
-  Save,
-  School2,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
-import type { ReportCardSheetData } from "@school/shared";
-import { EmptyState } from "@school/shared";
-import { AdminHeader } from "@/components/ui/AdminHeader";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, type ReportCardSheetData } from "@school/shared";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { appToast } from "@school/shared/toast";
 
 type SelectorOption = { id: string; name: string };
@@ -414,7 +400,7 @@ function ManualAdjustmentsPageContent() {
     }
     if (!reason.trim()) {
       setReasonRequiredError(true);
-      appToast.error("Enter a reason for this adjustment save.", { id: SAVE_TOAST_ID });
+      appToast.error("Enter a reason for the adjustments.", { id: SAVE_TOAST_ID });
       return;
     }
     if (validationErrors.length > 0) {
@@ -457,324 +443,195 @@ function ManualAdjustmentsPageContent() {
     }
   };
 
-  const ready = Boolean(
-    selection.sessionId && selection.termId && selection.classId && selection.studentId
-  );
-  const selectedStudent = students?.find((student) => student.studentId === selection.studentId);
-  const activeAdjustmentCount = cumulativeRows.filter((row) => row.manualAdjustment).length;
+  const scope = [
+    students?.find((student) => student.studentId === selection.studentId)?.studentName ?? effectiveReportCard?.student.name,
+    classes?.find((option) => option.id === selection.classId)?.name,
+    terms?.find((option) => option.id === selection.termId)?.name,
+    sessions?.find((option) => option.id === selection.sessionId)?.name,
+  ].filter(Boolean).join(" · ");
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(15,23,42,0.06),_transparent_32%),linear-gradient(180deg,_#f8fafc,_#eef2ff_55%,_#f8fafc)]">
-      <div className="space-y-6 py-6 md:py-10">
-        <AdminHeader
-          label="Administrative Result Control"
-          title="Manual Annual Adjustments"
-          description="Use recorded term totals, choose the terms that count, and optionally set a final annual score without changing the original assessment sheets."
-          actions={
-            <Link
-              href="/assessments/report-cards"
-              className="inline-flex h-11 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 text-xs font-black uppercase tracking-[0.16em] text-slate-700 shadow-sm transition hover:bg-slate-50"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Report cards
-            </Link>
-          }
+    <div className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Academics / Report cards" title="Manual annual adjustments"
+        description={scope || "Choose which recorded terms count toward a student's annual score."}
+        actions={<Link href="/assessments/report-cards" className={workspaceControlClass}>Back to report cards</Link>} />
+
+      <fieldset disabled={isSaving} className="grid min-w-0 gap-3 rounded-xl border border-ui-border bg-ui-surface p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <legend className="sr-only">Choose a student for annual adjustments</legend>
+        <Selector
+          label="Session"
+          value={selection.sessionId}
+          options={sessions}
+          placeholder={sessions ? "Select a session" : "Loading sessions…"}
+          onChange={(value) => replaceSelection({ sessionId: value || null })}
         />
+        <Selector
+          label="Annual term"
+          value={selection.termId}
+          options={terms}
+          placeholder={!selection.sessionId ? "Choose a session first" : terms ? "Select third term" : "Loading terms…"}
+          disabled={!selection.sessionId}
+          onChange={(value) => replaceSelection({ termId: value || null })}
+        />
+        <Selector
+          label="Class"
+          value={selection.classId}
+          options={classes}
+          placeholder={!selection.termId ? "Choose a term first" : classes ? "Select a class" : "Loading classes…"}
+          disabled={!selection.termId}
+          onChange={(value) => replaceSelection({ classId: value || null })}
+        />
+        <Selector
+          label="Student"
+          value={selection.studentId}
+          options={students?.map((student) => ({
+            id: student.studentId,
+            name: `${student.studentName} · ${student.admissionNumber}`,
+          }))}
+          placeholder={!selection.classId ? "Choose a class first" : students ? "Select a student" : "Loading students…"}
+          disabled={!selection.classId}
+          onChange={(value) => replaceSelection({ studentId: value || null })}
+        />
+      </fieldset>
 
-        <section className="rounded-3xl border border-slate-200/80 bg-white/95 p-4 shadow-sm">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <Selector
-              label="Session"
-              icon={<CalendarDays className="h-4 w-4" />}
-              value={selection.sessionId ?? ""}
-              options={sessions ?? []}
-              placeholder="Select session"
-              onChange={(value) => replaceSelection({ sessionId: value || null })}
-            />
-            <Selector
-              label="Annual term"
-              icon={<Calculator className="h-4 w-4" />}
-              value={selection.termId ?? ""}
-              options={terms ?? []}
-              placeholder={selection.sessionId ? "Select third term" : "Choose session first"}
-              disabled={!selection.sessionId}
-              onChange={(value) => replaceSelection({ termId: value || null })}
-            />
-            <Selector
-              label="Class"
-              icon={<School2 className="h-4 w-4" />}
-              value={selection.classId ?? ""}
-              options={classes ?? []}
-              placeholder={selection.termId ? "Select class" : "Choose term first"}
-              disabled={!selection.termId}
-              onChange={(value) => replaceSelection({ classId: value || null })}
-            />
-            <Selector
-              label="Student"
-              icon={<UserRound className="h-4 w-4" />}
-              value={selection.studentId ?? ""}
-              options={(students ?? []).map((student) => ({
-                id: student.studentId,
-                name: `${student.studentName} · ${student.admissionNumber}`,
-              }))}
-              placeholder={selection.classId ? "Select student" : "Choose class first"}
-              disabled={!selection.classId}
-              onChange={(value) => replaceSelection({ studentId: value || null })}
-            />
-          </div>
-        </section>
-
-        {!ready ? (
-          <EmptyState
-            title="Choose a student to open the adjustment grid"
-            message="Select the cumulative annual term, class, and student. Existing scores will load directly from the normal term records."
-          />
-        ) : effectiveReportCard === undefined ? (
-          <EmptyState title="Loading annual result data..." message="Preparing recorded term totals and saved administrative adjustments." />
-        ) : certifiedLiveUnavailable || effectiveReportCard === null ? (
-          <EmptyState
-            title="Live scores unavailable for manual adjustment"
-            message={
-              certificationState?.driftUnavailableReason ??
-              "Live report totals are unavailable for editing this certified report."
-            }
-          />
-        ) : effectiveReportCard.resultCalculationMode !== "cumulative_annual" ? (
-          <EmptyState
-            title="This is not a cumulative annual term"
-            message="Manual annual divisors are only available when the selected third term uses the cumulative annual report-card mode."
-          />
-        ) : cumulativeRows.length === 0 ? (
-          <EmptyState title="No cumulative subjects found" message="This student has no eligible report-card subjects in the selected context." />
-        ) : (
-          <>
-            <section className="grid gap-4 lg:grid-cols-[1fr_auto]">
-              <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-slate-950 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-white">
-                    {selectedStudent?.studentName ?? effectiveReportCard.student.name}
-                  </span>
-                  <span className="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-slate-600">
-                    {effectiveReportCard.className}
-                  </span>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-700">
-                    {activeAdjustmentCount} active override{activeAdjustmentCount === 1 ? "" : "s"}
-                  </span>
-                </div>
-                <p className="mt-4 max-w-4xl text-sm leading-relaxed text-slate-600">
-                  Blank means no score was recorded; a real zero remains <strong>0</strong>. Select only the terms that should count. The divisor always equals the number of selected terms.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-                <button
-                  type="button"
-                  onClick={applyAvailableTermsToAll}
-                  className="inline-flex h-10 items-center gap-2 rounded-2xl bg-indigo-50 px-4 text-[10px] font-black uppercase tracking-[0.16em] text-indigo-700 transition hover:bg-indigo-100"
-                >
-                  <Calculator className="h-3.5 w-3.5" /> Use available terms
-                </button>
-                <button
-                  type="button"
-                  onClick={resetAll}
-                  className="inline-flex h-10 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 text-[10px] font-black uppercase tracking-[0.16em] text-slate-600 transition hover:bg-slate-50"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset all
-                </button>
-              </div>
-            </section>
-
-            <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="min-w-[1120px] w-full border-collapse text-sm">
-                  <thead className="bg-slate-950 text-white">
-                    <tr className="text-left text-[10px] font-black uppercase tracking-[0.16em]">
-                      <th className="sticky left-0 z-10 bg-slate-950 px-4 py-4">Subject</th>
-                      <th className="px-3 py-4 text-center">1st</th>
-                      <th className="px-3 py-4 text-center">2nd</th>
-                      <th className="px-3 py-4 text-center">3rd</th>
-                      <th className="px-3 py-4">Included terms</th>
-                      <th className="px-3 py-4 text-center">Divisor</th>
-                      <th className="px-3 py-4 text-center">Calculated</th>
-                      <th className="px-3 py-4">Final override</th>
-                      <th className="px-3 py-4 text-center">Control</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {cumulativeRows.map((row, rowIndex) => {
-                      const draft = drafts[row.subjectId] ?? seedDraft(row);
-                      const calculated = calculateDraftAverage(row, draft);
-                      const saved = row.manualAdjustment;
-                      return (
-                        <tr key={row.subjectId} className={draft.enabled ? "bg-indigo-50/30" : "bg-white"}>
-                          <td className="sticky left-0 z-10 min-w-[220px] border-r border-slate-100 bg-inherit px-4 py-4">
-                            <p className="font-extrabold text-slate-950">{row.subjectName}</p>
-                            <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                              {saved ? `Adjusted · ${saved.reason}` : "Standard calculation"}
-                            </p>
-                          </td>
+      {!hasStudentTuple ? (
+        <p className="text-sm text-ui-fg-muted">Choose a session, annual term, class, and student to see the recorded scores.</p>
+      ) : effectiveReportCard === undefined || (effectiveReportCard && manualAdjustments === undefined) ? (
+        <PageFallback />
+      ) : certifiedLiveUnavailable || effectiveReportCard === null ? (
+        <WorkspacePanel title="Live scores unavailable for manual adjustment">
+          <p role="status" className="p-3.5 text-sm text-ui-fg-muted">
+            {certificationState?.driftUnavailableReason ?? "Live scores are unavailable for this certified report."}
+          </p>
+        </WorkspacePanel>
+      ) : effectiveReportCard.resultCalculationMode !== "cumulative_annual" ? (
+        <p className="text-sm text-ui-fg-muted">Choose a third term that uses cumulative annual report cards.</p>
+      ) : cumulativeRows.length === 0 ? (
+        <p className="text-sm text-ui-fg-muted">This student has no subjects that use annual scores in this term.</p>
+      ) : (
+        <form className="space-y-3 rounded-xl border border-ui-border bg-ui-surface p-3.5 sm:p-5" noValidate
+          onSubmit={(event) => { event.preventDefault(); void handleSave(); }}>
+          <p className="text-sm text-ui-fg-muted">Adjust the annual score without changing the recorded term scores. A missing score is not a zero.</p>
+          <fieldset disabled={isSaving} className="min-w-0 space-y-3">
+            <legend className="sr-only">Annual score changes</legend>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={workspaceControlClass} onClick={applyAvailableTermsToAll}>Use available terms</button>
+              <button type="button" className={workspaceControlClass} onClick={resetAll}>Reset all</button>
+            </div>
+            <WorkspacePanel title="Annual subjects">
+              <ul className="divide-y divide-ui-border">
+                {cumulativeRows.map((row, rowIndex) => {
+                  const draft = drafts[row.subjectId] ?? seedDraft(row);
+                  const calculated = calculateDraftAverage(row, draft);
+                  const saved = row.manualAdjustment;
+                  const changed = !sameDraftAsSaved(row, draft);
+                  return (
+                    <li key={row.subjectId} className="grid gap-3 p-3.5 min-[1000px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] sm:px-5">
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="break-words text-sm font-bold">{row.subjectName}</h3>
+                        <dl className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ui-fg-muted">
                           {TERM_KEYS.map((key) => (
-                            <td key={key} className="px-3 py-4 text-center font-black text-slate-800">
-                              {formatScore(valueForTerm(row, key))}
-                            </td>
-                          ))}
-                          <td className="min-w-[250px] px-3 py-4">
-                            <div className="flex gap-2">
-                              {TERM_KEYS.map((key) => {
-                                const checked = draft.includedTerms.includes(key);
-                                const missing = valueForTerm(row, key) === null;
-                                return (
-                                  <button
-                                    key={key}
-                                    type="button"
-                                    onClick={() => toggleTerm(row, key)}
-                                    className={`h-9 min-w-14 rounded-xl border px-3 text-[10px] font-black uppercase tracking-[0.12em] transition ${checked ? "border-indigo-600 bg-indigo-600 text-white" : missing ? "border-rose-200 bg-rose-50 text-rose-500" : "border-slate-200 bg-white text-slate-500"}`}
-                                    title={missing ? "No recorded score" : `${TERM_LABELS[key]} term score available`}
-                                  >
-                                    {TERM_LABELS[key]}{missing ? " —" : ""}
-                                  </button>
-                                );
-                              })}
+                            <div key={key} className="flex gap-1">
+                              <dt>{TERM_LABELS[key]} term:</dt>
+                              <dd className="tabular-nums">{valueForTerm(row, key) === null ? "Not recorded" : formatScore(valueForTerm(row, key))}</dd>
                             </div>
-                          </td>
-                          <td className="px-3 py-4 text-center">
-                            <span className="inline-flex h-9 min-w-9 items-center justify-center rounded-xl bg-slate-100 px-3 font-black text-slate-700">
-                              ÷ {draft.includedTerms.length}
-                            </span>
-                          </td>
-                          <td className="px-3 py-4 text-center font-black text-indigo-700">
-                            {formatScore(calculated)}
-                          </td>
-                          <td className="min-w-[150px] px-3 py-4">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.01"
-                              value={draft.finalTotalOverride}
-                              onChange={(event) => updateDraft(row.subjectId, {
-                                enabled: true,
-                                finalTotalOverride: event.target.value,
-                              })}
-                              onPaste={(event) => {
-                                if (handleScorePaste(rowIndex, event.clipboardData.getData("text"))) {
-                                  event.preventDefault();
-                                }
-                              }}
-                              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-bold text-slate-950 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
-                              placeholder="Optional"
-                              aria-label={`${row.subjectName} final score override`}
-                            />
-                          </td>
-                          <td className="px-3 py-4 text-center">
-                            <button
-                              type="button"
-                              onClick={() => updateDraft(row.subjectId, {
-                                ...seedDraft(row),
-                                enabled: !draft.enabled,
-                              })}
-                              className={`h-9 rounded-xl px-3 text-[10px] font-black uppercase tracking-[0.14em] transition ${draft.enabled ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-950 text-white hover:bg-slate-800"}`}
-                            >
-                              {draft.enabled ? (saved ? "Reset" : "Cancel") : "Adjust"}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-500">
-                <ClipboardPaste className="h-4 w-4 text-indigo-500" />
-                Paste a vertical column copied from Excel directly into any Final override cell to fill downward.
-              </div>
-            </section>
-
-            <section className="sticky bottom-4 z-20 rounded-3xl border border-slate-200 bg-white/95 p-4 shadow-[0_24px_70px_rgba(15,23,42,0.18)] backdrop-blur">
-              <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-end">
-                <label className="space-y-2">
-                  <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">
-                    <ShieldCheck className="h-3.5 w-3.5" /> Required audit reason
-                  </span>
-                  <input
-                    type="text"
-                    value={reason}
-                    onChange={(event) => {
-                      setReason(event.target.value);
-                      setReasonRequiredError(false);
-                    }}
-                    maxLength={500}
-                    required
-                    aria-invalid={reasonRequiredError}
-                    aria-describedby={reasonRequiredError ? "manual-adjustment-reason-error" : undefined}
-                    placeholder="Example: Student was absent in first term; average only recorded terms."
-                    className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
-                  />
-                  {reasonRequiredError && (
-                    <span id="manual-adjustment-reason-error" role="alert" className="block text-sm font-semibold text-rose-800">
-                      Enter a reason for this adjustment save.
-                    </span>
-                  )}
-                </label>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={isSaving || changedRows.length === 0 || validationErrors.length > 0}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-slate-950 px-6 text-xs font-black uppercase tracking-[0.16em] text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {isSaving ? "Saving..." : `Save ${changedRows.length} change${changedRows.length === 1 ? "" : "s"}`}
-                </button>
-              </div>
-              {validationErrors.length > 0 && (
-                <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
-                  {validationErrors[0]}
-                </div>
-              )}
-            </section>
-          </>
-        )}
-      </div>
+                          ))}
+                        </dl>
+                        {saved && <p className="break-words text-xs text-ui-fg-muted">Saved reason: {saved.reason}</p>}
+                        {changed && <p className="text-xs font-semibold text-ui-fg-muted">Unsaved change</p>}
+                      </div>
+                      <fieldset className="min-w-0 space-y-1">
+                        <legend className="mb-1 text-xs font-bold">Terms to include <span className="sr-only">for {row.subjectName}</span></legend>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TERM_KEYS.map((key) => {
+                            const checked = draft.includedTerms.includes(key);
+                            const missing = valueForTerm(row, key) === null;
+                            return (
+                              <button key={key} type="button" onClick={() => toggleTerm(row, key)} aria-pressed={checked}
+                                className={checked ? workspacePrimaryClass : workspaceControlClass}
+                                aria-label={`${TERM_LABELS[key]} term${missing ? " (not recorded)" : ""}`}>
+                                {TERM_LABELS[key]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs text-ui-fg-muted">
+                          Calculated: {calculated === null ? "Not available" : formatScore(calculated)} · Divisor: {draft.includedTerms.length}
+                        </p>
+                      </fieldset>
+                      <div className="min-w-0 space-y-2">
+                        <label className="grid min-w-0 gap-1 text-xs font-bold">
+                          Final score override
+                          <input type="number" min={0} max={100} step="0.01" inputMode="decimal" value={draft.finalTotalOverride}
+                            onChange={(event) => updateDraft(row.subjectId, { enabled: true, finalTotalOverride: event.target.value })}
+                            onPaste={(event) => {
+                              if (handleScorePaste(rowIndex, event.clipboardData.getData("text"))) event.preventDefault();
+                            }}
+                            className={workspaceInputClass} placeholder="Optional" aria-label={`${row.subjectName} final score override`} />
+                        </label>
+                        <button type="button" className={workspaceControlClass}
+                          onClick={() => updateDraft(row.subjectId, { ...seedDraft(row), enabled: !draft.enabled })}
+                          aria-label={`${draft.enabled ? (saved ? "Reset" : "Cancel") : "Adjust"} ${row.subjectName}`}>
+                          {draft.enabled ? (saved ? "Reset" : "Cancel") : "Adjust"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="border-t border-ui-border px-3.5 py-2 text-xs text-ui-fg-muted sm:px-5">
+                Paste a column of scores from a spreadsheet into a final score field to fill the rows below it.
+              </p>
+            </WorkspacePanel>
+            <label className="grid min-w-0 gap-1 text-xs font-bold">
+              Reason (required)
+              <textarea rows={2} value={reason} onChange={(event) => {
+                setReason(event.target.value);
+                setReasonRequiredError(false);
+              }} maxLength={500} required aria-invalid={reasonRequiredError}
+                aria-describedby={reasonRequiredError ? "manual-adjustment-reason-error" : undefined}
+                placeholder="Example: Student was absent in first term; average only recorded terms."
+                className={`${workspaceInputClass} py-2 aria-[invalid=true]:border-status-error-border`} />
+            </label>
+          </fieldset>
+          <div className="flex flex-col gap-2 border-t border-ui-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              {reasonRequiredError && <p id="manual-adjustment-reason-error" role="alert" className="text-sm text-status-error-fg">
+                Enter a reason for the adjustments.
+              </p>}
+              {validationErrors.length > 0 && <p role="alert" className="text-sm text-status-error-fg">{validationErrors[0]}</p>}
+            </div>
+            <button type="submit" className={workspacePrimaryClass}
+              disabled={isSaving || changedRows.length === 0 || validationErrors.length > 0}>
+              {isSaving ? "Saving…" : changedRows.length ? `Save ${changedRows.length} change${changedRows.length === 1 ? "" : "s"}` : "Save adjustments"}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
 
-function Selector({
-  label,
-  icon,
-  value,
-  options,
-  placeholder,
-  disabled = false,
-  onChange,
-}: {
+function Selector({ label, value, options, placeholder, disabled = false, onChange }: {
   label: string;
-  icon: ReactNode;
-  value: string;
-  options: SelectorOption[];
+  value: string | null;
+  options?: SelectorOption[];
   placeholder: string;
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="space-y-2">
-      <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">
-        {icon} {label}
-      </span>
-      <select
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-11 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
-      >
+    <label className="grid min-w-0 gap-1 text-xs font-bold">
+      {label}
+      <select value={value ?? ""} disabled={disabled || !options}
+        onChange={(event) => onChange(event.target.value)} className={workspaceInputClass}>
         <option value="">{placeholder}</option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>{option.name}</option>
-        ))}
+        {options?.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
     </label>
   );
 }
 
 function PageFallback() {
-  return <div className="py-8 text-sm font-semibold text-slate-500">Loading manual adjustment workspace...</div>;
+  return <p role="status" className="text-sm text-ui-fg-muted">Loading annual scores…</p>;
 }

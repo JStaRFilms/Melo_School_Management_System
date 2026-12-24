@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { NarrativeClassPrint } from "../app/assessments/report-cards/components/NarrativeClassPrint";
 import { NarrativeReview } from "../app/assessments/report-cards/components/NarrativeReview";
 import { deriveSchoolTheme } from "@school/shared/theme";
 
-const state = vi.hoisted(() => ({ empty: false, issued: false }));
+const state = vi.hoisted(() => ({ empty: false, issued: false, missing: false, key: "review", publish: vi.fn() }));
 const issuedAt = 1750000000000;
 const snapshot = {
   schoolName: "School", reportAuthorityTitle: "Head of School", primaryColor: "#fefefe", accentColor: "#17324d", studentName: "Ada", admissionNumber: "A-1", className: "Former class",
@@ -13,17 +13,24 @@ const snapshot = {
     comment: "A long comment.\n".repeat(120) }],
 };
 vi.mock("convex/react", () => ({
-  useMutation: () => vi.fn(),
+  useMutation: () => state.publish,
   useQuery: (name: string) => {
     if (name.endsWith(":getStaffPreview")) return state.issued
       ? { status: "issued", issuedAt, reviewedKey: null, snapshot }
-      : { status: "draft", issuedAt: null, reviewedKey: "review", snapshot: { ...snapshot, reportAuthorityTitle: "Director" } };
+      : { status: "draft", issuedAt: null, reviewedKey: state.key, snapshot: { ...snapshot, reportAuthorityTitle: "Director",
+        subjects: state.missing ? [{ subjectId: "art", name: "Art", order: 0, comment: "" }] : snapshot.subjects,
+      } };
     if (name.endsWith(":getIssuedClassBatch")) return state.empty
       ? { skipped: 0, reports: [] }
       : { skipped: 1, reports: [{ issuedAt, snapshot }] };
   },
 }));
-afterEach(() => { cleanup(); state.empty = false; state.issued = false; });
+afterEach(() => {
+  cleanup();
+  Object.assign(state, { empty: false, issued: false, missing: false, key: "review" });
+  state.publish.mockReset();
+  vi.restoreAllMocks();
+});
 it("prints only issued snapshots with skipped count and page-safe long comments", () => {
   const { container } = render(<NarrativeClassPrint schoolId="school" classId="class" sessionId="session" termId="term" onExit={() => {}} />);
   expect(screen.getByText(/1 issued reports ready. 1 students skipped/)).toBeTruthy();
@@ -66,4 +73,43 @@ it("marks staff previews as unpublished and offers print only for the issued rep
   expect(screen.getByRole("button", { name: "Print issued report" })).toBeVisible();
   expect(screen.getByText("School head title: Head of School")).toBeInTheDocument();
   expect(screen.queryByText(/Draft, not published/)).not.toBeInTheDocument();
+});
+
+it("requires review of the current narrative snapshot and confirms publish before showing success", async () => {
+  vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  let confirmPublish: () => void = () => {};
+  state.publish.mockReturnValue(new Promise<void>((resolve) => { confirmPublish = resolve; }));
+  const review = () => <NarrativeReview schoolId="school" studentId="child" classId="class" sessionId="session" termId="term" />;
+  const view = render(review());
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  expect(screen.getByText("Ada · Former class · First · 2025")).toBeVisible();
+  const checkbox = screen.getByRole("checkbox", { name: "I reviewed this preview" });
+  const publish = screen.getByRole("button", { name: "Publish report" });
+  expect(publish).toBeDisabled();
+  fireEvent.click(checkbox);
+  expect(publish).toBeEnabled();
+  state.key = "changed";
+  view.rerender(review());
+  expect(checkbox).not.toBeChecked();
+  expect(publish).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("This report has changed.");
+  fireEvent.click(checkbox);
+  fireEvent.click(publish);
+  expect(state.publish).not.toHaveBeenCalled();
+  fireEvent.click(publish);
+  expect(state.publish).toHaveBeenCalledWith({ schoolId: "school", studentId: "child", classId: "class", sessionId: "session", termId: "term", reviewedKey: "changed" });
+  expect(screen.getByRole("button", { name: "Publishing…" })).toBeDisabled();
+  expect(screen.queryByText("Report published.")).not.toBeInTheDocument();
+  state.issued = true;
+  await act(async () => { confirmPublish(); view.rerender(review()); });
+  expect(screen.getByRole("status")).toHaveTextContent("Report published.");
+  expect(screen.getByRole("button", { name: "Print issued report" })).toBeVisible();
+});
+
+it("does not offer review or publication for a draft with missing subject comments", () => {
+  state.missing = true;
+  render(<NarrativeReview schoolId="school" studentId="child" classId="class" sessionId="session" termId="term" />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Add comments before publishing: Art.");
+  expect(screen.getByRole("checkbox", { name: "I reviewed this preview" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Publish report" })).toBeDisabled();
 });

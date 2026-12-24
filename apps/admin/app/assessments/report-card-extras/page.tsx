@@ -1,6 +1,7 @@
 "use client";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import Link from "next/link";
+import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { buildReportCardHref } from "@school/shared";
 import { useMutation,useQuery } from "convex/react";
 import { ClassWorkspaceContext, UnavailableClassSelection } from "@/ClassWorkspaceContext";
@@ -23,7 +24,7 @@ export default function AdminReportCardExtrasPage() {
   return schoolId
     ? <AdminReportCardExtrasContent key={schoolId} schoolId={schoolId}
         resetTuple={branch.switched} canEdit={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("academic.assessments.enter")} />
-    : <div role="status" className="p-6 text-slate-700">Loading report extras workspace...</div>;
+    : <p role="status" className="py-4 text-sm text-ui-fg-muted">Loading report fields…</p>;
 }
 
 function AdminReportCardExtrasContent({ schoolId, resetTuple, canEdit }: {
@@ -95,73 +96,56 @@ function AdminReportCardExtrasContent({ schoolId, resetTuple, canEdit }: {
   const reportCardHref = baseReportCardHref
     ? `${baseReportCardHref}&schoolId=${encodeURIComponent(schoolId)}&returnTo=${encodeURIComponent(currentExtrasUrl)}`
     : undefined;
-  const hasSelection = Boolean(selection.sessionId && selection.termId && selection.classId && selection.studentId);
+  const hasClass = Boolean(session && term && selection.classId);
+  const klass = classes.find((option) => option.id === selection.classId);
+  const student = rawStudents?.find((option) => option.studentId === selection.studentId);
+  const scope = [klass?.name, student?.studentName, term?.name, session?.name].filter(Boolean).join(" · ");
 
-  const klass = classes.find(c => c.id === selection.classId);
-
-  if (clearingTuple) return <div role="status" className="p-6 text-slate-700">Loading report extras workspace...</div>;
-  if (wrongBranch) return <div role="status" className="p-6 text-slate-700">These report extras belong to a different branch. Select that branch before opening them.</div>;
+  if (clearingTuple) return <p role="status" className="py-4 text-sm text-ui-fg-muted">Loading report fields…</p>;
+  if (wrongBranch) return <p role="status" className="py-4 text-sm text-ui-fg-muted">These report fields belong to a different branch. Switch to that branch to open them.</p>;
   if (invalid || (rawClasses && !classIsValid)) return <UnavailableClassSelection href="/assessments/report-card-extras" />;
 
   return (
-    <div className="min-h-full lg:h-full lg:min-h-0 flex flex-col bg-slate-50/50">
-      <div className="relative flex-1 flex flex-col lg:flex-row-reverse lg:min-h-0 lg:overflow-hidden">
-        {/* Sidebar Bucket */}
-        <aside className="w-full lg:w-[380px] lg:h-full lg:overflow-y-auto border-b lg:border-b-0 lg:border-l bg-white/40 backdrop-blur-xl custom-scrollbar shrink-0">
-          <div className="p-4 py-6 md:p-8 space-y-6">
-            <ExtrasSelectionBar
-              selection={selection}
-              schoolId={schoolId}
-              sessions={sessions}
-              terms={terms}
-              classes={classes}
-              students={students}
-              isLoadingSessions={rawSessions === undefined}
-              isLoadingTerms={Boolean(selection.sessionId) && rawTerms === undefined}
-              isLoadingClasses={rawClasses === undefined}
-              isLoadingStudents={Boolean(selection.classId && selection.sessionId && selection.termId) && rawStudents === undefined}
-            />
-
-            <div className="pt-4 border-t border-slate-200/60 p-1">
-              <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Admin Access
-              </h4>
-              <p className="mt-1 text-[10px] leading-relaxed font-medium text-slate-400">
-                Admin edits bypass standard lock periods and entry windows. Use with caution.
-              </p>
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Bucket */}
-        <main className="flex-1 lg:min-h-0 lg:h-full lg:overflow-y-auto custom-scrollbar">
-          <div className="max-w-[1200px] mx-auto px-4 py-6 md:px-8 md:py-8 space-y-6 md:space-y-8 pb-8">
-            <AdminHeader
-              label="Assessments"
-              title="Report Fields"
-              description="Edit conduct, skills, remarks, and other report card fields."
-            />
-
-            {klass && session && term && <ClassWorkspaceContext selection={{ schoolId, classId: klass.id, sessionId: session.id, termId: term.id }}
-              className={klass.name} sessionName={session.name} termName={term.name} dirtyForm={{
-                name: "Report fields", isDirty: dirty, discard: () => { setDirty(false); setEditorVersion(version => version + 1); },
-              }} />}
-
-            <ExtrasWorkspace
-              key={editorVersion}
-              entry={visibleEntry}
-              isLoading={hasSelection && entry === undefined && students.length > 0}
-              hasSelection={hasSelection}
-              hasStudents={students.length > 0}
-              reportCardHref={reportCardHref}
-              onDirtyChange={setDirty}
-              onSave={(bundleValues) =>
-                saveEntry({ ...(selection as Required<ExtrasSelection>), schoolId, bundleValues } as never)
-              }
-            />
-          </div>
-        </main>
-      </div>
+    <div className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Academics / Report cards" title="Report Fields"
+        description={scope || "Edit conduct, skills, comments, and other report card fields."} />
+      {klass && session && term && <ClassWorkspaceContext tabsOnly
+        selection={{ schoolId, classId: klass.id, sessionId: session.id, termId: term.id }}
+        className={klass.name} sessionName={session.name} termName={term.name} dirtyForm={{
+          name: "Report fields", isDirty: dirty, discard: () => { setDirty(false); setEditorVersion(version => version + 1); },
+        }} />}
+      <ExtrasSelectionBar
+        selection={selection}
+        schoolId={schoolId}
+        sessions={sessions}
+        terms={terms}
+        classes={classes}
+        students={students}
+        isLoadingSessions={rawSessions === undefined}
+        isLoadingTerms={Boolean(selection.sessionId) && rawTerms === undefined}
+        isLoadingClasses={rawClasses === undefined}
+        isLoadingStudents={hasClass && rawStudents === undefined}
+        confirmSelectionChange={() => !dirty || window.confirm("Discard unsaved report fields?")}
+      />
+      {hasClass && rawStudents === undefined ? (
+        <p role="status" className="text-sm text-ui-fg-muted">Loading students…</p>
+      ) : hasClass && !students.length ? (
+        <p role="status" className="text-sm text-ui-fg-muted">No students are enrolled in this class for the selected period.</p>
+      ) : selection.studentId && !studentIsValid && rawStudents ? (
+        <p role="status" className="text-sm text-ui-fg-muted">This student is not in the selected class. Choose another student.</p>
+      ) : (
+        <ExtrasWorkspace
+          key={JSON.stringify([selection, editorVersion])}
+          entry={visibleEntry}
+          isLoading={Boolean(hasClass && student && entry === undefined)}
+          hasSelection={Boolean(hasClass && student)}
+          reportCardLink={reportCardHref && student ? <Link className={workspaceControlClass} href={reportCardHref}>Report card</Link> : undefined}
+          onDirtyChange={setDirty}
+          onSave={(bundleValues) =>
+            saveEntry({ ...(selection as Required<ExtrasSelection>), schoolId, bundleValues } as never)
+          }
+        />
+      )}
     </div>
   );
 }
