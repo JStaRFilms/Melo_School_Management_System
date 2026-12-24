@@ -153,12 +153,38 @@ it("opens one allowance task at a time without writing and keeps an in-flight de
   expect(screen.getByText(/1 pending allowance request/i)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Limits and cycles" }));
   const dialog = within(screen.getByRole("dialog", { name: "Limits and cycles" }));
+  expect(within(dialog.getByRole("list")).getAllByRole("button").map(button => button.textContent)).toEqual([
+    expect.stringContaining("Publish a limits version"),
+    expect.stringContaining("Start a usage cycle"),
+    expect.stringContaining("Close reviewed cycle"),
+    expect.stringContaining("Record an approved top-up"),
+    expect.stringContaining("Decide allowance exceptions"),
+    expect.stringContaining("Create a group pool"),
+  ]);
+  fireEvent.click(dialog.getByRole("button", { name: "Create a group pool" }));
+  expect(dialog.getByRole("spinbutton", { name: "Total units in selected allowance" })).toBeVisible();
+  expect(within(dialog.getByRole("combobox", { name: "Allowance" })).getAllByRole("option").map(option => option.textContent)).toEqual(["AI tokens", "OCR pages", "Storage bytes"]);
+  expect(dialog.getByRole("textbox", { name: "Type CONFIRM" })).toBeVisible();
+  expect(dialog.queryByRole("textbox", { name: "Type CLOSE" })).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Back to tasks" }));
+
+  fireEvent.click(dialog.getByRole("button", { name: "Publish a limits version" }));
+  expect(dialog.getByRole("spinbutton", { name: "Maximum file size (bytes)" })).toBeVisible();
+  const publish = dialog.getByRole("button", { name: "Publish a limits version" });
+  expect(publish).toBeDisabled();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CONFIRM" }), { target: { value: "CLOSE" } });
+  expect(publish).toBeDisabled();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CONFIRM" }), { target: { value: "CONFIRM" } });
+  expect(publish).toBeEnabled();
+  fireEvent.click(dialog.getByRole("button", { name: "Back to tasks" }));
+
   const closeTask = dialog.getByRole("button", { name: "Close reviewed cycle" });
   fireEvent.click(closeTask);
   expect(dialog.getByRole("heading", { name: "Close reviewed cycle" })).toHaveFocus();
   expect(dialog.getByText(/1,048,576 allocated/)).toBeVisible();
   expect(dialog.getByRole("textbox", { name: "Type CLOSE" })).toBeVisible();
   expect(dialog.queryByRole("textbox", { name: "Type CONFIRM" })).not.toBeInTheDocument();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CLOSE" }), { target: { value: "CLOSE" } });
   expect(dialog.getByRole("button", { name: "Close reviewed cycle" })).toBeDisabled();
   fireEvent.click(dialog.getByRole("button", { name: "Back to tasks" }));
   expect(closeTask).toHaveFocus();
@@ -166,6 +192,7 @@ it("opens one allowance task at a time without writing and keeps an in-flight de
   expect(dialog.getByText(/Review 120 pages already received/)).toBeVisible();
   expect(mocks.entitlementWrite).not.toHaveBeenCalled();
 
+  expect(dialog.getByRole("combobox", { name: "Decision" })).toHaveValue("");
   fireEvent.change(dialog.getByRole("combobox", { name: "Decision" }), { target: { value: "declined" } });
   fireEvent.change(dialog.getByRole("textbox", { name: "Decision reason" }), { target: { value: "Covered by the current allowance" } });
   fireEvent.change(dialog.getByRole("textbox", { name: "Type CONFIRM" }), { target: { value: "CONFIRM" } });
@@ -180,4 +207,19 @@ it("opens one allowance task at a time without writing and keeps an in-flight de
   await act(async () => finish(null));
   expect(dialog.getByRole("button", { name: "Back to tasks" })).toBeEnabled();
   expect(mocks.toast).toHaveBeenCalledWith("Exception decision recorded");
+});
+
+it("keeps cycle closing findable without offering a write when no cycle has ended", () => {
+  mocks.query.mockImplementation((name: string) => {
+    if (name === "getPlatformEntitlementWorkspace") return { versions: [], cycles: [], requests: [], closingCycle: null };
+    if (name === "getCommercialWorkspace") return { contracts: [] };
+    if (name === "getUsageWorkspace") return { cycle: null };
+  });
+  render(<UsageWorkspace schoolId={schoolId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Limits and cycles" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Limits and cycles" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Close reviewed cycle" }));
+  expect(dialog.getByText("No ended cycle to close.", { selector: "p" })).toBeVisible();
+  expect(dialog.queryByRole("textbox", { name: "Type CLOSE" })).not.toBeInTheDocument();
+  expect(mocks.entitlementWrite).not.toHaveBeenCalled();
 });

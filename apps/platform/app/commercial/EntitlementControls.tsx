@@ -59,7 +59,7 @@ export function EntitlementControls({ schoolId, data, contracts }: {
         {requestCount > 0 && <li>{requestCount.toLocaleString()} pending allowance {requestCount === 1 ? "request" : "requests"} in the latest records.</li>}
       </ul>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("limits")}>Limits and cycles</button>
+        <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog" onClick={() => setDialog("limits")}>Limits and cycles</button>
         <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("review")}>Review AI usage</button>
       </div>
     </div>
@@ -71,11 +71,16 @@ export function EntitlementControls({ schoolId, data, contracts }: {
 function ActionForm({ title, children, showHeading = true, confirmation = "CONFIRM", pending, error, disabled, onSubmit }: {
   title: string; children: ReactNode; showHeading?: boolean; confirmation?: string; pending: boolean; error?: string; disabled?: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  return <form className="grid gap-3 rounded-lg border border-ui-border p-3 sm:grid-cols-2" onSubmit={onSubmit}>
+  const [typed, setTyped] = useState("");
+  const canSubmit = !pending && !disabled && typed === confirmation;
+  return <form className="grid gap-3 rounded-lg border border-ui-border p-3 sm:grid-cols-2" onReset={() => setTyped("")} onSubmit={event => {
+    event.preventDefault();
+    if (canSubmit) onSubmit(event);
+  }}>
     {showHeading && <h3 className="font-extrabold sm:col-span-2">{title}</h3>}{children}
-    <label className={label}>Type {confirmation}<input className={workspaceInputClass} name="confirmation" pattern={confirmation} required /></label>
+    <label className={label}>Type {confirmation}<input className={workspaceInputClass} name="confirmation" value={typed} onChange={event => setTyped(event.target.value)} pattern={confirmation} disabled={pending} autoComplete="off" required /></label>
     {error && <p role="alert" className="break-words text-sm text-status-error-fg sm:col-span-2">{error}</p>}
-    <button className={`${workspacePrimaryClass} sm:col-span-2 sm:justify-self-start`} type="submit" disabled={pending || disabled}>{pending ? "Saving…" : title}</button>
+    <button className={`${workspacePrimaryClass} sm:col-span-2 sm:justify-self-start`} type="submit" disabled={!canSubmit}>{pending ? "Saving…" : title}</button>
   </form>;
 }
 
@@ -107,9 +112,9 @@ function useAllowanceAction() {
 }
 
 const limitTasks = {
-  close: "Close reviewed cycle",
   publish: "Publish a limits version",
   start: "Start a usage cycle",
+  close: "Close reviewed cycle",
   grant: "Record an approved top-up",
   exceptions: "Decide allowance exceptions",
   pool: "Create a group pool",
@@ -152,11 +157,11 @@ function LimitActions({ schoolId, contracts, data, onClose }: {
     pool: "Set up a shared allowance without allocating units to branches or charging the group.",
   };
 
-  return <WorkspaceDialog title="Limits and cycles" description="Publishing limits does not grant an allowance. A school needs a usage cycle tied to a contract." placement="right" wide scrollBody closeDisabled={busy} onClose={onClose}>
+  return <WorkspaceDialog title="Limits and cycles" description="Choose one task. Publishing limits does not grant an allowance. A school needs a usage cycle tied to a contract." placement="right" wide scrollBody closeDisabled={busy} onClose={onClose}>
     <div hidden={task !== undefined}>
       <h3 ref={menuHeading} tabIndex={-1} className="mb-1 text-sm font-extrabold">Tasks</h3>
       <ul className="divide-y divide-ui-border border-y border-ui-border">
-        {(Object.keys(limitTasks) as LimitTask[]).filter(key => key !== "close" || closing).map(key => <li key={key}>
+        {(Object.keys(limitTasks) as LimitTask[]).map(key => <li key={key}>
           <WorkspaceActionRow title={limitTasks[key]} description={taskDetails[key]} onSelect={event => {
             taskTrigger.current = event.currentTarget;
             setTask(key);
@@ -164,7 +169,7 @@ function LimitActions({ schoolId, contracts, data, onClose }: {
         </li>)}
       </ul>
     </div>
-    <div hidden={task === undefined}>
+    <div hidden={task === undefined} className="max-[720px]:[&_input]:text-base max-[720px]:[&_select]:text-base max-[720px]:[&_textarea]:text-base">
       <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => setTask(undefined)}>Back to tasks</button>
       <h3 ref={taskHeading} tabIndex={-1} className="mt-3 font-extrabold">{task && limitTasks[task]}</h3>
       {task && <p className="mb-3 text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{taskDetails[task]}</p>}
@@ -172,6 +177,7 @@ function LimitActions({ schoolId, contracts, data, onClose }: {
         {closing && <ActionForm key={closing._id} showHeading={false} title={limitTasks.close} confirmation="CLOSE" {...action("close", "Usage cycle closed", form => close({ schoolId, cycleId: closing._id, expectedMeters: closing.meters.map(({ meterType, allocatedUnits, consumedUnits }) => ({ meterType, allocatedUnits, consumedUnits })), reconciliationNote: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))} disabled={busy || closing.meters.some(row => row.reservedUnits > 0)}>
           <ul className="space-y-1 text-sm tabular-nums sm:col-span-2">{closing.meters.map(row => <li key={row.meterType}><strong>{labels[row.meterType]}:</strong> {row.allocatedUnits.toLocaleString()} allocated · {row.consumedUnits.toLocaleString()} used · {row.reservedUnits.toLocaleString()} held</li>)}</ul>
           <p className="text-sm text-ui-fg-muted sm:col-span-2">Any held usage or unreviewed AI overage blocks closing.</p>
+          {closing.meters.some(row => row.reservedUnits > 0) && <p className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-2 text-sm text-status-warning-fg sm:col-span-2">Resolve the held usage shown above before closing.</p>}
           <Input name="reason" title="Reconciliation note" />
         </ActionForm>}
       </div>
@@ -206,19 +212,23 @@ function LimitActions({ schoolId, contracts, data, onClose }: {
         })} disabled={busy || data.cycles.length === 0}>
           {data.cycles.length === 0 && <p className="text-sm text-ui-fg-muted sm:col-span-2">No usage cycle on record.</p>}
           <Select name="cycle" title="Usage cycle">{data.cycles.map(row => <option key={row._id} value={row._id}>{row.code} · {utcDay(row.startAt)} to {utcDay(row.endAt)}</option>)}</Select>
-          <Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Amount (tokens, pages or bytes)" type="number" /><Input name="expiry" title="Expiry (optional, UTC)" type="date" optional /><Input name="reference" title="Reviewed evidence reference" /><Input name="reason" title="Reason" />
+          <Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Units in selected allowance" type="number" /><Input name="expiry" title="Expiry (optional, UTC)" type="date" optional /><Input name="reference" title="Reviewed evidence reference" /><Input name="reason" title="Reason" />
         </ActionForm>
       </div>
       <div hidden={task !== "exceptions"}>
         <div className="space-y-3">
           {data.requests.map(request => {
             const cycle = data.cycles.find(row => row._id === request.cycleId);
-            return <ActionForm key={request._id} title={`Decide request for ${request.units.toLocaleString()} ${request.meterType === "storage_bytes" ? "bytes" : labels[request.meterType]}`} {...action(request._id, "Exception decision recorded", form => decide({ schoolId, requestId: request._id, outcome: form.get("outcome") === "approved" ? "approved" : "declined", reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))}>
+            return <ActionForm key={request._id} title={`Decide request for ${request.units.toLocaleString()} ${request.meterType === "storage_bytes" ? "bytes" : labels[request.meterType]}`} {...action(request._id, "Exception decision recorded", form => {
+              const outcome = form.get("outcome");
+              if (outcome !== "approved" && outcome !== "declined") throw new Error("Choose whether to approve or decline this request.");
+              return decide({ schoolId, requestId: request._id, outcome, reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
+            })}>
               <div className="space-y-1 text-sm text-ui-fg-muted [overflow-wrap:anywhere] sm:col-span-2">
                 <p>{cycle ? `${cycle.code} · ${utcDay(cycle.startAt)} to ${utcDay(cycle.endAt)} (UTC)` : `Cycle ${request.cycleId}`} · Requested {utcDay(request.requestedAt)} (UTC)</p>
                 <p>Request reason: {request.reason}</p>
               </div>
-              <Select name="outcome" title="Decision"><option value="approved">Approve</option><option value="declined">Decline</option></Select><Input name="reason" title="Decision reason" />
+              <Select name="outcome" title="Decision"><option value="">Choose a decision</option><option value="approved">Approve</option><option value="declined">Decline</option></Select><Input name="reason" title="Decision reason" />
             </ActionForm>;
           })}
         </div>
@@ -230,7 +240,7 @@ function LimitActions({ schoolId, contracts, data, onClose }: {
           return createPool({ journalSchoolId: schoolId, groupId: String(form.get("group")) as Id<"schoolGroups">, entitlementVersionId: version._id, meterType: meter(String(form.get("meter"))), idempotencyKey: poolId, totalUnits: Number(form.get("units")), startAt: day(form, "start"), endAt: day(form, "end"), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
         }, () => setPoolId(crypto.randomUUID()))} disabled={busy || data.versions.length === 0}>
           {data.versions.length === 0 && <p className="text-sm text-ui-fg-muted sm:col-span-2">No published limits version on record.</p>}
-          <Input name="group" title="Reviewed group ID" /><Select name="version" title="Limits version">{versionOptions}</Select><Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Total amount (tokens, pages or bytes)" type="number" />
+          <Input name="group" title="Reviewed group ID" /><Select name="version" title="Limits version">{versionOptions}</Select><Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Total units in selected allowance" type="number" />
           <Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" /><Input name="reason" title="Reason" />
         </ActionForm>
       </div>
