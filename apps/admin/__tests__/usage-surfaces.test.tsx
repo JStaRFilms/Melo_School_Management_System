@@ -59,11 +59,28 @@ it("uses readable units and sends the existing meter code for an exception reque
   render(<Usage />);
   expect(screen.getByText(/800 bytes per file and 12 pages per operation/)).toBeVisible();
   expect(screen.getByText(/100 pages available/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Request exception" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Request an exception" }));
   expect(screen.getByRole("option", { name: "OCR pages" })).toHaveValue("ocr_pages");
-  fireEvent.change(screen.getByLabelText("Requested amount"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Requested units"), { target: { value: "10" } });
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Extra intake documents" } });
   fireEvent.change(screen.getByLabelText("Type REQUEST"), { target: { value: "REQUEST" } });
   fireEvent.click(screen.getByRole("button", { name: "Request exception" }));
   await waitFor(() => expect(state.mutate).toHaveBeenCalledWith({ schoolId: "school", cycleId: "cycle", requestKey: expect.any(String), meterType: "ocr_pages", units: 10, reason: "Extra intake documents", confirmation: "REQUEST" }));
   expect(await screen.findByText("Exception requested. No allowance was granted.")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps the exception dialog open with the server error when the request fails", async () => {
+  state.activeCycle = true;
+  state.mutate.mockRejectedValue(new Error("Cycle closed"));
+  render(<Usage />);
+  fireEvent.click(screen.getByRole("button", { name: "Request an exception" }));
+  fireEvent.change(screen.getByLabelText("Requested units"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Extra intake documents" } });
+  fireEvent.change(screen.getByLabelText("Type REQUEST"), { target: { value: "REQUEST" } });
+  fireEvent.click(screen.getByRole("button", { name: "Request exception" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cycle closed");
+  expect(screen.getByLabelText("Requested units")).toHaveValue(10);
+  expect(screen.queryByText(/Exception requested/)).toBeNull();
 });

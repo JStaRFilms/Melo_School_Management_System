@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -40,11 +40,18 @@ function CorrectionRequests({ schoolId }: { schoolId: Id<"schools"> }) {
           </label>
           {status === "LoadingFirstPage" ? <p role="status">Loading requests…</p> : !results.length ? <p className="text-sm text-ui-fg-muted">No requests with this status.</p> : (
             <ul className="divide-y divide-ui-border border-y border-ui-border">
-              {results.map(r => <li key={r.requestId} className="space-y-1 px-2 py-2">
-                <button type="button" className={workspaceControlClass} aria-pressed={requestId === r.requestId} disabled={!r.currentAccess} onClick={() => setRequestId(r.requestId)}>
-                  Request {r.requestId.slice(-6)} · {new Date(r.createdAt).toLocaleDateString()} · {requestLabels[r.state]}{!r.currentAccess && " · access changed"}
-                </button>
-                <p className="text-xs text-ui-fg-muted">Parent fields: {r.requestedScope.parentFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}. Child fields: {r.requestedScope.childFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}.</p>
+              {results.map(r => <li key={r.requestId} className="space-y-2 px-2 py-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-sm font-extrabold">Request {r.requestId.slice(-6)}</p>
+                    <p className="text-xs text-ui-fg-muted">{new Date(r.createdAt).toLocaleDateString()} · Parent fields: {r.requestedScope.parentFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}. Child fields: {r.requestedScope.childFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge tone={r.currentAccess ? "neutral" : "warning"} label={r.currentAccess ? requestLabels[r.state] : "Access changed"} />
+                    {r.currentAccess && <button type="button" className={workspaceControlClass} aria-pressed={requestId === r.requestId}
+                      aria-label={`Review request ${r.requestId.slice(-6)}`} onClick={() => setRequestId(r.requestId)}>{requestId === r.requestId ? "Selected" : "Review"}</button>}
+                  </div>
+                </div>
                 {!r.currentAccess && (r.state === "requested" || r.state === "granted") && <InvalidCorrectionRequestAction schoolId={schoolId} request={r} />}
               </li>)}
             </ul>

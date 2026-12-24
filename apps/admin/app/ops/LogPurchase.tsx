@@ -5,7 +5,7 @@ import { useConvex, useMutation } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast } from "@school/shared/toast";
-import { WorkspaceDetail, WorkspaceDialog, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatNaira, OpsReviewActions, parseNaira, useOpsConfirmation } from "@/opsFinanceUi";
 
 const finance = api.functions.opsFinance;
@@ -63,16 +63,21 @@ export function LogPurchase({ schoolId, onClose }: { schoolId: Id<"schools">; on
         <label className="grid gap-1 text-sm font-bold">Receipt note or reference (optional)
           <textarea name="notes" className={`${workspaceInputClass} py-2`} rows={2} maxLength={500} />
         </label>
-        <p className="text-sm font-bold">Purchase total: {total !== null && Number.isSafeInteger(total) ? formatNaira(total) : "—"}</p>
-        <button type="submit" className={workspacePrimaryClass} disabled={flow.disabled}>{flow.busy ? "Checking purchase…" : "Review purchase"}</button>
+        <p className="text-sm font-bold tabular-nums">Total: {total !== null && Number.isSafeInteger(total) ? formatNaira(total) : "—"}</p>
+        <div className="flex flex-wrap justify-between gap-2">
+          <button type="button" className={workspaceControlClass} onClick={onClose}>Cancel</button>
+          <button type="submit" className={workspacePrimaryClass} disabled={flow.disabled}>{flow.busy ? "Checking purchase…" : "Review purchase"}</button>
+        </div>
       </fieldset>
     </form>
     {result && <div className="space-y-3">
-      <WorkspaceDetail title={result.args.itemName} description="This purchase will be sent for review." rows={[
+      <WorkspaceDetail title={result.args.itemName}
+        description={`${result.args.supplier} · ${result.args.quantity} × ${formatNaira(result.args.unitPriceMinor)}`} rows={[
         ["Supplier", result.args.supplier], ["Category", result.args.category], ["Quantity", result.args.quantity],
         ["Unit price", formatNaira(result.args.unitPriceMinor)], ["Total", formatNaira(result.impact.totalMinor)],
         ["Receipt note or reference", result.args.notes ?? "Not entered"],
       ]} />
+      <p role="status" className="text-sm text-ui-fg-muted">This purchase will be sent for review. It does not record an expense payment.</p>
       <OpsReviewActions label="Submit for review" {...flow} onEdit={flow.edit} onConfirm={() => void flow.confirm()} />
     </div>}
     {flow.message && <p role="alert" className="mt-3 text-sm text-ui-fg-muted">{flow.message}</p>}
