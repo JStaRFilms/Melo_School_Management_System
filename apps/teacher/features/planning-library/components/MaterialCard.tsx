@@ -52,12 +52,12 @@ export function MaterialCard({
       onClick={(event) => handlePrimaryAction(event.currentTarget)}
       onKeyDown={handlePrimaryKeyDown}
       className={cn(
-        "group relative flex flex-col gap-3 rounded-xl border p-3.5 transition-all cursor-pointer min-w-0",
+        "group relative flex min-w-0 cursor-pointer flex-col gap-3 rounded-xl border p-3.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg",
         isSelectedAsSource
-          ? "border-emerald-300 bg-emerald-50/30 shadow-md ring-2 ring-emerald-500/10"
+          ? "border-status-success-border bg-status-success-bg"
           : isSelected
-            ? "border-slate-950 bg-white shadow-md ring-2 ring-slate-950/5"
-            : "border-slate-200/60 bg-white/50 hover:border-slate-300 hover:bg-white hover:shadow-md",
+            ? "border-ui-accent-fg bg-ui-surface ring-2 ring-ui-accent-fg/20"
+            : "border-ui-border bg-ui-surface hover:bg-ui-surface-subtle",
         className
       )}
     >
@@ -66,10 +66,10 @@ export function MaterialCard({
           <div className={cn(
             "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors",
             isSelectedAsSource
-              ? "bg-emerald-500 border-emerald-500 text-white shadow-sm"
+              ? "border-status-success-border bg-ui-surface text-status-success-fg"
               : isSelected
-                ? "bg-slate-950 border-slate-950 text-white shadow-sm"
-                : "bg-slate-50 border-slate-100 text-slate-400 group-hover:bg-white"
+                ? "border-ui-accent bg-ui-accent text-ui-accent-contrast"
+                : "border-ui-border bg-ui-surface-subtle text-ui-fg-muted"
           )}>
             {isSelectedAsSource ? (
               <CheckCircle2 className="h-5 w-5" />
@@ -78,14 +78,12 @@ export function MaterialCard({
             )}
           </div>
           <div className="min-w-0 space-y-0">
-            <h4 className="truncate font-display text-sm font-bold tracking-tight text-slate-950">
+            <h4 className="truncate font-display text-sm font-bold tracking-tight text-ui-fg">
               {material.title}
             </h4>
-            <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-              <span>{material.subjectCode || material.subjectName}</span>
-              <span>•</span>
-              <span>{material.level}</span>
-            </div>
+            <p className="truncate text-xs text-ui-fg-muted">
+              {material.subjectName || material.subjectCode} · {material.level}
+            </p>
           </div>
         </div>
 
@@ -97,7 +95,7 @@ export function MaterialCard({
               onInspect(e.currentTarget);
             }}
             onKeyDown={(e) => e.stopPropagation()}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle lg:h-8 lg:min-h-0 lg:w-8 lg:border-0 lg:bg-transparent lg:p-0 lg:text-slate-300 lg:hover:bg-slate-100 lg:hover:text-slate-600"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle lg:h-8 lg:min-h-0 lg:w-8 lg:border-0 lg:bg-transparent lg:p-0 lg:text-ui-fg-muted lg:hover:bg-ui-surface-subtle lg:hover:text-ui-fg"
             aria-label={`Preview ${material.title}`}
           >
             <span className="lg:hidden">Preview</span>
@@ -110,26 +108,26 @@ export function MaterialCard({
 
       <div className="flex flex-wrap gap-1.5">
         <span className={cn(
-          "inline-flex h-5 items-center px-1.5 rounded-md border text-[9px] font-bold uppercase tracking-widest",
+          "inline-flex h-5 items-center rounded-md border px-1.5 text-[11px] font-semibold capitalize",
           badgeTone("visibility", material.visibility)
         )}>
-          {material.visibility.replace("_", " ")}
+          {material.visibility.replaceAll("_", " ")}
         </span>
         <span className={cn(
-          "inline-flex h-5 items-center px-1.5 rounded-md border text-[9px] font-bold uppercase tracking-widest",
+          "inline-flex h-5 items-center rounded-md border px-1.5 text-[11px] font-semibold capitalize",
           badgeTone("processing", material.processingStatus)
         )}>
-          {material.processingStatus}
+          {material.processingStatus.replaceAll("_", " ")}
         </span>
       </div>
 
-      <div className="mt-1 flex items-center justify-between border-t border-slate-50 pt-2.5">
-        <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-tight">
-          <Clock className="h-3 w-3 opacity-60" />
+      <div className="mt-1 flex items-center justify-between border-t border-ui-border pt-2.5">
+        <div className="flex items-center gap-1.5 text-xs text-ui-fg-muted">
+          <Clock aria-hidden="true" className="h-3 w-3" />
           {formatTimestamp(material.createdAt)}
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-tight">
-          <User className="h-3 w-3 opacity-60" />
+        <div className="flex items-center gap-1.5 text-xs text-ui-fg-muted">
+          <User aria-hidden="true" className="h-3 w-3" />
           {material.ownerName.split(" ")[0]}
         </div>
       </div>
