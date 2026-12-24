@@ -15,7 +15,22 @@
   gap: 12px;
 }
 .workbench [data-import-header] > div > div:last-child { flex-wrap: wrap; }
-.workbench h1, .workbench h2 { overflow-wrap: anywhere; letter-spacing: -.025em; }
+.workbench :is(h1, h2, h3, h4) { overflow-wrap: anywhere; letter-spacing: -.025em; }
+
+/* The existing flow exposes plan approval and final confirmation in this region. */
+.workbench [data-import-body] + [role="region"] {
+  overflow: hidden;
+  padding-top: 12px;
+  border: 1px solid var(--melo-border);
+  border-radius: 14px;
+  background: var(--melo-surface);
+}
+.workbench [data-import-body] + [role="region"] :global(.sticky.bottom-0) {
+  box-shadow: none;
+}
+.workbench [aria-current="step"] {
+  box-shadow: inset 0 -2px var(--school-primary-foreground, var(--melo-brand-primary));
+}
 .workbench :is(button, input:not([type="checkbox"], [type="radio"]), select) { min-height: 44px; }
 .workbench :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
@@ -31,6 +46,7 @@
 .workbench :global(:is(.bg-indigo-100, [class^="bg-indigo-50"], [class*=" bg-indigo-50"])) { background-color: var(--melo-nav-selected); }
 .workbench :global(:is(.text-indigo-600, .text-indigo-700, .text-indigo-900, .text-indigo-950)) { color: var(--school-primary-foreground, var(--melo-brand-primary)); }
 .workbench :global(:is([class^="border-indigo-"], [class*=" border-indigo-"])) { border-color: var(--melo-border); }
+.workbench :global(.border-indigo-600.text-indigo-600) { border-color: var(--school-primary-foreground, var(--melo-brand-primary)); }
 .workbench :global(:is(.bg-indigo-600, .bg-slate-900, .bg-emerald-600)) {
   background-color: var(--school-primary, var(--melo-brand-primary));
   color: var(--school-primary-contrast, var(--melo-brand-contrast));
@@ -50,8 +66,9 @@
 .workbench :global(:is([class^="border-emerald-"], [class*=" border-emerald-"])) { border-color: var(--melo-status-success-border); }
 
 @media (max-width: 639px) {
-  .workbench [data-import-body] > :global(.max-w-7xl) { padding-inline: 8px; }
-  .workbench :global(.sticky.bottom-0) { padding: 8px; }
-  .workbench :global(.sticky.bottom-0) button { flex: 1; }
-  .workbench :global(.sticky.bottom-0) :global(.items-center.gap-3) { flex-wrap: wrap; }
+  .workbench [data-import-body] > :global(.max-w-7xl),
+  .workbench [data-import-body] + [role="region"] > :global(.max-w-7xl) { padding-inline: 12px; }
+  .workbench [data-import-body] + [role="region"] :global(.sticky.bottom-0) { padding: 12px; }
+  .workbench [data-import-body] + [role="region"] :global(.items-center.gap-3) { width: 100%; flex-wrap: wrap; }
+  .workbench [data-import-body] + [role="region"] button { flex: 1 1 135px; }
 }
