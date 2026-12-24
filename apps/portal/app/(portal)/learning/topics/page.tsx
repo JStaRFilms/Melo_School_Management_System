@@ -60,7 +60,7 @@ export default function PortalLearningTopicsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:py-10">
       <PageHeader tone="first-bell" eyebrow="Family portal / Learning" title="Learning topics"
-        description={data.className} />
+        description={`Approved topics for ${data.className}.`} />
 
       <div className="max-w-xl space-y-1.5">
         <label htmlFor="portal-topic-search" className="text-sm font-semibold text-ui-fg">Search topics</label>
