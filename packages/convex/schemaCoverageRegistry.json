@@ -7607,6 +7607,11 @@
         "optional": false
       },
       {
+        "path": "onboardingBatchId",
+        "target": "parentOnboardingBatches",
+        "optional": true
+      },
+      {
         "path": "revokedByUserId",
         "target": "users",
         "optional": true
@@ -7624,7 +7629,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1950:a1cb5dde:b40bc42c"
+    "shape": "2052:839d59fd:749fa493"
   },
   "staffArrivalRules": {
     "ownership": "direct-indexed",
@@ -8525,5 +8530,24 @@
     "bySchool": true,
     "storage": {},
     "shape": "2780:fbee4fcd:1665b223"
+  },
+  "parentOnboardingBatches": {
+    "ownership": "direct-indexed",
+    "reason": "Reviewed parent onboarding queue receipts belong to the school and are removed with its invitations",
+    "references": [
+      {
+        "path": "actorId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "437:9ead201:9e0d1953"
   }
 }

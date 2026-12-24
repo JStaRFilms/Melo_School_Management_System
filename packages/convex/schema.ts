@@ -7,6 +7,7 @@ import { reportCardResultValidator } from "./functions/foundation/reportCardCont
 import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, manualOutstandingFee, oldestFirstReview, receiptAllocationSplit, splitPeriodAllocation, v2Finance } from "./schema/v2Finance";
 import { billingEmailBinding, billingNoticeKind, billingNoticeSnapshot, v2BillingEmail } from "./schema/v2BillingEmail";
+import { v2ParentOnboarding } from "./schema/v2ParentOnboarding";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
@@ -275,6 +276,7 @@ const rateLimitActionValidator = v.union(
 export default defineSchema({
   ...v2Finance,
   ...v2BillingEmail,
+  ...v2ParentOnboarding,
   ...v2AdmissionsOps,
   ...v2MondayOps,
   ...v2WeeklyTimetable,
@@ -1583,6 +1585,8 @@ export default defineSchema({
     deliveryProviderId: v.optional(v.string()),
     deliveryErrorCode: v.optional(v.string()),
     deliveryUpdatedAt: v.optional(v.number()),
+    // Set only for reviewed parent onboarding emails; their links also require an active linked student.
+    onboardingBatchId: v.optional(v.id("parentOnboardingBatches")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
