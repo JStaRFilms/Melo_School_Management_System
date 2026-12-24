@@ -125,7 +125,7 @@ it("gives fee presets the right categories and shows the chosen category in plan
   for (const preset of ["Tuition", "Bus Service", "Development Levy", "Uniform", "PTA Levy"]) {
     fireEvent.click(screen.getByRole("button", { name: `+ ${preset}` }));
   }
-  fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add fee item" }));
   const categories = screen.getAllByRole<HTMLSelectElement>("combobox", { name: "Category" });
   expect(categories.map(select => select.value)).toEqual(["tuition", "tuition", "transport", "other", "other", "other", "other"]);
   fireEvent.change(categories[2], { target: { value: "activity" } });

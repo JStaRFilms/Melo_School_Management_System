@@ -241,8 +241,10 @@ it("discovers the original run read-only, then recovers a lost step without gues
   mocks.query.mockResolvedValueOnce(current).mockResolvedValueOnce(period).mockResolvedValueOnce(current).mockRejectedValueOnce(new Error("Denied"));
   mocks.advance.mockRejectedValueOnce(new Error("No reply"));
   render(<OneOffBillHistory schoolId={period.schoolId} connected onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: /Science fair/ }));
+  const history = within(screen.getByRole("list", { name: "Invoice history" }));
+  fireEvent.click(history.getByRole("button", { name: "Open request: Science fair" }));
   expect(await screen.findByRole("dialog", { name: "Issuance paused" })).toHaveAccessibleDescription("First Term · 2026/27 · NGN");
+  expect(mocks.query).toHaveBeenNthCalledWith(1, readName, target);
   expect(mocks.advance).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Resume issuance" }));
   fireEvent.click(await screen.findByRole("button", { name: "Check issuance status" }));
