@@ -17,6 +17,15 @@ export const agentChangeOperation = v.union(
   v.object({ kind: v.literal("upsert_staff_subject_assignment"), ...teacher }),
   v.object({ kind: v.literal("assign_class_form_teacher"), classId: v.id("classes"), teacherId: v.id("users") }),
   v.object({ kind: v.literal("propose_invoice_reduction"), invoiceId: v.id("studentInvoices"), amountMinor: v.number(), reason: v.string() }),
+  v.object({ kind: v.literal("create_subject"), name: v.string(), code: v.string() }),
+  v.object({ kind: v.literal("create_class"), name: v.string(), level: v.string(), capacity: v.optional(v.number()) }),
+  v.object({ kind: v.literal("create_class_subject_offering"), ...offering }),
+  v.object({ kind: v.literal("create_fee_plan_draft"), name: v.string(), currency: v.string(), lineItems: v.array(v.object({
+    label: v.string(), amountMinor: v.number(), category: v.optional(v.union(v.literal("tuition"), v.literal("boarding"),
+      v.literal("transport"), v.literal("exam"), v.literal("activity"), v.literal("other"))), isOptional: v.optional(v.boolean()),
+  })) }),
+  v.object({ kind: v.literal("create_student_record"), name: v.string(), admissionNumber: v.string(), classId: v.id("classes"),
+    familyId: v.optional(v.id("families")) }),
 );
 export const agentChangeDomain = v.union(v.literal("academics"), v.literal("people"), v.literal("finance"), v.literal("operations"));
 export const agentChangeStatus = v.union(v.literal("pending_approval"), v.literal("applied"), v.literal("rejected"), v.literal("undone"));
@@ -32,6 +41,11 @@ export const agentUndoStep = v.union(
   v.object({ kind: v.literal("form"), id: v.id("classSessionFormTeachers"),
     before: v.optional(v.object({ formTeacherId: v.id("users"), updatedAt: v.number(), updatedBy: v.id("users") })) }),
   v.object({ kind: v.literal("score"), id: v.id("assessmentRecords"), subjectId: v.id("subjects"), updatedAt: v.number(), updatedBy: v.id("users") }),
+  v.object({ kind: v.literal("created_subject"), id: v.id("subjects") }),
+  v.object({ kind: v.literal("created_class"), id: v.id("classes"), capacityId: v.optional(v.id("classSeatCapacities")) }),
+  v.object({ kind: v.literal("created_offering"), id: v.id("classSubjects") }),
+  v.object({ kind: v.literal("created_fee_plan"), id: v.id("feePlans") }),
+  v.object({ kind: v.literal("created_student"), id: v.id("students"), userId: v.id("users") }),
 );
 
 export const v2AgentControl = {

@@ -76,12 +76,46 @@ export async function getStudentSummary(ctx: QueryCtx, actor: McpReadContext, ar
   const identity = await studentProjection(ctx, schoolId, student);
   if (!identity) return invalidMcpTarget();
   const family = student.familyId ? await ctx.db.get(student.familyId) : null;
-  const links = family && family.schoolId === schoolId ? await boundedRows(ctx.db.query("familyMembers")
-    .withIndex("by_family", (q) => q.eq("familyId", family._id)), 20) : { rows: [], complete: true };
+  return { ...identity, ...await householdGuardians(ctx, schoolId, family), ...await currentStudentFees(ctx, actor, student) };
+}
+
+async function householdGuardians(ctx: QueryCtx, schoolId: Id<"schools">, family: Doc<"families"> | null) {
+  const links = family?.schoolId === schoolId ? await boundedRows(ctx.db.query("familyMembers")
+    .withIndex("by_family", q => q.eq("familyId", family._id)), 20) : { rows: [], complete: true };
   const guardians = await Promise.all(links.rows.map(async (link) => {
     if (link.schoolId !== schoolId) return null;
     const user = await ctx.db.get(link.parentUserId);
-    return user && user.schoolId === schoolId && !user.isArchived ? { name: user.name, relationship: link.relationship ?? null } : null;
+    return user && user.schoolId === schoolId && !user.isArchived && user.role !== "student"
+      ? { name: user.name, relationship: link.relationship ?? null } : null;
   }));
-  return { ...identity, guardians: guardians.filter((row) => row !== null), guardiansComplete: links.complete, ...await currentStudentFees(ctx, actor, student) };
+  return { guardians: guardians.filter(row => row !== null), guardiansComplete: links.complete };
+}
+
+export async function getClassRoster(ctx: QueryCtx, actor: McpReadContext, args: McpArgs) {
+  const { schoolId } = actor;
+  const klass = await schoolRecord(ctx, schoolId, "classes", textArg(args, "classId") ?? "");
+  const page = await ctx.db.query("students").withIndex("by_school_and_class", q => q.eq("schoolId", schoolId).eq("classId", klass._id))
+    .filter(q => q.neq(q.field("isArchived"), true)).paginate(pageOptions(args, 20));
+  const students = await Promise.all(page.page.map(async student => {
+    const identity = await studentProjection(ctx, schoolId, student);
+    if (!identity) return null;
+    const family = student.familyId ? await ctx.db.get(student.familyId) : null;
+    return { ...identity, household: family?.schoolId === schoolId ? { familyId: family._id, name: family.name } : null,
+      ...await currentStudentFees(ctx, actor, student) };
+  }));
+  return { classId: klass._id, students: students.filter(row => row !== null), nextCursor: pageCursor(page) };
+}
+
+export async function listHouseholds(ctx: QueryCtx, { schoolId }: McpReadContext, args: McpArgs) {
+  const page = await ctx.db.query("families").withIndex("by_school", q => q.eq("schoolId", schoolId)).paginate(pageOptions(args, 15));
+  const households = await Promise.all(page.page.map(async family => {
+    const [students, guardians] = await Promise.all([
+      boundedRows(ctx.db.query("students").withIndex("by_family", q => q.eq("familyId", family._id)), 100),
+      householdGuardians(ctx, schoolId, family),
+    ]);
+    return { familyId: family._id, name: family.name,
+      linkedStudentCount: students.complete ? students.rows.filter(row => row.schoolId === schoolId && !row.isArchived).length : null,
+      ...guardians };
+  }));
+  return { households, nextCursor: pageCursor(page) };
 }

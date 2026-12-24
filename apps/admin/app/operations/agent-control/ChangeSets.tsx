@@ -66,7 +66,7 @@ export function ChangeSets({ scope }: { scope: Scope }) {
 
 function ChangeCard({ row, open }: { row: ChangeSet; open: (kind: OpenChange["kind"]) => void }) {
   const pending = row.status === "pending_approval";
-  const locked = row.domain === "finance" || row.alwaysRequiresApproval;
+  const locked = row.alwaysRequiresApproval;
   const Icon = locked ? LockKeyhole : Files;
   const count = row.impactSummary.operationCount;
   return <li className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface">
@@ -80,7 +80,7 @@ function ChangeCard({ row, open }: { row: ChangeSet; open: (kind: OpenChange["ki
           </div>
           <div className="w-full sm:w-auto"><ChangeStatus row={row} /></div>
         </div>
-        <p className="text-sm">{count} {count === 1 ? "proposed change" : "proposed changes"}{row.domain === "finance" && pending ? ". No balance has changed from this request." : "."}</p>
+        <p className="text-sm">{count} {count === 1 ? "proposed change" : "proposed changes"}{row.requiresFinanceHandoff && pending ? ". No balance has changed from this request." : "."}</p>
         <ScoreImpact warnings={row.impactSummary.scoreImpactWarnings} />
         {locked && <p className="flex items-center gap-1.5 text-xs font-semibold text-ui-fg-muted"><LockKeyhole size={13} aria-hidden="true" />Always requires human approval</p>}
       </div>

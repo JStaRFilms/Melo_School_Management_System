@@ -21,7 +21,7 @@ export function ChangeReview({ scope, row, onClose, onSaved, onUndo }: ReviewPro
   const rejection = useQuery(changeSets.previewRejectChangeSet, rejecting ? target : "skip");
   const approve = useMutation(changeSets.approveChangeSet);
   const reject = useMutation(changeSets.rejectChangeSet);
-  const finance = row.domain === "finance";
+  const financeHandoff = row.requiresFinanceHandoff;
   const stale = Boolean(detail?.stale || approval?.stale || blocked);
   const staleReasons = [...new Set([...(detail?.staleReasons ?? []), ...(approval?.staleReasons ?? []), ...(blocked ?? [])])];
   const canApprove = pending && !stale && detail?.canApprove === true && approval?.canApprove === true;
@@ -49,7 +49,7 @@ export function ChangeReview({ scope, row, onClose, onSaved, onUndo }: ReviewPro
   }
 
   return <WorkspaceDialog placement="right" wide scrollBody title={rejecting ? "Reject this change set?" : pending
-    ? finance ? "Review financial change" : "Review change set" : "Change set details"} onClose={onClose} closeDisabled={busy}>
+    ? financeHandoff ? "Review financial change" : "Review change set" : "Change set details"} onClose={onClose} closeDisabled={busy}>
     <div className="space-y-4">
       <ChangeHeading row={detail ?? row} />
       {rejecting ? <>
@@ -64,7 +64,7 @@ export function ChangeReview({ scope, row, onClose, onSaved, onUndo }: ReviewPro
           </ol>
         </WorkspacePanel>
         <ScoreImpact warnings={detail.impactSummary.scoreImpactWarnings} />
-        {finance && <Notice>
+        {financeHandoff && <Notice>
           <strong>Always requires human approval</strong>
           <p>{pending ? "No balance has changed. Approving sends this to Finance relief approvals."
             : detail.linkedApprovalRequestId ? "This request was sent to Finance for a separate decision. Sending it did not change the balance." : "No balance changed from this request."}</p>
@@ -86,7 +86,7 @@ export function ChangeReview({ scope, row, onClose, onSaved, onUndo }: ReviewPro
           <button type="button" className={workspacePrimaryClass} disabled={busy || !rejection?.canReject} onClick={() => void decide("reject")}>Reject change set</button>
         </> : pending ? <>
           <button type="button" className={workspaceControlClass} disabled={busy || !detail?.canReject} onClick={() => { setError(""); setRejecting(true); }}>Reject</button>
-          <button type="button" className={workspacePrimaryClass} disabled={busy || !canApprove} onClick={() => void decide("approve")}>{finance ? "Send to Finance" : "Approve & apply"}</button>
+          <button type="button" className={workspacePrimaryClass} disabled={busy || !canApprove} onClick={() => void decide("approve")}>{financeHandoff ? "Send to Finance" : "Approve & apply"}</button>
         </> : detail?.status === "applied" && row.hasRollbackSnapshot && <button type="button" className={workspaceControlClass} onClick={onUndo}>Undo batch</button>}
       </footer>
     </div>
@@ -100,6 +100,11 @@ const operationLabels = {
   upsert_staff_subject_assignment: "Update a staff subject assignment",
   assign_class_form_teacher: "Assign a class form teacher",
   propose_invoice_reduction: "Request a bill reduction",
+  create_subject: "Create a subject",
+  create_class: "Create a class",
+  create_class_subject_offering: "Add a subject to a class",
+  create_fee_plan_draft: "Save a draft fee plan",
+  create_student_record: "Enroll a student",
 };
 const reductionAmount = new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -117,7 +122,23 @@ function OperationRow({ operation, message }: { operation: Detail["operations"][
       <p className="font-bold">{operationLabels[operation.kind]}</p>
       {handling && <StatusBadge label={scoreLabels[handling]} tone={handling === "move_scores" ? "warning" : handling === "keep_scores" ? "success" : "neutral"}
         borderStyle={handling === "move_scores" ? "dashed" : handling === "skip" ? "dotted" : "solid"} />}
+      {operation.kind === "create_fee_plan_draft" && <StatusBadge label="Draft only" tone="info" borderStyle="dotted" />}
     </div>
+    {operation.kind === "create_subject" && <p className="break-words">{operation.name} ({operation.code})</p>}
+    {operation.kind === "create_class" && <p className="break-words">{operation.name} · {operation.level}
+      {operation.capacity !== undefined && ` · ${operation.capacity} ${operation.capacity === 1 ? "seat" : "seats"} for the reviewed session`}</p>}
+    {operation.kind === "create_class_subject_offering" && <p className="break-words">{operation.subjectName ?? "Subject unavailable"} · {operation.className ?? "Class unavailable"}</p>}
+    {operation.kind === "create_student_record" && <p className="break-words">{operation.name} · {operation.admissionNumber} · {operation.className ?? "Class unavailable"}
+      {operation.householdName && ` · ${operation.householdName}`}</p>}
+    {operation.kind === "create_fee_plan_draft" && <>
+      <p>The plan stays inactive. This change won’t create bills or charge families.</p>
+      {"lineItems" in operation ? <>
+        <p className="break-words font-semibold">{operation.name}</p>
+        <ul className="space-y-1 text-ui-fg-muted">{operation.lineItems.map((item, index) => <li key={index} className="break-words">
+          {item.label}{item.isOptional && " (optional)"}: {operation.currency.toUpperCase()} {reductionAmount.format(item.amountMinor / 100)}
+        </li>)}</ul>
+      </> : <p className="text-ui-fg-muted">You don’t have permission to view the fee plan details.</p>}
+    </>}
     {handling && <p>{{ keep_scores: "Existing scores stay with the original subject.", move_scores: "Existing scores move to the destination subject.", skip: "The subject and its scores are left as they are." }[handling]}</p>}
     {operation.kind === "propose_invoice_reduction" && ("amountMinor" in operation ? <>
       <p>Reduction in the bill’s currency: {reductionAmount.format(operation.amountMinor / 100)}</p>
@@ -169,7 +190,7 @@ export function UndoReview({ scope, row, onClose, onSaved }: ReviewProps) {
     <div className="space-y-4">
       <ChangeHeading row={row} />
       {!preview ? <p role="status">Checking whether this batch can be undone…</p> : canUndo
-        ? <Notice>Undo restores the records changed by this batch. Melo checks again for newer changes before restoring anything.</Notice>
+        ? <Notice>Undo restores changed records and removes unused records created by the batch. Melo checks again before making changes.</Notice>
         : <Notice warning alert>{blockedReason ?? "This batch can’t be undone."}</Notice>}
       {error && <Notice warning alert>{error}</Notice>}
       <div className="flex flex-wrap justify-end gap-2">

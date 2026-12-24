@@ -49,10 +49,10 @@ export function actionError(error: unknown, fallback: string) {
   return error instanceof ConvexError && typeof error.data === "string" ? error.data : fallback;
 }
 
-export function ChangeStatus({ row }: { row: Pick<ChangeSet, "status" | "appliedAutomatically" | "domain"> }) {
+export function ChangeStatus({ row }: { row: Pick<ChangeSet, "status" | "appliedAutomatically" | "requiresFinanceHandoff"> }) {
   switch (row.status) {
     case "pending_approval": return <StatusBadge label="Pending approval" tone="warning" borderStyle="dashed" />;
-    case "applied": return <StatusBadge label={row.domain === "finance" ? "Sent to Finance" : row.appliedAutomatically ? "Applied automatically" : "Applied"} tone={row.domain === "finance" ? "info" : "success"} />;
+    case "applied": return <StatusBadge label={row.requiresFinanceHandoff ? "Sent to Finance" : row.appliedAutomatically ? "Applied automatically" : "Applied"} tone={row.requiresFinanceHandoff ? "info" : "success"} />;
     case "undone": return <StatusBadge label="Undone" borderStyle="dotted" />;
     case "rejected": return <StatusBadge label="Rejected" tone="error" borderStyle="dotted" />;
   }

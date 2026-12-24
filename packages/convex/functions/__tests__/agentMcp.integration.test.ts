@@ -79,7 +79,7 @@ async function fixture(capabilities = fullAccess) {
         status: "partially_paid", dueDate: 10, issuedAt: 1, issuedBy: teacherId, ...times });
       await ctx.db.insert("approvalRequests", { schoolId: target, kind: "waiver", targets: [{ invoiceId, amountMinor: 125, version: "1" }],
         requestedBy: teacherId, requestedAt: 1, reason: "Synthetic reason", idempotencyKey: "relief" });
-      return { classId, subjectId, sessionId, termId, studentId, teacherId };
+      return { classId, subjectId, sessionId, termId, studentId, teacherId, familyId };
     });
   }
   return { t, schoolId, otherSchoolId, operator, identity, auth, issueInput, issue, seedSchool };
@@ -225,6 +225,62 @@ test("tenant and Gate boundaries hold even for foreign IDs, over-scoped requests
   await expect(gate.auth.action(credentials.issueMcpCredential, gate.issueInput)).rejects.toThrow(/access to a tool/);
 });
 
+test("pages class rosters and households without leaking another school, contacts or unauthorized finance totals", async () => {
+  const f = await fixture();
+  const [local, foreign] = await Promise.all([f.seedSchool(), f.seedSchool(f.otherSchoolId)]);
+  const otherStudent = await f.t.run(async ({ db }) => {
+    await db.patch(local.familyId, { residentialAddress: "Private address" });
+    const userId = await db.insert("users", { schoolId: f.schoolId, role: "student", name: "Second Pupil", email: "second@example.test", authId: "second", ...times });
+    return db.insert("students", { schoolId: f.schoolId, classId: local.classId, userId,
+      familyId: foreign.familyId, admissionNumber: "M-102", enrollmentStatus: "withdrawn", ...times });
+  });
+  const people = await f.issue({ scopes: ["people"] });
+  const { students, nextCursor } = (await people.call("get_class_roster", { classId: local.classId, limit: 1 })).result.structuredContent;
+  expect(students).toMatchObject([{ studentId: local.studentId, name: "Example Student", admissionNumber: "M-101", enrollmentStatus: "active",
+    household: { familyId: local.familyId, name: "Example family" } }]);
+  expect(nextCursor).toEqual(expect.any(String));
+  const continued = (await people.call("get_class_roster", { classId: local.classId, limit: 1, cursor: nextCursor })).result.structuredContent;
+  expect(continued).toMatchObject({ students: [{ studentId: otherStudent, enrollmentStatus: "withdrawn", household: null }], nextCursor: null });
+  expect(JSON.stringify([students, continued])).not.toMatch(/fee|amount|balance|sponsor|currency|@example\.test/i);
+  expect(await people.call("get_class_roster", { classId: foreign.classId })).toMatchObject(invalidParams);
+  expect(await people.call("get_class_roster", { classId: local.classId, limit: 21 })).toMatchObject(invalidParams);
+  const households = (await people.call("list_households", { limit: 1 })).result.structuredContent;
+  expect(households).toEqual({ households: [{ familyId: local.familyId, name: "Example family", linkedStudentCount: 1,
+    guardians: [{ name: "Example Guardian", relationship: "Parent" }], guardiansComplete: true }], nextCursor: null });
+  const finance = await f.issue({ scopes: ["read", "finance"], idempotencyKey: "read-with-finance" });
+  const roster = async () => (await finance.call("get_class_roster", { classId: local.classId })).result.structuredContent.students;
+  expect(await roster()).toMatchObject([{ currentTermFees: { totals: [{ billedAmountMinor: 10025, paidAmountMinor: 1010, balanceAmountMinor: 9015 }] } }, {}]);
+  await f.t.run(ctx => ctx.db.insert("membershipDirectRestrictions", { membershipId: f.operator.membershipId, capability: "finance.reports.view", restrictedAt: 1 }));
+  for (const student of await roster()) expect(student).not.toHaveProperty("currentTermFees");
+  const gate = await fixture(["gate.scan", "gate.reveal_contact", "settings.general.view"]);
+  const gateToken = await gate.issue({ scopes: ["read"] });
+  const gateClass = await gate.seedSchool();
+  expect(await gateToken.call("get_class_roster", { classId: gateClass.classId })).toMatchObject(invalidParams);
+  expect(await gateToken.call("list_households")).toMatchObject(invalidParams);
+});
+
+test("lists bounded academic periods and the live assessment editing state", async () => {
+  const f = await fixture();
+  const [local, foreign] = await Promise.all([f.seedSchool(), f.seedSchool(f.otherSchoolId)]);
+  const historic = await f.t.run(async ({ db }) => {
+    const sessionId = await db.insert("academicSessions", { schoolId: f.schoolId, name: "Older session", startDate: 0, endDate: 1, isActive: false, ...times });
+    await db.insert("academicTerms", { schoolId: f.schoolId, sessionId, name: "Archived term", startDate: 0, endDate: 1, isActive: false, isArchived: true, ...times });
+    await db.insert("assessmentEditingPolicies", { schoolId: f.schoolId, sessionId: local.sessionId, termId: local.termId,
+      editingWindowEnabled: false, finalizationEnabled: true, finalizeAt: 10, updatedBy: local.teacherId, ...times });
+    return sessionId;
+  });
+  const c = await f.issue({ scopes: ["academics"] });
+  const read = async (args: Record<string, unknown>) => (await c.call("list_academic_periods", args)).result.structuredContent;
+  const current = await read({ limit: 1 });
+  expect(current).toMatchObject({ activeSessionId: local.sessionId, activeTermId: local.termId,
+    assessmentEditing: { hasPolicy: true, canEdit: false, lockReason: "finalized" },
+    sessions: [{ sessionId: local.sessionId, active: true, startDate: 1, endDate: 10, termsComplete: true,
+      terms: [{ termId: local.termId, active: true, startDate: 1, endDate: 10 }] }], nextCursor: expect.any(String) });
+  const past = await read({ limit: 1, cursor: current.nextCursor });
+  expect(past).toMatchObject({ sessions: [{ sessionId: historic, active: false, terms: [{ archived: true }] }], nextCursor: null });
+  expect(JSON.stringify({ current, past })).not.toContain(foreign.sessionId);
+});
+
 test("projects class, subject, staff, student, plan, billing and approval summaries", async () => {
   const f = await fixture();
   const local = await f.seedSchool();
@@ -281,7 +337,7 @@ test("implements JSON-RPC handshakes, notifications, errors and HTTP hardening",
   }
   expect(await (await c.request("ping", undefined, null)).json()).toEqual({ jsonrpc: "2.0", id: null, result: {} });
   const list = await (await c.request("tools/list")).json();
-  expect(list.result.tools).toHaveLength(14);
+  expect(list.result.tools).toHaveLength(17);
   expect(list.result.tools[0]).toMatchObject({ inputSchema: { type: "object", additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } });
   const result = (await c.call("get_school_context")).result;
   expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);

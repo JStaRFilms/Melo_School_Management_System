@@ -1,3 +1,4 @@
+import { formatClassDisplayName } from "@school/shared/name-format";
 import { ConvexError, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -19,20 +20,27 @@ export const operationAccess = {
   upsert_staff_subject_assignment: { domain: "people", capabilities: ["staff.assignments.manage"] },
   assign_class_form_teacher: { domain: "academics", capabilities: ["academic.classes.manage"] },
   propose_invoice_reduction: { domain: "finance", capabilities: ["finance.waivers.request"] },
+  create_subject: { domain: "academics", capabilities: ["academic.subjects.manage"] },
+  create_class: { domain: "academics", capabilities: ["academic.classes.manage"] },
+  create_class_subject_offering: { domain: "academics", capabilities: ["academic.classes.manage", "academic.subjects.manage"] },
+  create_fee_plan_draft: { domain: "finance", capabilities: ["finance.fee_plans.manage"] },
+  create_student_record: { domain: "people", capabilities: ["enrollment.intakes.manage"] },
 } as const satisfies Record<Operation["kind"], { domain: ChangeSet["domain"]; capabilities: readonly PermissionCapability[] }>;
 
 export function canAccessOperation(actor: { scopes?: readonly Doc<"agentMcpCredentials">["scopes"][number][]; effectiveCapabilities: readonly string[] }, kind: Operation["kind"],
   billing: boolean, reviewing = false) {
   const { domain, capabilities } = operationAccess[kind];
   if (actor.scopes && !actor.scopes.includes(domain)) return false;
-  if (domain === "finance" && (!billing || (reviewing && !actor.effectiveCapabilities.includes("finance.waivers.approve")))) return false;
+  if (domain === "finance" && !billing) return false;
+  if (kind === "propose_invoice_reduction" && reviewing && !actor.effectiveCapabilities.includes("finance.waivers.approve")) return false;
   return capabilities.every(capability => actor.effectiveCapabilities.includes(capability));
 }
 
 export async function changeSetAccess(ctx: QueryCtx, actor: ChangeActor, reviewing = false) {
-  const billing = await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "billing") &&
-    await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "collectionsV2");
-  return (operations: Operation[]) => operations.every(op => canAccessOperation(actor, op.kind, billing, reviewing));
+  const billing = await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "billing");
+  const collections = billing && await isSchoolModuleEnabledForSchool(ctx, actor.schoolId, "collectionsV2");
+  return (operations: Operation[]) => operations.every(op =>
+    canAccessOperation(actor, op.kind, op.kind === "propose_invoice_reduction" ? collections : billing, reviewing));
 }
 
 export async function adminChangeActor(ctx: QueryCtx, schoolId: Id<"schools">, branchId?: Id<"schools">): Promise<ChangeActor> {
@@ -69,13 +77,22 @@ export function canViewFinanceDetails(actor: Pick<ChangeActor, "scopes" | "effec
     (!actor.scopes || actor.scopes.includes("finance"));
 }
 
-export function projectChangeSetOperations(row: ChangeSet, actor: ChangeActor) {
+export function projectChangeSetOperations(ctx: QueryCtx, row: ChangeSet, actor: ChangeActor) {
   const reports = canViewFinanceDetails(actor);
-  return row.operations.map(op =>
-    op.kind === "propose_invoice_reduction" && !reports
-      ? { kind: op.kind }
-      : op,
-  );
+  return Promise.all(row.operations.map(async op => {
+    if ((op.kind === "propose_invoice_reduction" || op.kind === "create_fee_plan_draft") && !reports) return { kind: op.kind };
+    if (op.kind === "create_class_subject_offering" || op.kind === "create_student_record") {
+      const klass = await ctx.db.get(op.classId);
+      const className = klass?.schoolId === actor.schoolId ? formatClassDisplayName(klass) : null;
+      if (op.kind === "create_class_subject_offering") {
+        const subject = await ctx.db.get(op.subjectId);
+        return { ...op, className, subjectName: subject?.schoolId === actor.schoolId ? subject.name : null };
+      }
+      const family = op.familyId ? await ctx.db.get(op.familyId) : null;
+      return { ...op, className, householdName: family?.schoolId === actor.schoolId ? family.name : null };
+    }
+    return op;
+  }));
 }
 
 export function changeSetSummary(row: ChangeSet, actor: ChangeActor) {
@@ -83,11 +100,12 @@ export function changeSetSummary(row: ChangeSet, actor: ChangeActor) {
   const { operationCount, affectedOperationCount, skippedOperationCount, scoreImpactWarnings, alwaysRequiresApproval, reversible } = previewSummary;
   const reports = canViewFinanceDetails(actor);
   // Free-text fields can contain amounts even when the structured amount is omitted.
-  const redact = !reports && domain === "finance";
   const op = row.operations[0];
-  return { changeSetId, code, title: redact ? "Invoice reduction request" : row.title,
+  const redact = !reports && row.operations.some(operation => operationAccess[operation.kind].domain === "finance");
+  const redactedTitle = domain !== "finance" ? "School setup changes" : op.kind === "create_fee_plan_draft" ? "Draft fee plan" : "Invoice reduction request";
+  return { changeSetId, code, title: redact ? redactedTitle : row.title,
     credentialLabel: redact ? "Agent credential" : credentialLabel, domain, status, appliedAutomatically,
-    alwaysRequiresApproval, reversible, impactSummary: { operationCount, affectedOperationCount, skippedOperationCount, scoreImpactWarnings,
+    alwaysRequiresApproval, reversible, requiresFinanceHandoff: op.kind === "propose_invoice_reduction", impactSummary: { operationCount, affectedOperationCount, skippedOperationCount, scoreImpactWarnings,
       ...(reports && op.kind === "propose_invoice_reduction" && { amountMinor: op.amountMinor }) },
     createdAt: row._creationTime, appliedAt: appliedAt ?? null,
     decision: decision ? { kind: decision.kind, at: decision.at, reason: redact ? undefined : decision.reason,

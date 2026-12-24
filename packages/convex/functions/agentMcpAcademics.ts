@@ -3,6 +3,7 @@ import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { getAssessmentEditingState, normalizeAssessmentEditingPolicy } from "./academic/assessmentEditingPolicyHelpers";
 import { getActiveSession } from "./academic/sessionScope";
 import { listActiveStudentsInClassForSession, studentMembershipReadBudget } from "./academic/studentClassMembership";
 import { isActiveEnrolledStudent, isCurrentEnrollment } from "./academic/studentEnrollmentCounts";
@@ -45,6 +46,27 @@ export async function getSchoolContext(ctx: QueryCtx, actor: McpReadContext) {
     },
     branchId: actor.branchId ?? schoolId, executionMode: actor.executionMode,
   };
+}
+
+export async function listAcademicPeriods(ctx: QueryCtx, { schoolId }: McpReadContext, args: McpArgs, now: number) {
+  const [{ session, term }, page] = await Promise.all([
+    period(ctx, schoolId, {}, true),
+    ctx.db.query("academicSessions").withIndex("by_schoolId_and_startDate", q => q.eq("schoolId", schoolId))
+      .order("desc").paginate(pageOptions(args, 10)),
+  ]);
+  const project = ({ name, startDate, endDate, isActive, isArchived }: Doc<"academicSessions"> | Doc<"academicTerms">) =>
+    ({ name, startDate, endDate, active: isActive && !isArchived, archived: isArchived ?? false });
+  const [sessions, policy] = await Promise.all([
+    Promise.all(page.page.map(async row => {
+      const terms = await boundedRows(ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", row._id)), 16);
+      return { sessionId: row._id, ...project(row), terms: terms.rows.filter(item => item.schoolId === schoolId)
+        .map(item => ({ termId: item._id, ...project(item) })), termsComplete: terms.complete };
+    })),
+    term ? ctx.db.query("assessmentEditingPolicies").withIndex("by_school_session_term", q =>
+      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id)).unique() : null,
+  ]);
+  return { sessions, nextCursor: pageCursor(page), activeSessionId: session?._id ?? null, activeTermId: term?._id ?? null,
+    assessmentEditing: term ? getAssessmentEditingState(policy ? normalizeAssessmentEditingPolicy(policy) : null, now) : null };
 }
 
 export async function listClasses(ctx: QueryCtx, actor: McpReadContext, args: McpArgs) {
