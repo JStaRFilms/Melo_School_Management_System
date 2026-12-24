@@ -19,6 +19,7 @@ import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
 import { v2AcademicLeadership } from "./schema/v2AcademicLeadership";
 import { v2ReportRelease } from "./schema/v2ReportRelease";
+import { v2HistoricalReportRecovery } from "./schema/v2HistoricalReportRecovery";
 import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
@@ -289,6 +290,7 @@ export default defineSchema({
   ...v2BulkCertification,
   ...v2AcademicLeadership,
   ...v2ReportRelease,
+  ...v2HistoricalReportRecovery,
   ...v2TeacherSignatures,
   ...v2MidtermReports,
   ...v2Observability,

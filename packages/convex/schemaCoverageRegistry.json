@@ -3334,6 +3334,128 @@
     "storage": {},
     "shape": "3925:7754573e:f75c83b0"
   },
+  "historicalReportGradingPolicies": {
+    "ownership": "direct-indexed",
+    "reason": "Reviewed historical report recovery evidence or receipt for one school.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "667:4709647d:82e6a3f7"
+  },
+  "historicalReportEnrollments": {
+    "ownership": "direct-indexed",
+    "reason": "Reviewed historical report recovery evidence or receipt for one school.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "recordedGrades[].scoreId",
+        "target": "assessmentRecords",
+        "optional": false
+      },
+      {
+        "path": "recordedGrades[].subjectId",
+        "target": "subjects",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "subjectIds[]",
+        "target": "subjects",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "984:d94343e0:8d86a526"
+  },
+  "historicalReportRecoveryReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Reviewed historical report recovery evidence or receipt for one school.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "auditEventId",
+        "target": "auditEvents",
+        "optional": false
+      },
+      {
+        "path": "outcome.enrollmentId",
+        "target": "historicalReportEnrollments",
+        "optional": false
+      },
+      {
+        "path": "outcome.policyId",
+        "target": "historicalReportGradingPolicies",
+        "optional": false
+      },
+      {
+        "path": "outcome.publicationId",
+        "target": "classResultPublications",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1487:a6e0202a:a228ec58"
+  },
   "historicalTermTotals": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
