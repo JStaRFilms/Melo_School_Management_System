@@ -1,14 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { MeloLoader } from "@school/shared";
-import { PageHeader, workspaceContentClass } from "@school/ui";
+import { hasAdminRouteCapability, MeloLoader } from "@school/shared";
+import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useOptionalAuth } from "@/AuthProvider";
 import { useSchoolBranding } from "@/StaffWorkspace";
+import { studentWorkspaceHref } from "../../academic/students/student-workspace-links";
 import styles from "./student-import.module.css";
 
 const DataMigrationWorkbench = dynamic(
@@ -20,7 +23,7 @@ const DataMigrationWorkbench = dynamic(
     ssr: false,
     loading: () => (
       <div className="flex min-h-48 items-center justify-center">
-        <MeloLoader message="Loading migration workbench…" />
+        <MeloLoader message="Loading student imports…" />
       </div>
     ),
   },
@@ -45,16 +48,23 @@ export function StudentImportWorkspace() {
     ? fallbackBranding === undefined
     : hasShellBranding && !authSchoolId && shellBranding === undefined;
 
+  const studentsHref = studentWorkspaceHref("students");
+  const canOpenStudents = hasAdminRouteCapability(studentsHref, auth?.workspaceAccess);
+
   return (
     <div className={workspaceContentClass}>
-      <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="People / Student import" title="Import student records" description="Stage and review spreadsheet rows before adding them to school records." />
+      <PageHeader tone="first-bell" eyebrow="People / Student import" title="Import student records"
+        description="Upload and review spreadsheet rows. School records change only when you confirm the approved import."
+        actions={canOpenStudents && <Link className={workspaceControlClass} href={studentsHref}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to students
+        </Link>} />
       {isLoading ? (
         <div className="flex min-h-48 items-center justify-center"><MeloLoader message="Loading school access…" /></div>
       ) : !resolvedSchoolId ? (
         <p role="alert" className="rounded-xl border border-status-warning-border bg-status-warning-bg p-4 text-sm text-status-warning-fg">You need an active school admin account to import student records.</p>
       ) : (
         <div className={styles.workbench}>
-          <DataMigrationWorkbench schoolId={resolvedSchoolId} mode="school_admin" embedded onSuccess={() => router.push("/academic/students")} />
+          <DataMigrationWorkbench schoolId={resolvedSchoolId} mode="school_admin" embedded onSuccess={canOpenStudents ? () => router.push(studentsHref) : undefined} />
         </div>
       )}
     </div>
