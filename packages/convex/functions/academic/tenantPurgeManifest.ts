@@ -109,6 +109,7 @@ export const TENANT_SCHOOL_TABLES = [
   "resultReminderNotices",
   "resultReminderBatches",
   "classResultPublicationStudents",
+  "classResultReleaseWaves",
   "classResultExclusions",
   "classResultPublications",
   "resultReleaseControls",

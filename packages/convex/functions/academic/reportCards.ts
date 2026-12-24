@@ -864,7 +864,8 @@ export const recertifyStudentReportCard = mutation({
           throw new ConvexError("Class result releases are paused for this school");
         if (periodInclusions.length !== 1 || periodInclusions[0]._id !== inclusion._id || inclusion.issuedReportCardId !== active._id)
           throw new ConvexError("The issued report is not included in this class release");
-      } else if (args.notifyParents || periodInclusions.length || !(await frozenManualExclusionFor(ctx, publication, studentId))) {
+      } else if (args.notifyParents || periodInclusions.length ||
+          (publication.releaseMode !== "partial" && !(await frozenManualExclusionFor(ctx, publication, studentId)))) {
         throw new ConvexError("The issued report is not included in this class release");
       }
     } else if (periodInclusions.length) {

@@ -142,6 +142,7 @@ import type * as functions_academic_reportCardManualAdjustments from "../functio
 import type * as functions_academic_reportCardTermSettings from "../functions/academic/reportCardTermSettings.js";
 import type * as functions_academic_reportCards from "../functions/academic/reportCards.js";
 import type * as functions_academic_resultObservability from "../functions/academic/resultObservability.js";
+import type * as functions_academic_resultPartialRelease from "../functions/academic/resultPartialRelease.js";
 import type * as functions_academic_resultPublication from "../functions/academic/resultPublication.js";
 import type * as functions_academic_resultReadBudget from "../functions/academic/resultReadBudget.js";
 import type * as functions_academic_schoolBranding from "../functions/academic/schoolBranding.js";
@@ -464,6 +465,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/reportCardTermSettings": typeof functions_academic_reportCardTermSettings;
   "functions/academic/reportCards": typeof functions_academic_reportCards;
   "functions/academic/resultObservability": typeof functions_academic_resultObservability;
+  "functions/academic/resultPartialRelease": typeof functions_academic_resultPartialRelease;
   "functions/academic/resultPublication": typeof functions_academic_resultPublication;
   "functions/academic/resultReadBudget": typeof functions_academic_resultReadBudget;
   "functions/academic/schoolBranding": typeof functions_academic_schoolBranding;
