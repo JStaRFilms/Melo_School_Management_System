@@ -152,7 +152,12 @@ it("resets matching-result pagination when the search field or text changes", as
   expect(within(dialog).getByText("Matches word prefixes, not text inside a word.")).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole("button", { name: "Next contact page" }));
   fireEvent.change(within(dialog).getByLabelText("Search contacts by email"), { target: { value: "stored" } });
-  expect(mocks.search).toHaveBeenLastCalledWith({ search: "stored", searchField: "email", paginationOpts: { numItems: 20, cursor: null } });
+  // Stale results and pagination controls stay hidden while the search input is debouncing.
+  expect(within(dialog).queryByRole("button", { name: "Next contact page" })).not.toBeInTheDocument();
+  expect(within(dialog).getByText("Loading contacts…")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(mocks.search).toHaveBeenLastCalledWith({ search: "stored", searchField: "email", paginationOpts: { numItems: 20, cursor: null } }),
+  );
   expect(mocks.link).not.toHaveBeenCalled();
   expect(mocks.edit).not.toHaveBeenCalled();
   expect(mocks.action).not.toHaveBeenCalled();

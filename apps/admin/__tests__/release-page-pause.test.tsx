@@ -9,7 +9,7 @@ const router = { push: mocks.push, replace: mocks.replace };
 vi.mock("next/navigation", () => ({ usePathname: () => "/assessments/report-cards/release", useSearchParams: () => new URLSearchParams(mocks.url), useRouter: () => router }));
 vi.mock("../lib/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: mocks.schoolId
   ? { state: "ready", branch: { schoolId: mocks.schoolId } } : { state: "loading" } }) }));
-vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ bulkCertification: false }), useAdminNavigation: () => ({
   pathname: "/assessments/report-cards/release", sections: [{ href: "/assessments/report-cards", label: "Report Cards", classContext: 3 }],
   access: { state: "ready", branch: { schoolId: mocks.schoolId, name: "School" }, effectiveCapabilities: ["academic.report_cards.preview"] },
 }) }));
@@ -22,6 +22,7 @@ vi.mock("convex/react", () => ({
   },
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) => mocks.pages(getFunctionName(ref), args),
   useMutation: () => mocks.pause,
+  useQueries: () => ({}),
 }));
 const school = {
   schoolId: "school", schoolName: "Example School", canRelease: false, canExclude: false,
@@ -66,9 +67,17 @@ describe("release page selectors", () => {
     expect(mocks.context).not.toHaveBeenCalled();
     expect(mocks.pages).not.toHaveBeenCalled();
   });
-  it("shows exam officers the school pause but no toggle and disables active release", () => {
-    render(<ClassReleasePage />);
-    expect(screen.getByText(/New class releases are paused for Example School/)).toBeInTheDocument();
+  it("groups selection and pause status in the semantic First Bell summary", () => {
+    const { container } = render(<ClassReleasePage />);
+    const summary = within(screen.getByRole("region", { name: "Class, period and school release status" }));
+    expect(summary.getByRole("heading", { name: "Year 1" })).toBeVisible();
+    expect(summary.getByText("Example School · 2026 · First · Full-Term Report Card")).toBeVisible();
+    expect(summary.getByText("Release paused").parentElement).toHaveClass("border-dashed", "bg-status-warning-bg");
+    expect(summary.getByText(/New class releases are paused for Example School/)).toBeInTheDocument();
+    expect(summary.queryByRole("combobox", { name: "Report type" })).not.toBeInTheDocument();
+    fireEvent.click(summary.getByRole("button", { name: "Change class or term" }));
+    expect(summary.getByRole("combobox", { name: "Report type" })).toHaveClass("bg-ui-surface", "text-ui-fg");
+    expect(container.querySelector('[class*="bg-white"], [class*="bg-slate-"]')).toBeNull();
     expect(screen.queryByRole("button", { name: /pause releases|resume releases/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
   });
@@ -99,7 +108,7 @@ describe("release page selectors", () => {
     mocks.selected.mockReturnValue(null);
     render(<ClassReleasePage />);
     expect(await screen.findByText("This class or term isn’t available in your branch.")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Reviewed roster" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Student reports" })).not.toBeInTheDocument();
   });
   it("labels unpublished inactive periods as historical rather than offering release", async () => {
     mocks.selected.mockReturnValue({ ...active, term: { ...active.term, isActive: false } });
@@ -116,24 +125,52 @@ describe("release page selectors", () => {
       name.endsWith(":listReleaseClasses") ? [active.klass, newer.klass] : [active.term, newer.term],
     status: "Exhausted", loadMore: vi.fn() }));
     const { rerender } = render(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 1 / 2026 / First · Full-Term Report Card")).toBeInTheDocument();
+    expect(screen.getByText("Example School · 2026 · First · Full-Term Report Card")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Change class or term" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Session" }), { target: { value: "session-2" } });
     expect(mocks.push).toHaveBeenCalledWith("/assessments/report-cards/release?sessionId=session-2");
-    expect(screen.queryByText("Example School / Year 1 / 2026 / First · Full-Term Report Card")).not.toBeInTheDocument();
+    expect(screen.queryByText("Example School · 2026 · First · Full-Term Report Card")).not.toBeInTheDocument();
     rerender(<ClassReleasePage />);
     expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("");
     expect(screen.getByRole("combobox", { name: "Class" })).toHaveValue("");
     expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
     mocks.url = "sessionId=session-2&termId=term-2&classId=class-2";
     rerender(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 2 / 2027 / Second · Full-Term Report Card")).toBeInTheDocument();
+    expect(screen.getByText("Example School · 2027 · Second · Full-Term Report Card")).toBeInTheDocument();
     expect(mocks.readiness).toHaveBeenLastCalledWith(expect.objectContaining({ schoolId: "school", sessionId: "session-2", termId: "term-2", classId: "class-2" }));
     mocks.url = "sessionId=session&termId=term&classId=class";
     rerender(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 1 / 2026 / First · Full-Term Report Card")).toBeInTheDocument();
+    expect(screen.getByText("Example School · 2026 · First · Full-Term Report Card")).toBeInTheDocument();
     mocks.url = "sessionId=session-2&termId=term-2&classId=class-2";
     rerender(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 2 / 2027 / Second · Full-Term Report Card")).toBeInTheDocument();
+    expect(screen.getByText("Example School · 2027 · Second · Full-Term Report Card")).toBeInTheDocument();
+  });
+  it("requires a reason and acknowledgement before pausing and retains a failed resume", async () => {
+    mocks.context.mockReturnValue({ ...school, canExclude: true, releasesPaused: false });
+    mocks.pause.mockResolvedValueOnce({ releasesPaused: true }).mockRejectedValueOnce(new Error("Permission denied"));
+    const view = render(<ClassReleasePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Pause releases" }));
+    const confirm = screen.getByRole("button", { name: "Confirm pause" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Class roster needs review" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I confirm this change/ }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mocks.pause).toHaveBeenCalledWith({ schoolId: "school", releasesPaused: true, reason: "Class roster needs review" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm pause" })).not.toBeInTheDocument());
+
+    mocks.context.mockReturnValue({ ...school, canExclude: true, releasePauseReason: "Class roster needs review" });
+    view.rerender(<ClassReleasePage />);
+    expect(screen.getByText(/Published reports remain visible to families/)).toBeInTheDocument();
+    expect(screen.getByText(/Latest pause reason: Class roster needs review/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resume releases" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Roster review completed" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /I confirm this change/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm resume" }));
+    expect(await screen.findByText("Permission denied")).toBeInTheDocument();
+    expect(mocks.pause).toHaveBeenLastCalledWith({ schoolId: "school", releasesPaused: false, reason: "Roster review completed" });
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Roster review completed");
+    expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
   });
   it("uses the selected non-default branch for selectors and pause, then drops the old tuple on switch", async () => {
     mocks.schoolId = "branch-b";

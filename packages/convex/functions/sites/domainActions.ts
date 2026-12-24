@@ -26,6 +26,60 @@ export const getRoutingInstructions = action({args: {domainId: id}, handler: asy
 }});
 export const checkReadiness = action({args: {domainId: id},handler: async (ctx,{domainId}) => inspect(ctx,domainId,true)});
 export const maintenanceCheck = internalAction({args: {domainId: id},handler: async (ctx,{domainId}) => {try { await inspect(ctx,domainId,false); } catch { /* Failure clears the old observation or the generation was rotated. */ } return null; }});
+export const maintenanceCheckBatch = internalAction({
+  args: { domainIds: v.array(id) },
+  handler: async (ctx, { domainIds }) => {
+    if (domainIds.length === 0) return null;
+    const snapshots: Array<{
+      domainId: import("../../_generated/dataModel").Id<"schoolDomains">;
+      hostname: string;
+      name: string;
+      value: string;
+      generation: number;
+      hash: string;
+      startedAt: number;
+    }> = await ctx.runQuery(internal.functions.sites.domains.snapshotBatch, {
+      domainIds,
+      now: Date.now(),
+    });
+    if (snapshots.length === 0) return null;
+    const settled = await Promise.allSettled(
+      snapshots.map(async (snapshot) => {
+        const [owner, route, tls] = await Promise.all([
+          ownershipTxt(snapshot.name, snapshot.value),
+          providerRead(snapshot.hostname),
+          probeTls(snapshot.hostname),
+        ]);
+        if (!owner) throw Error("TXT proof not present");
+        return {
+          ok: true as const,
+          domainId: snapshot.domainId,
+          hostname: snapshot.hostname,
+          generation: snapshot.generation,
+          hash: snapshot.hash,
+          projectId: route.projectId,
+          configuredBy: route.configuredBy,
+          fingerprint: tls.leafFingerprintSha256,
+          notAfter: tls.leafNotAfter,
+        };
+      }),
+    );
+    const results = settled.map((outcome, index) => {
+      if (outcome.status === "fulfilled") return outcome.value;
+      const snapshot = snapshots[index];
+      return {
+        ok: false as const,
+        domainId: snapshot.domainId,
+        hostname: snapshot.hostname,
+        generation: snapshot.generation,
+        hash: snapshot.hash,
+        startedAt: snapshot.startedAt,
+      };
+    });
+    await ctx.runMutation(internal.functions.sites.domains.commitMaintenanceBatch, { results });
+    return null;
+  },
+});
 // Explicit live operator operation. Config flag is separate from read-only checks.
 export const mutateProvider = action({args: {domainId: id, operation: v.union(v.literal("attach"),v.literal("verify")), confirmation: v.string()}, handler: async (ctx,args) => {
   if (process.env.SITES_ALLOW_PROVIDER_WRITES !== "enabled") throw Error("Provider writes disabled");

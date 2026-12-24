@@ -97,17 +97,25 @@ export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools
     const user = studentUsers[i];
     return user && isActiveStudentUser(user, schoolId) ? [{ student, name: user.name }] : [];
   });
-  const familyIds = new Set(activeStudents.flatMap(({ student }) => student.familyId ? [student.familyId] : []));
+  const familyIds = [...new Set(activeStudents.flatMap(({ student }) => student.familyId ? [student.familyId] : []))];
   const families = new Map<Id<"families">, Id<"users">[]>();
   let linkCount = 0;
-  for (const familyId of familyIds) {
-    const family = await ctx.db.get(familyId);
-    if (family?.schoolId !== schoolId) continue;
-    const links = await ctx.db.query("familyMembers").withIndex("by_family", (q) =>
-      q.eq("familyId", familyId)).take(MAX_LINKS_PER_FAMILY + 1);
-    linkCount += links.length;
-    if (links.length > MAX_LINKS_PER_FAMILY || linkCount > MAX_FAMILY_LINKS) tooLarge();
-    families.set(familyId, links.filter((link) => link.schoolId === schoolId).map((link) => link.parentUserId));
+  const FAMILY_CHUNK_SIZE = 50;
+  for (let i = 0; i < familyIds.length; i += FAMILY_CHUNK_SIZE) {
+    const chunk = familyIds.slice(i, i + FAMILY_CHUNK_SIZE);
+    const familyDocs = await Promise.all(chunk.map((familyId) => ctx.db.get(familyId)));
+    const validIds = chunk.filter((_, idx) => familyDocs[idx]?.schoolId === schoolId);
+    const linkBatches = await Promise.all(
+      validIds.map((familyId) =>
+        ctx.db.query("familyMembers").withIndex("by_family", (q) => q.eq("familyId", familyId)).take(MAX_LINKS_PER_FAMILY + 1),
+      ),
+    );
+    for (let idx = 0; idx < validIds.length; idx += 1) {
+      const links = linkBatches[idx];
+      linkCount += links.length;
+      if (links.length > MAX_LINKS_PER_FAMILY || linkCount > MAX_FAMILY_LINKS) tooLarge();
+      families.set(validIds[idx], links.filter((link) => link.schoolId === schoolId).map((link) => link.parentUserId));
+    }
   }
 
   const guardianIds = [...new Set([...families.values()].flat())];

@@ -249,10 +249,16 @@ function AuthProviderInternal({
         : {}
       : "skip",
   );
-  const shouldQueryBranches = canQueryConvex && resolvedWorkspaceAccess?.state === "ready";
+  const shouldQueryBranches =
+    canQueryConvex &&
+    (!resolvedWorkspaceAccess || resolvedWorkspaceAccess.state === "ready");
   const branchQueryKey = `${accountId ?? ""}:${selectedSchoolId ?? ""}:${shouldQueryBranches ? "1" : "0"}`;
   const activeBranchDirectory =
-    shouldQueryBranches && branchDirectory.key === branchQueryKey ? branchDirectory : null;
+    canQueryConvex &&
+    resolvedWorkspaceAccess?.state === "ready" &&
+    branchDirectory.key === branchQueryKey
+      ? branchDirectory
+      : null;
   const availableBranches = activeBranchDirectory?.branches;
   const branchesUnavailable = activeBranchDirectory?.unavailable === true;
   const handleBranchesData = useCallback((key: string, branches: BranchSummary[] | undefined) => {
@@ -463,19 +469,34 @@ function AuthProviderInternal({
         availableBranches === undefined));
   const isLoading = isSigningOut || isPending || isConvexAuthLoading || isWaitingForConvexData;
 
-  const value: AuthContextValue = {
-    session: mappedSession,
-    workspaceAccess,
-    availableBranches,
-    selectedSchoolId: effectiveSelectedSchoolId,
-    selectSchool,
-    clearSelectedSchool,
-    isLoading,
-    isAuthenticated: Boolean(mappedSession),
-    signIn,
-    signOut,
-    error: authError ?? sessionError?.message ?? null,
-  };
+  const error = authError ?? sessionError?.message ?? null;
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session: mappedSession,
+      workspaceAccess,
+      availableBranches,
+      selectedSchoolId: effectiveSelectedSchoolId,
+      selectSchool,
+      clearSelectedSchool,
+      isLoading,
+      isAuthenticated: Boolean(mappedSession),
+      signIn,
+      signOut,
+      error,
+    }),
+    [
+      mappedSession,
+      workspaceAccess,
+      availableBranches,
+      effectiveSelectedSchoolId,
+      selectSchool,
+      clearSelectedSchool,
+      isLoading,
+      signIn,
+      signOut,
+      error,
+    ],
+  );
 
   return (
     <AuthContext.Provider value={value}>

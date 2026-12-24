@@ -10,9 +10,11 @@
     "start": "node ../../scripts/infisical-dev.mjs sites start --port 3105",
     "start:local": "next start --port 3105",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "typecheck": "tsc --noEmit"
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@school/convex": "workspace:*",
     "@school/observability": "workspace:*",
     "@school/shared": "workspace:*",
     "@school/ui": "workspace:*",

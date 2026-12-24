@@ -31,58 +31,60 @@ export const PROCESSING_STATUS_HELP = [
   },
 ] as const;
 
+const neutralTone = "border-ui-border bg-ui-surface-subtle text-ui-fg-muted";
+const successTone = "border-status-success-border bg-status-success-bg text-status-success-fg";
+const warningTone = "border-status-warning-border bg-status-warning-bg text-status-warning-fg";
+const errorTone = "border-status-error-border bg-status-error-bg text-status-error-fg";
+const infoTone = "border-status-info-border bg-status-info-bg text-status-info-fg";
+
 export function badgeTone(kind: "visible" | "visibility" | "review" | "processing", value: string) {
   if (kind === "visibility") {
     switch (value) {
       case "private_owner":
-        return "border-slate-200 bg-slate-950 text-white";
+        return "border-ui-border bg-ui-surface text-ui-fg";
       case "staff_shared":
-        return "border-emerald-100 bg-emerald-50 text-emerald-700";
+        return successTone;
       case "student_approved":
-        return "border-blue-100 bg-blue-50 text-blue-700";
+        return infoTone;
       case "class_scoped":
-        return "border-amber-100 bg-amber-50 text-amber-700";
+        return warningTone;
       default:
-        return "border-slate-200 bg-slate-50 text-slate-500";
+        return neutralTone;
     }
   }
 
   if (kind === "review") {
     switch (value) {
       case "approved":
-        return "border-emerald-100 bg-emerald-50 text-emerald-700";
+        return successTone;
       case "pending_review":
       case "draft":
-        return "border-amber-100 bg-amber-50 text-amber-700";
+        return warningTone;
       case "rejected":
-        return "border-rose-100 bg-rose-50 text-rose-700";
-      case "archived":
-        return "border-slate-200 bg-slate-100 text-slate-500";
+        return errorTone;
       default:
-        return "border-slate-200 bg-slate-50 text-slate-500";
+        return neutralTone;
     }
   }
 
   if (kind === "processing") {
     switch (value) {
       case "ready":
-        return "border-emerald-100 bg-emerald-50 text-emerald-700";
+        return successTone;
       case "extracting":
-        return "border-blue-100 bg-blue-50 text-blue-700";
+        return infoTone;
       case "queued":
       case "awaiting_upload":
-        return "border-amber-100 bg-amber-50 text-amber-700";
+        return warningTone;
       case "ocr_needed":
       case "failed":
-        return "border-rose-100 bg-rose-50 text-rose-700";
+        return errorTone;
       default:
-        return "border-slate-200 bg-slate-50 text-slate-500";
+        return neutralTone;
     }
   }
 
-  return value === "yes"
-    ? "border-emerald-100 bg-emerald-50 text-emerald-700"
-    : "border-slate-200 bg-slate-50 text-slate-500";
+  return value === "yes" ? successTone : neutralTone;
 }
 
 export function normalizeFileTitle(fileName: string) {

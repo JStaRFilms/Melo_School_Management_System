@@ -8,6 +8,7 @@ import { requireCapability } from "./rbac";
 import { assertTeacherAssignment } from "./teacherAccess";
 import {
   deriveForSessionPolicy,
+  getNextAssessmentEditingTransitionAt,
   validateScoresForPolicy,
   sessionScoringSnapshotMode,
 } from "@school/shared/exam-recording";
@@ -29,6 +30,7 @@ import {
   classifySessionPhase,
   getStudentClassForSession,
   isStudentEnrolledInClassForSession,
+  loadUsersById,
   studentPeriodClasses,
 } from "./studentClassMembership";
 import { pickMostRecentDoc } from "./docSelection";
@@ -78,6 +80,7 @@ export const getExamEntrySheet = query({
   args: {
     // Cache invalidation only. Completion and editing authority use server time below.
     refreshKey: v.optional(v.number()),
+    asOf: v.optional(v.number()),
     schoolId: v.optional(v.id("schools")),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
@@ -159,31 +162,32 @@ export const getExamEntrySheet = query({
       updatedBy: v.id("users"),
     })),
     editingState: assessmentEditingStateReturnValidator,
+    nextRefreshAt: v.union(v.number(), v.null()),
   }),
   handler: async (ctx, args) => {
+    if (args.asOf !== undefined && (!Number.isFinite(args.asOf) || args.asOf < 0)) {
+      throw new ConvexError("Provide a valid timestamp.");
+    }
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.assessments.enter" });
 
-    // Verify class belongs to user's school
-    const classDoc = await ctx.db.get(args.classId);
+    // Fetch setup documents in parallel, then validate in exact precedence order
+    const [classDoc, subjectDoc, sessionDoc, termDoc, narrativeMode] = await Promise.all([
+      ctx.db.get(args.classId),
+      ctx.db.get(args.subjectId),
+      ctx.db.get(args.sessionId),
+      ctx.db.get(args.termId),
+      ctx.db
+        .query("classSessionReportModes")
+        .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId))
+        .unique(),
+    ]);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
-
-    // Verify subject belongs to user's school
-    const subjectDoc = await ctx.db.get(args.subjectId);
     assertBranchDoc(subjectDoc, schoolId, { excludeArchived: true });
-
-    // Verify session belongs to user's school
-    const sessionDoc = await ctx.db.get(args.sessionId);
     assertBranchDoc(sessionDoc, schoolId, { excludeArchived: true });
-
-    // Verify term belongs to user's school and selected session
-    const termDoc = await ctx.db.get(args.termId);
     assertBranchDoc(termDoc, schoolId);
     if (termDoc.sessionId !== sessionDoc._id) {
       throw new ConvexError("Term does not belong to the selected session");
     }
-
-    const narrativeMode = await ctx.db.query("classSessionReportModes")
-      .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session");
 
     // Authorization check
@@ -194,133 +198,147 @@ export const getExamEntrySheet = query({
       throw new ConvexError("Unauthorized");
     }
 
-    const aggregation = await getActiveAggregationByUmbrellaSubject(ctx, {
-      schoolId,
-      classId: args.classId,
-      umbrellaSubjectId: args.subjectId,
-    });
+    const [aggregation, effectiveSettings, editingPolicy, gradingBandsResult, activeSession] =
+      await Promise.all([
+        getActiveAggregationByUmbrellaSubject(ctx, {
+          schoolId,
+          classId: args.classId,
+          umbrellaSubjectId: args.subjectId,
+        }),
+        resolveSessionScoringPolicy(ctx, schoolId, args.sessionId),
+        getAssessmentEditingPolicy(ctx, {
+          schoolId,
+          sessionId: args.sessionId,
+          termId: args.termId,
+        }),
+        // Use the same effective local/inherited policy as previews and issued reports.
+        resolveEffectiveGradingBands(ctx, schoolId),
+        getActiveSession(ctx, schoolId),
+      ]);
     if (aggregation) {
       throw new ConvexError(
         "This subject is derived from component subjects and cannot be entered directly."
       );
     }
 
-    const [effectiveSettings, editingPolicy] = await Promise.all([
-      resolveSessionScoringPolicy(ctx, schoolId, args.sessionId),
-      getAssessmentEditingPolicy(ctx, {
-        schoolId,
-        sessionId: args.sessionId,
-        termId: args.termId,
-      }),
-    ]);
-    const editingState = getAssessmentEditingState(editingPolicy, Date.now());
-    const isCompletedTerm = isCompletedAssessmentTerm(termDoc, args.sessionId, editingState.evaluatedAt);
-
-    // Use the same effective local/inherited policy as previews and issued reports.
-    const gradingBandsResult = await resolveEffectiveGradingBands(ctx, schoolId);
+    const serverNow = Date.now();
+    const editingState = getAssessmentEditingState(editingPolicy, serverNow);
+    const isCompletedTerm = isCompletedAssessmentTerm(termDoc, args.sessionId, serverNow);
+    const policyTransitionAt = getNextAssessmentEditingTransitionAt(
+      editingPolicy,
+      editingState.evaluatedAt,
+    );
+    const termCompletionAt =
+      !termDoc.isActive &&
+      termDoc.sessionId === args.sessionId &&
+      Number.isFinite(termDoc.endDate)
+        ? Math.floor(termDoc.endDate) + 1
+        : null;
+    const refreshCandidates = [policyTransitionAt, termCompletionAt].filter(
+      (timestamp): timestamp is number =>
+        typeof timestamp === "number" &&
+        Number.isFinite(timestamp) &&
+        timestamp > editingState.evaluatedAt,
+    );
+    const nextRefreshAt =
+      refreshCandidates.length > 0 ? Math.min(...refreshCandidates) : null;
 
     // Sort grading bands by minScore
     const sortedBands = [...gradingBandsResult].sort((a, b) => a.minScore - b.minScore);
 
     // Query students in the class for this session (roster)
-    const activeSession = await getActiveSession(ctx, schoolId);
     const sessionPhase = classifySessionPhase(sessionDoc, activeSession);
     const isHistoricalSession = sessionPhase === "historical";
+
+    const [baselineStudents, promotedIntoClass, classSelections, existingRecords] =
+      await Promise.all([
+        sessionDoc?.isActive
+          ? ctx.db
+              .query("students")
+              .withIndex("by_school_and_class", (q) =>
+                q.eq("schoolId", schoolId).eq("classId", args.classId)
+              )
+              .collect()
+          : Promise.resolve([]),
+        ctx.db
+          .query("studentPromotions")
+          .withIndex("by_to_class_and_to_session", (q) =>
+            q.eq("toClassId", args.classId).eq("toSessionId", args.sessionId)
+          )
+          .collect(),
+        isHistoricalSession
+          ? ctx.db
+              .query("studentSubjectSelections")
+              .withIndex("by_class_and_session", (q) =>
+                q.eq("classId", args.classId).eq("sessionId", args.sessionId)
+              )
+              .collect()
+          : Promise.resolve([]),
+        ctx.db
+          .query("assessmentRecords")
+          .withIndex("by_sheet", (q) =>
+            q
+              .eq("schoolId", schoolId)
+              .eq("sessionId", args.sessionId)
+              .eq("termId", args.termId)
+              .eq("classId", args.classId)
+              .eq("subjectId", args.subjectId)
+          )
+          .collect(),
+      ]);
+
+    const loadedStudents = new Map<string, Doc<"students">>();
     const studentIdSet = new Set<string>();
-
-    if (sessionDoc?.isActive) {
-      const baselineStudents = await ctx.db
-        .query("students")
-        .withIndex("by_school_and_class", (q) =>
-          q.eq("schoolId", schoolId).eq("classId", args.classId)
-        )
-        .collect();
-      for (const student of baselineStudents) {
-        if (
-          await isStudentEnrolledInClassForSession(ctx, {
-            student,
-            schoolId,
-            classId: args.classId,
-            sessionId: args.sessionId,
-            session: sessionDoc,
-            activeSession,
-            allowGraduatedInSession: true,
-          })
-        ) {
-          studentIdSet.add(String(student._id));
-        }
-      }
+    for (const student of baselineStudents) {
+      const id = String(student._id);
+      loadedStudents.set(id, student);
+      studentIdSet.add(id);
     }
-
-    const promotedIntoClass = await ctx.db
-      .query("studentPromotions")
-      .withIndex("by_to_class_and_to_session", (q) =>
-        q.eq("toClassId", args.classId).eq("toSessionId", args.sessionId)
-      )
-      .collect();
     for (const promo of promotedIntoClass) {
-      const student = await ctx.db.get(promo.studentId);
-      if (
-        student &&
-        (await isStudentEnrolledInClassForSession(ctx, {
-          student,
-          schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          session: sessionDoc,
-          activeSession,
-          allowGraduatedInSession: true,
-          allowHistoricalNonActive: isHistoricalSession,
-        }))
-      ) {
-        studentIdSet.add(String(promo.studentId));
-      }
+      studentIdSet.add(String(promo.studentId));
     }
-
-    const classSelections = await ctx.db
-      .query("studentSubjectSelections")
-      .withIndex("by_class_and_session", (q) =>
-        q.eq("classId", args.classId).eq("sessionId", args.sessionId)
-      )
-      .collect();
-    for (const sel of classSelections) {
-      if (isHistoricalSession || studentIdSet.has(String(sel.studentId))) {
+    if (isHistoricalSession) {
+      for (const sel of classSelections) {
         studentIdSet.add(String(sel.studentId));
       }
     }
 
-    // Bulk-fetch existing assessment records for this sheet
-    const existingRecords = await ctx.db
-      .query("assessmentRecords")
-      .withIndex("by_sheet", (q) =>
-        q
-          .eq("schoolId", schoolId)
-          .eq("sessionId", args.sessionId)
-          .eq("termId", args.termId)
-          .eq("classId", args.classId)
-          .eq("subjectId", args.subjectId)
-      )
-      .collect();
-
-    const correctionStudentIds = new Set(isCompletedTerm ? existingRecords.map(record => String(record.studentId)) : []);
+    const correctionStudentIds = new Set(
+      isCompletedTerm ? existingRecords.map(record => String(record.studentId)) : []
+    );
     for (const record of existingRecords) {
       const studentId = String(record.studentId);
-      if (isHistoricalSession || studentIdSet.has(studentId) || correctionStudentIds.has(studentId)) {
+      if (isHistoricalSession || correctionStudentIds.has(studentId)) {
         studentIdSet.add(studentId);
       }
     }
 
-    const candidateStudents = (
-      await Promise.all(
-        Array.from(studentIdSet).map((id) => ctx.db.get(id as Id<"students">))
-      )
-    ).filter(
-      (student): student is NonNullable<typeof student> =>
-        Boolean(student && student.schoolId === schoolId && !student.isArchived)
+    const missingStudentIds = Array.from(studentIdSet).filter((id) => !loadedStudents.has(id));
+    if (missingStudentIds.length > 0) {
+      const fetched = await Promise.all(
+        missingStudentIds.map((id) => ctx.db.get(id as Id<"students">))
+      );
+      for (let i = 0; i < missingStudentIds.length; i += 1) {
+        const doc = fetched[i];
+        if (doc) loadedStudents.set(missingStudentIds[i], doc);
+      }
+    }
+
+    const candidateStudents = Array.from(studentIdSet)
+      .map((id) => loadedStudents.get(id) ?? null)
+      .filter(
+        (student): student is Doc<"students"> =>
+          Boolean(student && student.schoolId === schoolId && !student.isArchived)
+      );
+
+    const usersById = await loadUsersById(
+      ctx,
+      candidateStudents.map((student) => student.userId)
     );
 
     // Enforce the same session membership check as upsertAssessmentRecordsBulk
-    // so stale historical subject selections never show rows that fail on save.
+    // once per candidate in parallel so stale historical subject selections never
+    // show rows that fail on save.
     const studentDocs = (
       await Promise.all(
         candidateStudents.map(async (student) => {
@@ -336,6 +354,7 @@ export const getExamEntrySheet = query({
             activeSession,
             allowGraduatedInSession: true,
             allowHistoricalNonActive: isHistoricalSession,
+            studentUser: usersById.get(String(student.userId)) ?? null,
           });
           return enrolled ? student : null;
         })
@@ -349,26 +368,23 @@ export const getExamEntrySheet = query({
       existingRecords.map((record) => [String(record.studentId), record])
     );
 
-    // Left-join roster with existing records
-    const roster = await Promise.all(
-      studentDocs
-        .sort((a, b) => a.admissionNumber.localeCompare(b.admissionNumber))
-        .map(async (student) => {
-          // Get user details for student name
-          const user = await ctx.db.get(student.userId);
-          const studentName = normalizePersonName(user?.name ?? "Unknown");
+    // Left-join roster with existing records using preloaded users
+    const roster = studentDocs
+      .sort((a, b) => a.admissionNumber.localeCompare(b.admissionNumber))
+      .map((student) => {
+        const user = usersById.get(String(student.userId));
+        const studentName = normalizePersonName(user?.name ?? "Unknown");
 
-          const storedRecord = recordMap.get(String(student._id));
-          const assessmentRecord = storedRecord
-            ? entrySheetRecord(storedRecord)
-            : null;
-          return {
-            studentId: student._id,
-            studentName,
-            assessmentRecord,
-          };
-        })
-    );
+        const storedRecord = recordMap.get(String(student._id));
+        const assessmentRecord = storedRecord
+          ? entrySheetRecord(storedRecord)
+          : null;
+        return {
+          studentId: student._id,
+          studentName,
+          assessmentRecord,
+        };
+      });
 
     return {
       roster,
@@ -383,6 +399,7 @@ export const getExamEntrySheet = query({
       },
       gradingBands: sortedBands,
       editingState,
+      nextRefreshAt,
     };
   },
 });
@@ -440,27 +457,24 @@ export const upsertAssessmentRecordsBulk = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.assessments.enter" });
 
-    // Verify class belongs to user's school
-    const classDoc = await ctx.db.get(args.classId);
+    // Fetch setup documents in parallel, then validate in exact precedence order
+    const [classDoc, subjectDoc, sessionDoc, termDoc, narrativeMode] = await Promise.all([
+      ctx.db.get(args.classId),
+      ctx.db.get(args.subjectId),
+      ctx.db.get(args.sessionId),
+      ctx.db.get(args.termId),
+      ctx.db
+        .query("classSessionReportModes")
+        .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId))
+        .unique(),
+    ]);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
-
-    // Verify subject belongs to user's school
-    const subjectDoc = await ctx.db.get(args.subjectId);
     assertBranchDoc(subjectDoc, schoolId, { excludeArchived: true });
-
-    // Verify session belongs to user's school
-    const sessionDoc = await ctx.db.get(args.sessionId);
     assertBranchDoc(sessionDoc, schoolId, { excludeArchived: true });
-
-    // Verify term belongs to user's school and selected session
-    const termDoc = await ctx.db.get(args.termId);
     assertBranchDoc(termDoc, schoolId);
     if (termDoc.sessionId !== sessionDoc._id) {
       throw new ConvexError("Term does not belong to the selected session");
     }
-
-    const narrativeMode = await ctx.db.query("classSessionReportModes")
-      .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session");
 
     // Authorization check
@@ -471,31 +485,37 @@ export const upsertAssessmentRecordsBulk = mutation({
       throw new ConvexError("Unauthorized");
     }
 
-    const aggregation = await getActiveAggregationByUmbrellaSubject(ctx, {
-      schoolId,
-      classId: args.classId,
-      umbrellaSubjectId: args.subjectId,
-    });
+    const [aggregation, editingPolicy, settings, gradingBandsResult, activeSession, offering] =
+      await Promise.all([
+        getActiveAggregationByUmbrellaSubject(ctx, {
+          schoolId,
+          classId: args.classId,
+          umbrellaSubjectId: args.subjectId,
+        }),
+        getAssessmentEditingPolicy(ctx, {
+          schoolId,
+          sessionId: args.sessionId,
+          termId: args.termId,
+        }),
+        resolveSessionScoringPolicy(ctx, schoolId, args.sessionId),
+        // Use the same effective local/inherited policy as previews and issued reports.
+        resolveEffectiveGradingBands(ctx, schoolId),
+        getActiveSession(ctx, schoolId),
+        ctx.db.query("classSubjects").withIndex("by_class_and_subject", q =>
+          q.eq("classId", args.classId).eq("subjectId", args.subjectId)).first(),
+      ]);
+
+    if (offering?.schoolId === schoolId && offering.inactive) throw new ConvexError("This subject is inactive in this class.");
     if (aggregation) {
       throw new ConvexError(
         "This subject is derived from component subjects and cannot be entered directly."
       );
     }
 
-    const editingPolicy = await getAssessmentEditingPolicy(ctx, {
-      schoolId,
-      sessionId: args.sessionId,
-      termId: args.termId,
-    });
     const editingState = getAssessmentEditingState(editingPolicy, Date.now());
     if (!editingState.canEdit) {
       throw new ConvexError(editingState.message);
     }
-
-    const settings = await resolveSessionScoringPolicy(ctx, schoolId, args.sessionId);
-
-    // Use the same effective local/inherited policy as previews and issued reports.
-    const gradingBandsResult = await resolveEffectiveGradingBands(ctx, schoolId);
 
     if (gradingBandsResult.length === 0 && args.records.some(record => record.examScoreEntered !== false)) {
       throw new ConvexError("Grading bands not configured");
@@ -521,65 +541,136 @@ export const upsertAssessmentRecordsBulk = mutation({
 
     let updated = 0;
     let created = 0;
-    const errors: Array<{
+    type RowError = {
       studentId: Id<"students">;
       field: "ca1" | "ca2" | "ca3" | "examRawScore" | "record";
       message: string;
-    }> = [];
+    };
+    const errors: RowError[] = [];
 
-    const activeSession = await getActiveSession(ctx, schoolId);
+    if (args.records.length === 0) {
+      return { updated, created, errors };
+    }
+
     const isHistoricalSession =
       classifySessionPhase(sessionDoc, activeSession) === "historical";
     const isCompletedTerm = isCompletedAssessmentTerm(termDoc, args.sessionId, editingState.evaluatedAt);
 
-    // Process each record
-    for (const record of args.records) {
-      const studentDoc = await ctx.db.get(record.studentId);
+    // Load all existing sheet records in one indexed query and batch-fetch unique students
+    const uniqueStudentIds = [...new Set(args.records.map(r => String(r.studentId)))] as Id<"students">[];
+    const hasDuplicateStudents = uniqueStudentIds.length < args.records.length;
+
+    const [sheetRecords, studentDocList] = await Promise.all([
+      ctx.db
+        .query("assessmentRecords")
+        .withIndex("by_student_sheet", (q) =>
+          q
+            .eq("schoolId", schoolId)
+            .eq("sessionId", args.sessionId)
+            .eq("termId", args.termId)
+            .eq("classId", args.classId)
+            .eq("subjectId", args.subjectId)
+        )
+        .collect(),
+      Promise.all(uniqueStudentIds.map((studentId) => ctx.db.get(studentId))),
+    ]);
+
+    const groupedSheetRecords = new Map<string, Doc<"assessmentRecords">[]>();
+    for (const row of sheetRecords) {
+      const key = String(row.studentId);
+      const bucket = groupedSheetRecords.get(key);
+      if (bucket) bucket.push(row);
+      else groupedSheetRecords.set(key, [row]);
+    }
+    const existingByStudent = new Map<string, Doc<"assessmentRecords"> | null>();
+    for (const [key, bucket] of groupedSheetRecords.entries()) {
+      existingByStudent.set(key, pickMostRecentDoc(bucket));
+    }
+
+    const studentsById = new Map<string, Doc<"students"> | null>();
+    const validStudents: Doc<"students">[] = [];
+    for (let i = 0; i < uniqueStudentIds.length; i += 1) {
+      const doc = studentDocList[i];
+      studentsById.set(String(uniqueStudentIds[i]), doc);
+      if (doc && doc.schoolId === schoolId && !doc.isArchived) {
+        validStudents.push(doc);
+      }
+    }
+    const usersById = await loadUsersById(
+      ctx,
+      validStudents.map((student) => student.userId)
+    );
+
+    type PreparedWrite =
+      | { kind: "error"; errors: RowError[] }
+      | { kind: "noop" }
+      | { kind: "patch"; id: Id<"assessmentRecords">; changes: Record<string, Value | undefined> }
+      | { kind: "insert"; doc: Omit<Doc<"assessmentRecords">, "_id" | "_creationTime"> };
+
+    const prepareRecord = async (
+      record: (typeof args.records)[number],
+      existingRecord: Doc<"assessmentRecords"> | null,
+      now: number,
+    ): Promise<PreparedWrite> => {
+      const studentDoc = studentsById.get(String(record.studentId)) ?? null;
       if (!studentDoc || studentDoc.schoolId !== schoolId || studentDoc.isArchived) {
-        errors.push({
-          studentId: record.studentId,
-          field: "record",
-          message: "Student does not belong to the selected class in this school",
-        });
-        continue;
+        return {
+          kind: "error",
+          errors: [{
+            studentId: record.studentId,
+            field: "record",
+            message: "Student does not belong to the selected class in this school",
+          }],
+        };
       }
 
-      // Look up the row before validation: a legacy session may contain both
-      // raw40 and raw60 records. Editing one must use its own recorded maximum.
-      const existingRecord = await ctx.db
-        .query("assessmentRecords")
-        .withIndex("by_student_sheet", q =>
-          q.eq("schoolId", schoolId).eq("sessionId", args.sessionId)
-            .eq("termId", args.termId).eq("classId", args.classId)
-            .eq("subjectId", args.subjectId).eq("studentId", record.studentId)
-        )
-        .collect()
-        .then(pickMostRecentDoc);
       const completedRow = existingRecord && isCompletedTerm;
       if (requiresCompletedScoreCorrection(studentDoc)) {
         if (!completedRow) {
           const currentClass = await getStudentClassForSession(ctx, { student: studentDoc, schoolId, sessionId: args.sessionId });
           const sameClass = Boolean(existingRecord) || currentClass === args.classId || (isCompletedTerm &&
             (await studentPeriodClasses(ctx, { student: studentDoc, sessionId: args.sessionId, termId: args.termId })).includes(args.classId));
-          errors.push({ studentId: record.studentId, field: "record", message: sameClass
-            ? "Inactive students can only correct existing assessment records in completed terms"
-            : "Student does not belong to the selected class in this school" });
-          continue;
+          return {
+            kind: "error",
+            errors: [{
+              studentId: record.studentId,
+              field: "record",
+              message: sameClass
+                ? "Inactive students can only correct existing assessment records in completed terms"
+                : "Student does not belong to the selected class in this school",
+            }],
+          };
         }
       } else if (!(completedRow && await hasReviewedReturn(ctx, studentDoc)) &&
           !await isStudentEnrolledInClassForSession(ctx, {
             student: studentDoc, schoolId, classId: args.classId, sessionId: args.sessionId,
             session: sessionDoc, activeSession, allowGraduatedInSession: true, allowHistoricalNonActive: isHistoricalSession,
+            studentUser: usersById.get(String(studentDoc.userId)) ?? null,
           })) {
-        errors.push({ studentId: record.studentId, field: "record", message: "Student does not belong to the selected class in this school" });
-        continue;
+        return {
+          kind: "error",
+          errors: [{
+            studentId: record.studentId,
+            field: "record",
+            message: "Student does not belong to the selected class in this school",
+          }],
+        };
       }
+
       if (record.expectedRow !== undefined &&
         !matchesScoreRowBaseline(scoreRowBaseline(existingRecord), record.expectedRow)) {
-        errors.push({ studentId: record.studentId, field: "record",
-          message: "This row changed since you started editing. Discard the draft and review the latest scores before entering them again." });
-        continue;
+        return {
+          kind: "error",
+          errors: [{
+            studentId: record.studentId,
+            field: "record",
+            message: "This row changed since you started editing. Discard the draft and review the latest scores before entering them again.",
+          }],
+        };
       }
+
+      // Look up the row before validation: a legacy session may contain both
+      // raw40 and raw60 records. Editing one must use its own recorded maximum.
       const rowPolicy = settings.source === "legacy" && existingRecord
         ? { ca1Max: existingRecord.assessmentPolicySnapshot?.ca1Max ?? 20,
             ca2Max: existingRecord.assessmentPolicySnapshot?.ca2Max ?? 20,
@@ -593,23 +684,20 @@ export const upsertAssessmentRecordsBulk = mutation({
       const validationErrors = validateScoresForPolicy(scores, rowPolicy);
 
       if (validationErrors.length > 0) {
-        // Add all validation errors for this record
-        for (const error of validationErrors) {
-          errors.push({
+        return {
+          kind: "error",
+          errors: validationErrors.map((error) => ({
             studentId: record.studentId,
             field: error.field,
             message: error.message,
-          });
-        }
-        continue; // Skip persistence for this row
+          })),
+        };
       }
 
       // Compute derived fields
       const derived = deriveForSessionPolicy(scores, rowPolicy, sortedBands);
       const rowRecordedMode = sessionScoringSnapshotMode(rowPolicy);
       const rowRawMax = rowPolicy.examRawMax;
-
-      const now = Date.now();
 
       if (existingRecord) {
         const changes = {
@@ -634,13 +722,14 @@ export const upsertAssessmentRecordsBulk = mutation({
         const stored: Record<string, Value | undefined> = existingRecord;
         // A no-op save should not invalidate another teacher's draft baseline.
         if (Object.entries(changes).some(([field, value]) => compareValues(value, stored[field]) !== 0)) {
-          await ctx.db.patch(existingRecord._id, { ...changes, updatedAt: now });
+          return { kind: "patch", id: existingRecord._id, changes: { ...changes, updatedAt: now } };
         }
-        // Clients count accepted existing rows, including identical replays.
-        updated++;
-      } else {
-        // Insert new record
-        await ctx.db.insert("assessmentRecords", {
+        return { kind: "noop" };
+      }
+
+      return {
+        kind: "insert",
+        doc: {
           schoolId,
           sessionId: args.sessionId,
           termId: args.termId,
@@ -665,8 +754,55 @@ export const upsertAssessmentRecordsBulk = mutation({
           updatedBy: userId,
           createdAt: now,
           updatedAt: now,
-        });
-        created++;
+        },
+      };
+    };
+
+    if (!hasDuplicateStudents) {
+      const now = Date.now();
+      const prepared = await Promise.all(
+        args.records.map((record) =>
+          prepareRecord(record, existingByStudent.get(String(record.studentId)) ?? null, now)
+        )
+      );
+      const writes: Promise<unknown>[] = [];
+      for (const item of prepared) {
+        if (item.kind === "error") {
+          errors.push(...item.errors);
+        } else if (item.kind === "noop") {
+          // Clients count accepted existing rows, including identical replays.
+          updated += 1;
+        } else if (item.kind === "patch") {
+          writes.push(ctx.db.patch(item.id, item.changes));
+          updated += 1;
+        } else {
+          writes.push(ctx.db.insert("assessmentRecords", item.doc));
+          created += 1;
+        }
+      }
+      if (writes.length > 0) {
+        await Promise.all(writes);
+      }
+    } else {
+      // Duplicate studentIds in a single bulk call must see sequential post-write state
+      // so OCC baselines and second-pass updates behave identically to sequential writes.
+      for (const record of args.records) {
+        const studentKey = String(record.studentId);
+        const now = Date.now();
+        const item = await prepareRecord(record, existingByStudent.get(studentKey) ?? null, now);
+        if (item.kind === "error") {
+          errors.push(...item.errors);
+        } else if (item.kind === "noop") {
+          updated += 1;
+        } else if (item.kind === "patch") {
+          await ctx.db.patch(item.id, item.changes);
+          existingByStudent.set(studentKey, await ctx.db.get(item.id));
+          updated += 1;
+        } else {
+          const insertedId = await ctx.db.insert("assessmentRecords", item.doc);
+          existingByStudent.set(studentKey, await ctx.db.get(insertedId));
+          created += 1;
+        }
       }
     }
 

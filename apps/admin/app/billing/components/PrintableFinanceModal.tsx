@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
@@ -52,8 +51,20 @@ function OnlinePayment({ url, checkoutTotal, loading, email, busy, onEmailChange
   const qr = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!url || !qr.current) return;
+    let cancelled = false;
     const canvas = qr.current;
-    QRCode.toCanvas(canvas, url, { width: 120, margin: 2 }).catch(() => { canvas.hidden = true; });
+    void import("qrcode")
+      .then((mod) => {
+        if (cancelled) return;
+        const qrcode = mod.default ?? mod;
+        return qrcode.toCanvas(canvas, url, { width: 120, margin: 2 });
+      })
+      .catch(() => {
+        if (!cancelled) canvas.hidden = true;
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [url]);
 
   return <section className="rounded-lg border border-ui-border bg-ui-surface p-3 text-xs">

@@ -2,7 +2,7 @@ import { RateLimiter } from "@convex-dev/rate-limiter";
 import { resolveConfiguredEmailSender } from "./emailSender";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "../../_generated/api";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import {
   action,
   internalAction,
@@ -37,7 +37,7 @@ const inviteLimiter = new RateLimiter(components.rateLimiter, {
   },
 });
 
-async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) =>
@@ -45,7 +45,7 @@ async function sha256Hex(input: string): Promise<string> {
   ).join("");
 }
 
-function generateInviteToken(): string {
+export function generateInviteToken(): string {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -137,6 +137,35 @@ async function resolvePersonDefaultDecision(
     )
     .take(101);
   return !activeMemberships.some((m) => m.isDefaultBranch);
+}
+
+export async function hasActiveLinkedStudent(
+  ctx: QueryCtx | MutationCtx,
+  schoolId: Id<"schools">,
+  parentUserId: Id<"users">,
+) {
+  const links = await ctx.db
+    .query("familyMembers")
+    .withIndex("by_parent_user", (q) => q.eq("parentUserId", parentUserId))
+    .take(20);
+  for (const link of links) {
+    if (link.schoolId !== schoolId) continue;
+    const students = await ctx.db
+      .query("students")
+      .withIndex("by_family", (q) => q.eq("familyId", link.familyId))
+      .take(50);
+    if (students.some((student) => student.schoolId === schoolId && !student.isArchived)) return true;
+  }
+  return false;
+}
+
+// Onboarding links stop working as soon as the guardian is unlinked from every active student.
+async function onboardingLinkWithdrawn(
+  ctx: QueryCtx | MutationCtx,
+  invitation: Doc<"schoolInvitations">,
+) {
+  return Boolean(invitation.onboardingBatchId) &&
+    !(await hasActiveLinkedStudent(ctx, invitation.schoolId, invitation.targetUserId));
 }
 
 export async function revokePendingInvitationsForTargetUser(
@@ -736,7 +765,7 @@ export const inspectInvitation = query({
     if (invitation.status === "accepted") {
       return { state: "accepted" as const, schoolName: school.name };
     }
-    if (invitation.status === "revoked") {
+    if (invitation.status === "revoked" || await onboardingLinkWithdrawn(ctx, invitation)) {
       return { state: "revoked" as const, schoolName: school.name };
     }
     const currentTime = args.now ?? 0;
@@ -806,6 +835,9 @@ export const acceptInvitationAsAuthenticatedUser = mutation({
     if (invitation.expiresAt <= now) {
       await ctx.db.patch(invitation._id, { status: "expired", updatedAt: now });
       throw new ConvexError("This invitation has expired. Ask the school for a new invite link.");
+    }
+    if (await onboardingLinkWithdrawn(ctx, invitation)) {
+      throw new ConvexError("This invitation is no longer valid");
     }
 
     const [school, targetUser, people, platformTokenMatches] = await Promise.all([
@@ -1167,7 +1199,7 @@ export const getPendingInvitationForClaimInternal = internalQuery({
       .query("schoolInvitations")
       .withIndex("by_token_hash", (q) => q.eq("tokenHash", args.tokenHash))
       .unique();
-    if (!invitation || invitation.status !== "pending") return null;
+    if (!invitation || invitation.status !== "pending" || await onboardingLinkWithdrawn(ctx, invitation)) return null;
     const [school, targetUser] = await Promise.all([
       ctx.db.get(invitation.schoolId),
       ctx.db.get(invitation.targetUserId),
@@ -1218,6 +1250,9 @@ export const completeNewUserInvitationClaimInternal = internalMutation({
     if (invitation.expiresAt <= now) {
       await ctx.db.patch(invitation._id, { status: "expired", updatedAt: now });
       throw new ConvexError("This invitation has expired");
+    }
+    if (await onboardingLinkWithdrawn(ctx, invitation)) {
+      throw new ConvexError("This invitation is no longer valid");
     }
     const [school, targetUser] = await Promise.all([
       ctx.db.get(invitation.schoolId),

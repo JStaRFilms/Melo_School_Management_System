@@ -146,28 +146,73 @@ export const getPilotStatus = query({
   },
 });
 
+async function hydrateProposalDetails(
+  ctx: ReadCtx,
+  schoolId: Id<"schools">,
+  rows: ReadonlyArray<Doc<"agentCoverProposals">>,
+) {
+  if (rows.length === 0) return [];
+  const slotIds = Array.from(new Set(rows.map((row) => row.slotId)));
+  const substituteIds = Array.from(new Set(rows.map((row) => row.coverTeacherId)));
+  const credentialIds = Array.from(new Set(rows.map((row) => row.credentialId)));
+  const [slotDocs, substituteDocs, credentialDocs] = await Promise.all([
+    Promise.all(slotIds.map((id) => ctx.db.get(id))),
+    Promise.all(substituteIds.map((id) => ctx.db.get(id))),
+    Promise.all(credentialIds.map((id) => ctx.db.get(id))),
+  ]);
+  const slotById = new Map(slotIds.map((id, index) => [id, slotDocs[index]]));
+  const substituteById = new Map(substituteIds.map((id, index) => [id, substituteDocs[index]]));
+  const credentialById = new Map(credentialIds.map((id, index) => [id, credentialDocs[index]]));
+
+  const validSlots = slotDocs.filter((slot): slot is Doc<"classTimetableSlots"> => Boolean(slot && slot.schoolId === schoolId));
+  const classIds = Array.from(new Set(validSlots.map((slot) => slot.classId)));
+  const subjectIds = Array.from(new Set(validSlots.map((slot) => slot.subjectId)));
+  const teacherIds = Array.from(new Set(validSlots.map((slot) => slot.teacherId)));
+  const [classDocs, subjectDocs, teacherDocs] = await Promise.all([
+    Promise.all(classIds.map((id) => ctx.db.get(id))),
+    Promise.all(subjectIds.map((id) => ctx.db.get(id))),
+    Promise.all(teacherIds.map((id) => ctx.db.get(id))),
+  ]);
+  const classById = new Map(classIds.map((id, index) => [id, classDocs[index]]));
+  const subjectById = new Map(subjectIds.map((id, index) => [id, subjectDocs[index]]));
+  const teacherById = new Map(teacherIds.map((id, index) => [id, teacherDocs[index]]));
+
+  return rows.map((row) => {
+    const slot = slotById.get(row.slotId);
+    const substitute = substituteById.get(row.coverTeacherId);
+    const credential = credentialById.get(row.credentialId);
+    const substituteName = substitute?.schoolId === schoolId ? normalizeHumanName(substitute.name) : null;
+    const expiresAt = credential?.schoolId === schoolId ? credential.expiresAt : null;
+    if (!slot || slot.schoolId !== schoolId) {
+      return { lesson: null, substituteName, expiresAt };
+    }
+    const klass = classById.get(slot.classId);
+    const subject = subjectById.get(slot.subjectId);
+    const teacher = teacherById.get(slot.teacherId);
+    return {
+      substituteName,
+      expiresAt,
+      lesson: {
+        day: slot.day,
+        startMinute: slot.startMinute,
+        endMinute: slot.endMinute,
+        changed: slot.cancelled || slot.version !== row.expectedSlotVersion,
+        className: klass?.schoolId === schoolId ? formatClassDisplayName(klass) : null,
+        subjectName: subject?.schoolId === schoolId ? normalizeHumanName(subject.name) : null,
+        teacherName: teacher?.schoolId === schoolId ? normalizeHumanName(teacher.name) : null,
+      },
+    };
+  });
+}
+
 // A proposal only stores references; the queue needs school-scoped labels and the dated slot.
 export const getProposalDetails = query({
   args: { ...scope, proposalId: v.id("agentCoverProposals") },
   handler: async (ctx, args) => {
     await requireCoverAccess(ctx, args, coverCapability);
     const row = await getProposal(ctx, args.schoolId, args.proposalId);
-    const [slot, substitute, credential] = await Promise.all([
-      ctx.db.get(row.slotId), ctx.db.get(row.coverTeacherId), ctx.db.get(row.credentialId),
-    ]);
-    const substituteName = substitute?.schoolId === args.schoolId ? normalizeHumanName(substitute.name) : null;
-    const expiresAt = credential?.schoolId === args.schoolId ? credential.expiresAt : null;
-    if (!slot || slot.schoolId !== args.schoolId) return { lesson: null, substituteName, expiresAt };
-    const [klass, subject, teacher] = await Promise.all([
-      ctx.db.get(slot.classId), ctx.db.get(slot.subjectId), ctx.db.get(slot.teacherId),
-    ]);
-    return { substituteName, expiresAt, lesson: {
-      day: slot.day, startMinute: slot.startMinute, endMinute: slot.endMinute,
-      changed: slot.cancelled || slot.version !== row.expectedSlotVersion,
-      className: klass?.schoolId === args.schoolId ? formatClassDisplayName(klass) : null,
-      subjectName: subject?.schoolId === args.schoolId ? normalizeHumanName(subject.name) : null,
-      teacherName: teacher?.schoolId === args.schoolId ? normalizeHumanName(teacher.name) : null,
-    } };
+    const [details] = await hydrateProposalDetails(ctx, args.schoolId, [row]);
+    return details;
   },
 });
 
@@ -177,7 +222,14 @@ export const listProposals = query({
     await requireCoverAccess(ctx, args, coverCapability);
     const result = await ctx.db.query("agentCoverProposals").withIndex("by_school_and_status", (q) =>
       q.eq("schoolId", args.schoolId).eq("status", args.status)).order("desc").paginate(args.paginationOpts);
-    return { ...result, page: result.page.map(({ idempotencyKey: _key, decision, ...row }) => ({ ...row,
-      decision: decision ? { reason: decision.reason, at: decision.at, personId: decision.personId } : null })) };
+    const detailsList = await hydrateProposalDetails(ctx, args.schoolId, result.page);
+    return {
+      ...result,
+      page: result.page.map(({ idempotencyKey: _key, decision, ...row }, index) => ({
+        ...row,
+        decision: decision ? { reason: decision.reason, at: decision.at, personId: decision.personId } : null,
+        details: detailsList[index],
+      })),
+    };
   },
 });

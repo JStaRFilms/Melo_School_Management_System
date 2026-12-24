@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
@@ -11,7 +12,6 @@ import {
   ReportCardBatchPreflight,
   ReportCardDigitalView,
   ReportCardSignatures,
-  ReportCardPdfPrintView,
   ReportCardToolbar,
   ReportCardPrintBlockedNotice,
   buildReportCardExtrasHref,
@@ -22,6 +22,17 @@ import {
 import { MidtermPrint } from "../report-card-workbench/components/MidtermPrint";
 import { ResultsSummary } from "../report-card-workbench/components/ResultsSummary";
 import { useAuth } from "@/lib/AuthProvider";
+
+const ReportCardPdfPrintView = dynamic(
+  () =>
+    import("@school/shared/components/ReportCardPdfPrintView").then(
+      (mod) => mod.ReportCardPdfPrintView,
+    ),
+  {
+    ssr: false,
+    loading: () => <ReportCardPageFallback message="Preparing print view..." />,
+  },
+);
 
 export default function TeacherReportCardPage() {
   return (

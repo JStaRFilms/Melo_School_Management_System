@@ -4,6 +4,7 @@ import { PageHeader } from "@school/ui";
 
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { api } from "../../../../../../packages/convex/_generated/api";
+import { hasEffectiveCapability } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 import { GradeGovernance } from "./components/GradeGovernance";
 import { AdminSurface } from "@/components/ui/AdminSurface";
@@ -44,12 +45,10 @@ function LiveGradingBandsPage() {
     workspaceAccess?.state === "ready"
       ? (workspaceAccess.branch.schoolId as Id<"schools">)
       : undefined;
-  const allowed = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    schoolId
-      ? { schoolId, capability: "academic.grading_bands.manage" }
-      : "skip",
-  );
+  const allowed =
+    workspaceAccess?.state === "ready"
+      ? hasEffectiveCapability(workspaceAccess, "academic.grading_bands.manage")
+      : undefined;
   const bands = useQuery(
     api.functions.academic.gradingBands.getActiveGradingBands,
     schoolId && allowed ? { schoolId } : "skip",

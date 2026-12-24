@@ -1,4 +1,4 @@
-import posthog, { type BeforeSendFn, type PostHogConfig } from "posthog-js";
+import type { BeforeSendFn, PostHog, PostHogConfig } from "posthog-js";
 import {
   buildExceptionProperties, classifyError, createDeduplicator, isObservabilityEnabled,
   reportError, resolveObservabilityEnvironment,
@@ -18,6 +18,7 @@ interface ClientOptions {
 
 type ClientContext = Pick<ErrorReportContext, "app" | "release"> & { environment: ObservabilityEnvironment };
 let activeContext: ClientContext | undefined;
+let sdkPromise: Promise<PostHog | undefined> | undefined;
 
 function createBeforeSend(context: ClientContext, token: string): BeforeSendFn {
   const dedup = createDeduplicator();
@@ -85,7 +86,7 @@ function createBeforeSend(context: ClientContext, token: string): BeforeSendFn {
   };
 }
 
-export function initClientObservability(options: ClientOptions): void {
+export function initClientObservability(options: ClientOptions): Promise<void> | void {
   if (typeof window === "undefined" || activeContext) return;
 
   try {
@@ -134,15 +135,28 @@ export function initClientObservability(options: ClientOptions): void {
       },
       before_send: createBeforeSend(context, token),
     };
-    posthog.init(token, config);
     activeContext = context;
+    sdkPromise = import("posthog-js")
+      .then(({ default: posthog }) => {
+        posthog.init(token, config);
+        return posthog;
+      })
+      .catch(() => {
+        // The app can start without telemetry.
+        activeContext = undefined;
+        sdkPromise = undefined;
+        return undefined;
+      });
+    return sdkPromise.then(() => undefined);
   } catch {
     // The app can start without telemetry.
   }
 }
 
 export async function reportClientError(error: unknown, context: ErrorReportContext): Promise<void> {
-  if (!activeContext) return;
+  if (!activeContext || !sdkPromise) return;
+  const posthog = await sdkPromise;
+  if (!posthog || !activeContext) return;
   await reportError(error, {
     ...context,
     ...activeContext,

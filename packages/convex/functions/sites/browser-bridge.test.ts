@@ -108,7 +108,7 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
       new URL(response.url()).pathname === "/rpc" &&
       response.request().postDataJSON().name === "functions/sites/content:previewDraft",
     );
-    await page.getByRole("button",{name:"Preview authorized draft"}).click();
+    await page.getByRole("button",{name:"Preview saved draft"}).click();
     const privatePreview = page.getByRole("region",{name:"Private preview"});
     await browserExpect(privatePreview).toContainText("Welcome to Fictional Academy");
     expect(await (await previewResponse).json()).toMatchObject({

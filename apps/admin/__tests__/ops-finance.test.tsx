@@ -129,11 +129,11 @@ it("lands Ops-only staff in the standalone workspace and requires a preview to s
   expect(renderHook(() => useAdminLandingRoute("/admin/dashboard", "session")).result.current.destination).toBe("/ops");
   mocks.preview.mockResolvedValue({ totalMinor: 37035, approvalStatus: "pending" });
   render(<OpsPage />);
-  expect(screen.getByRole("heading", { level: 1, name: "Purchases" })).toBeVisible();
-  expect(screen.getByRole("region", { name: "Purchase log" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Purchase log" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Recent purchases" })).toBeVisible();
   expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
-  click("Log purchase");
+  click("Log a purchase");
   fill("Supplier", "Maple Works");
   fill("Item", "Paper rolls");
   fill("Quantity", "3");
@@ -143,6 +143,8 @@ it("lands Ops-only staff in the standalone workspace and requires a preview to s
   const args = { schoolId: "school", supplier: "Maple Works", itemName: "Paper rolls", category: "Office supplies", quantity: 3, unitPriceMinor: 12345, notes: "MW-14" };
   expect(mocks.preview).toHaveBeenCalledWith("functions/opsFinance:previewLogOpsProcurement", args);
   const confirm = await screen.findByRole("button", { name: "Submit for review" });
+  expect(screen.getByText("Maple Works · 3 × ₦123.45")).toBeVisible();
+  expect(screen.getByText(/It does not record an expense payment/)).toBeVisible();
   expect(mocks.commit).not.toHaveBeenCalled();
   fireEvent.click(confirm);
   await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Purchase submitted for review"));

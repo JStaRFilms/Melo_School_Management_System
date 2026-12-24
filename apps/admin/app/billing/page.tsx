@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
-import { ArrowRight, Banknote, ChevronDown, ChevronRight, Link2, Search } from "lucide-react";
+import { ArrowRight, Banknote, ChevronRight, Link2, Search } from "lucide-react";
 import { PageHeader, WorkspaceDialog, WorkspacePriority, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -26,6 +26,7 @@ import { InvoiceDetails, isPayable, PaymentDetails, supportsSingleInvoicePayment
 import { BillingTabs, type BillingTab } from "./components/BillingTabs";
 import { FeePlanList } from "./components/FeePlanList";
 import { InvoiceTable } from "./components/InvoiceTable";
+import { InvoiceToolbar } from "./components/InvoiceToolbar";
 import { OutstandingFeeReview } from "./components/OutstandingFeeReview";
 import { OneOffBillEntry } from "./components/OneOffBillEntry";
 import { OneOffBillHistory } from "./components/OneOffBillHistory";
@@ -596,13 +597,12 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   ]) : "";
   // Requests already reviewed in NGN remain discoverable if the school changes its default currency.
   const canOpenIssuanceHistory = canIssueOneOff && !context;
-  function openIssuanceHistory(opener: HTMLElement) {
-    if (schoolId && canOpenIssuanceHistory) setInspector({ kind: "bill-issuance", schoolId, opener, actorKey: billingActorKey });
-  }
   const invoiceActions = !context && schoolId ? [
-    ...(canIssueInvoices && features?.collectionsV2 ? [{ label: "Add past-due fees", inspector: { kind: "select-arrears", schoolId } as const }] : []),
-    ...(canReviewNotices ? [{ label: "Preview reminder", inspector: { kind: "notice", schoolId } as const }] : []),
-    ...(canReviewTransferInstructions ? [{ label: "Transfer details", inspector: { kind: "transfer-instructions", schoolId } as const }] : []),
+    ...(canIssueInvoices && features?.collectionsV2 ? [{ label: "Add past-due fees", onSelect: () => setInspector({ kind: "select-arrears", schoolId }) }] : []),
+    ...(canReviewNotices ? [{ label: "Preview reminder", onSelect: () => setInspector({ kind: "notice", schoolId }) }] : []),
+    ...(canReviewTransferInstructions ? [{ label: "Transfer details", onSelect: () => setInspector({ kind: "transfer-instructions", schoolId }) }] : []),
+    ...(canOpenIssuanceHistory ? [{ label: "Bill issuance", onSelect: (opener: HTMLElement) =>
+      setInspector({ kind: "bill-issuance", schoolId, opener, actorKey: billingActorKey }) }] : []),
   ] : [];
   return (
     <div id="settings" className={workspaceContentClass}>
@@ -625,61 +625,21 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             {allowRecord && <button type="button" className={`${workspacePrimaryClass} !bg-[color:var(--melo-lime)] !text-[color:var(--melo-hero)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "record" })}><Banknote aria-hidden="true" className="size-4" />Record payment</button>}
             {allowLink && <button type="button" className={`${workspaceControlClass} !border-[color:var(--melo-hero-muted)] !bg-transparent !text-[color:var(--melo-hero-fg)] hover:!bg-[color:color-mix(in_srgb,var(--melo-hero-fg)_10%,transparent)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "link" })}><Link2 aria-hidden="true" className="size-4" />Create payment link</button>}
           </div>} />}
-        {(tab === "invoices" || tab === "payments") && <div role="group" aria-label={tab === "invoices" ? "Invoice toolbar" : "Payment toolbar"} className="flex flex-wrap items-center justify-between gap-2.5">
+        {tab === "payments" && <div role="group" aria-label="Payment toolbar" className="flex flex-wrap items-center justify-between gap-2.5">
           <label className="relative block w-full min-[721px]:max-w-xs">
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 size-4 text-ui-fg-muted" />
-            <input type="search" aria-label={tab === "payments" ? "Search payments" : "Search invoices"} placeholder={tab === "payments" ? "Search payments" : "Search invoices"}
-              value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
+            <input type="search" aria-label="Search payments" placeholder="Search payments" value={search}
+              onChange={event => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
           </label>
-          <div className={`flex flex-wrap items-center gap-2 empty:hidden ${tab === "invoices" ? "w-full justify-between min-[721px]:w-auto min-[721px]:justify-end" : ""}`}>
-            {!context && tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {!context && canReviewAllocation && <button type="button" className={workspaceControlClass}
               onClick={() => setInspector({ kind: "recovery" })}>Check payment reference</button>}
-            {tab === "invoices" && schoolId && <>
-              {oneOffAvailable && <OneOffBillEntry key={billingActorKey} schoolId={schoolId} context={context} fromCollections={params.get("from") === "collections"}
-                autoOpen={params.get("oneOff") === "1"} connected={draftConnection.connected && draftConnection.authenticated} />}
-              {(invoiceActions.length > 0 || canOpenIssuanceHistory) && <>
-                <div className="hidden flex-wrap gap-2 xl:flex">
-                  {invoiceActions.map(action => <button key={action.label} type="button" className={workspaceControlClass}
-                    onClick={() => setInspector(action.inspector)}>{action.label}</button>)}
-                  {canOpenIssuanceHistory && <button type="button" className={workspaceControlClass}
-                    onClick={event => openIssuanceHistory(event.currentTarget)}>Bill issuance</button>}
-                </div>
-                <details className="relative z-10 ml-auto xl:hidden" onBlur={event => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-                }} onKeyDown={event => {
-                  if (event.key !== "Escape" || !event.currentTarget.open) return;
-                  event.preventDefault();
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector("summary")?.focus();
-                }}>
-                  <summary className={`${workspaceControlClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
-                    More actions <ChevronDown aria-hidden="true" className="size-3.5" />
-                  </summary>
-                  <div className="absolute right-0 mt-1 grid w-max max-w-[calc(100vw-2rem)] gap-1 rounded-lg border border-ui-border bg-ui-surface p-1 shadow-lg">
-                    {invoiceActions.map(action => <button key={action.label} type="button" className={`${workspaceControlClass} justify-start`}
-                      onClick={event => {
-                        const disclosure = event.currentTarget.closest("details");
-                        if (disclosure) {
-                          disclosure.open = false;
-                          disclosure.querySelector("summary")?.focus();
-                        }
-                        setInspector(action.inspector);
-                      }}>{action.label}</button>)}
-                    {canOpenIssuanceHistory && <button type="button" className={`${workspaceControlClass} justify-start`} onClick={event => {
-                      const disclosure = event.currentTarget.closest("details");
-                      const opener = disclosure?.querySelector("summary");
-                      if (disclosure && opener) {
-                        disclosure.open = false;
-                        opener.focus();
-                        openIssuanceHistory(opener);
-                      }
-                    }}>Bill issuance</button>}
-                  </div>
-                </details>
-              </>}
-            </>}
           </div>
         </div>}
+        {tab === "invoices" && <InvoiceToolbar search={search} onSearch={setSearch} actions={invoiceActions}
+          primaryAction={schoolId && oneOffAvailable && <OneOffBillEntry key={billingActorKey} schoolId={schoolId} context={context}
+            fromCollections={params.get("from") === "collections"} autoOpen={params.get("oneOff") === "1"}
+            connected={draftConnection.connected && draftConnection.authenticated} />} />}
         {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
           onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections}
           canViewMeloBalance={canViewMeloBalance} />}

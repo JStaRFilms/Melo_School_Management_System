@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { Save, RotateCcw, ShieldCheck } from "lucide-react";
-import { StatGroup } from "@/components/ui/StatGroup";
+import { getUserFacingErrorMessage } from "@school/shared";
+import { WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 
 export type HistoricalBackfillStudent = {
   studentId: string;
@@ -37,13 +36,9 @@ export interface HistoricalBackfillWorkspaceProps {
   sessionId: string;
   termId: string;
   classId: string;
-  sessionName: string;
-  termName: string;
-  className: string;
   students: HistoricalBackfillStudent[];
   subjects: HistoricalBackfillSubject[];
   existingTotals: HistoricalBackfillSnapshot[];
-  isLoading?: boolean;
   onSave: (args: {
     sessionId: string;
     termId: string;
@@ -64,7 +59,7 @@ type DraftCell = {
 
 type ValidationIssue = {
   key: string;
-  label: string;
+  field: keyof DraftCell;
   message: string;
 };
 
@@ -111,50 +106,21 @@ export function HistoricalBackfillWorkspace({
   sessionId,
   termId,
   classId,
-  sessionName,
-  termName,
-  className,
   students,
   subjects,
   existingTotals,
-  isLoading = false,
   onSave,
 }: HistoricalBackfillWorkspaceProps) {
-  const [drafts, setDrafts] = useState<Record<string, DraftCell>>({});
+  const [drafts, setDrafts] = useState(() => buildSeedDrafts(students, subjects, existingTotals));
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const snapshotMap = useMemo(() => makeSnapshotMap(existingTotals), [existingTotals]);
-  const seedKey = useMemo(
-    () =>
-      [
-        sessionId,
-        termId,
-        classId,
-        students.length,
-        subjects.length,
-        existingTotals
-          .map((snapshot) =>
-            [
-              snapshot.studentId,
-              snapshot.subjectId,
-              snapshot.total,
-              snapshot.notes ?? "",
-              snapshot.updatedAt,
-            ].join(":")
-          )
-          .sort()
-          .join("|")
-      ].join("::"),
-    [classId, existingTotals, sessionId, students.length, subjects.length, termId]
-  );
 
   useEffect(() => {
     setDrafts(buildSeedDrafts(students, subjects, existingTotals));
-    setSaveSuccess(null);
-    setSaveError(null);
-  }, [existingTotals, seedKey, students, subjects]);
+  }, [existingTotals, students, subjects]);
 
   const validationIssues = useMemo<ValidationIssue[]>(() => {
     const issues: ValidationIssue[] = [];
@@ -164,14 +130,13 @@ export function HistoricalBackfillWorkspace({
         const key = cellKey(student.studentId, subject.id);
         const draft = drafts[key];
         const snapshot = snapshotMap.get(key);
-        const label = `${student.studentName} · ${subject.name}`;
         const totalText = formatNumber(draft?.total ?? "");
         const notesText = draft?.notes ?? "";
 
         if (snapshot && totalText.length === 0) {
           issues.push({
             key,
-            label,
+            field: "total",
             message: "Historical totals cannot be cleared here. Enter a replacement value instead.",
           });
           continue;
@@ -182,7 +147,7 @@ export function HistoricalBackfillWorkspace({
           if (Number.isNaN(parsed)) {
             issues.push({
               key,
-              label,
+              field: "total",
               message: "Enter a valid number between 0 and 100.",
             });
             continue;
@@ -191,18 +156,18 @@ export function HistoricalBackfillWorkspace({
           if (parsed < 0 || parsed > 100) {
             issues.push({
               key,
-              label,
-              message: "Totals must stay within 0-100.",
+              field: "total",
+              message: "Enter a total between 0 and 100.",
             });
             continue;
           }
         }
 
-        if (notesText.length > 500) {
+        if (notesText.length > 500 || (!totalText && notesText.trim())) {
           issues.push({
             key,
-            label,
-            message: "Notes cannot exceed 500 characters.",
+            field: "notes",
+            message: notesText.length > 500 ? "Notes cannot exceed 500 characters." : "Remove this note if there is no recorded total.",
           });
         }
       }
@@ -214,20 +179,6 @@ export function HistoricalBackfillWorkspace({
   const issueMap = useMemo(() => {
     return new Map(validationIssues.map((issue) => [issue.key, issue] as const));
   }, [validationIssues]);
-
-  const totalCells = students.length * subjects.length;
-  const filledCells = useMemo(() => {
-    let count = 0;
-    for (const student of students) {
-      for (const subject of subjects) {
-        const draft = drafts[cellKey(student.studentId, subject.id)];
-        if (formatNumber(draft?.total ?? "").length > 0) {
-          count += 1;
-        }
-      }
-    }
-    return count;
-  }, [drafts, students, subjects]);
 
   const overwriteCount = useMemo(() => {
     let count = 0;
@@ -286,7 +237,7 @@ export function HistoricalBackfillWorkspace({
   };
 
   const handleSave = async () => {
-    if (validationIssues.length > 0 || isSaving) return;
+    if (!hasUnsavedChanges || validationIssues.length > 0 || isSaving || saveSuccess) return;
 
     const entries = [] as Array<{
       studentId: string;
@@ -335,199 +286,95 @@ export function HistoricalBackfillWorkspace({
         return next;
       });
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Unable to save historical totals.");
+      setSaveError(getUserFacingErrorMessage(error, "Unable to save historical totals."));
     } finally {
       setIsSaving(false);
     }
   };
 
-  const pendingCount = totalCells - filledCells;
+  if (!students.length || !subjects.length) {
+    return <p className="text-sm text-ui-fg-muted">
+      {!students.length ? "No students are enrolled in this class for the selected period." : "No subjects are assigned to this class."}
+    </p>;
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-3 lg:grid-cols-[1.2fr_0.8fr]">
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-slate-600">
-              Current CA and exam sheets are not changed
-            </div>
-          </div>
-          <p className="mt-4 max-w-3xl text-sm leading-relaxed text-slate-600">
-            Enter prior-term totals for {className} ({sessionName}, {termName}). Saving updates prior-term totals only and does not change regular CA or exam sheets.
-          </p>
-        </div>
-
-        <StatGroup
-          variant="wrap"
-          stats={[
-            { label: "Students", value: students.length },
-            { label: "Subjects", value: subjects.length },
-            { label: "Filled", value: filledCells, description: "/ cells" },
-            { label: "Pending", value: pendingCount, description: "/ cells" },
-          ]}
-        />
-      </div>
-
-      {(saveError || saveSuccess || validationIssues.length > 0) && (
-        <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-          {validationIssues.length > 0 ? (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                <div>
-                  <p className="font-bold">Fix the highlighted cells before saving.</p>
-                  <p className="mt-1 text-xs text-rose-700">
-                    Totals must stay between 0 and 100. Existing historical totals cannot be blanked out from this workspace.
-                  </p>
-                  <div className="mt-3 grid gap-2 md:grid-cols-2">
-                    {validationIssues.slice(0, 6).map((issue) => (
-                      <div key={issue.key} className="rounded-xl border border-rose-100 bg-white px-3 py-2 text-xs font-medium text-rose-800">
-                        <span className="font-bold uppercase tracking-[0.14em] text-rose-500">{issue.label}</span>
-                        <span className="ml-2">{issue.message}</span>
+    <form className="space-y-3 rounded-xl border border-ui-border bg-ui-surface p-3.5 sm:p-5"
+      onSubmit={(event) => { event.preventDefault(); void handleSave(); }} noValidate>
+      <p className="text-sm text-ui-fg-muted">Enter recorded totals only. Leave missing scores blank. Saving does not change CA or exam scores.</p>
+      <WorkspacePanel title="Historical class totals">
+        <fieldset disabled={isSaving} className="min-w-0 divide-y divide-ui-border">
+          <legend className="sr-only">Recorded subject totals</legend>
+          {students.map((student) => (
+            <section key={student.studentId}>
+              <div className="border-b border-ui-border bg-ui-surface-subtle px-3.5 py-2 sm:px-5">
+                <h3 className="break-words text-sm font-bold">{student.studentName}</h3>
+                <p className="text-xs text-ui-fg-muted">{student.admissionNumber}</p>
+              </div>
+              <div className="divide-y divide-ui-border">
+                {subjects.map((subject) => {
+                  const key = cellKey(student.studentId, subject.id);
+                  const draft = drafts[key] ?? { total: "", notes: "" };
+                  const snapshot = snapshotMap.get(key);
+                  const issue = issueMap.get(key);
+                  const changed = snapshot && (draft.total.trim() !== String(snapshot.total) || draft.notes !== (snapshot.notes ?? ""));
+                  const fieldLabel = `${student.studentName}, ${subject.name}`;
+                  return (
+                    <div key={subject.id} className="grid gap-2 px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] sm:items-start sm:px-5">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-bold">{subject.name}</p>
+                        {snapshot && <p className="text-xs text-ui-fg-muted">
+                          Saved: {snapshot.total} ({snapshot.source === "manual_backfill" ? "manual entry" : "imported"})
+                        </p>}
+                        {!saveSuccess && changed && <p className="text-xs font-semibold text-ui-fg-muted">Unsaved change</p>}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          {saveError ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
-              {saveError}
-            </div>
-          ) : null}
-
-          {saveSuccess ? (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
-              {saveSuccess}
-            </div>
-          ) : null}
-        </div>
-      )}
-
-      <div className="space-y-4">
-        {students.map((student) => (
-          <section key={student.studentId} className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Student roster</p>
-                <h3 className="mt-1 text-lg font-extrabold tracking-tight text-slate-950">
-                  {student.studentName}
-                </h3>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                  Admission {student.admissionNumber}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-bold text-slate-600">
-                {subjects.length} subject{subjects.length === 1 ? "" : "s"}
-              </div>
-            </div>
-
-            <div className="divide-y divide-slate-100">
-              {subjects.map((subject) => {
-                const key = cellKey(student.studentId, subject.id);
-                const draft = drafts[key] ?? { total: "", notes: "" };
-                const snapshot = snapshotMap.get(key);
-                const issue = issueMap.get(key);
-                const isOverwritten = Boolean(snapshot) && (
-                  draft.total.trim() !== String(snapshot?.total) ||
-                  (draft.notes ?? "") !== (snapshot?.notes ?? "")
-                );
-
-                return (
-                  <div key={subject.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[1.1fr_0.7fr_1.4fr_auto] lg:items-start">
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Subject</p>
-                      <p className="mt-1 font-bold text-slate-900">{subject.name}</p>
+                      <label className="grid min-w-0 gap-1 text-xs font-bold">
+                        Recorded total / 100
+                        <input type="number" min={0} max={100} step="any" inputMode="decimal" value={draft.total}
+                          aria-label={`Recorded total for ${fieldLabel}`}
+                          aria-invalid={issue?.field === "total"}
+                          aria-describedby={issue?.field === "total" ? `total-error-${key}` : undefined}
+                          onChange={(event) => handleCellChange(student.studentId, subject.id, "total", event.target.value)}
+                          className={`${workspaceInputClass} aria-[invalid=true]:border-status-error-border`}
+                          placeholder="Not recorded" />
+                        {issue?.field === "total" && <span id={`total-error-${key}`} className="font-normal text-status-error-fg">{issue.message}</span>}
+                      </label>
+                      <label className="grid min-w-0 gap-1 text-xs font-bold">
+                        Audit note (optional)
+                        <input type="text" value={draft.notes} maxLength={500}
+                          aria-label={`Audit note for ${fieldLabel}`}
+                          aria-invalid={issue?.field === "notes"}
+                          aria-describedby={issue?.field === "notes" ? `note-error-${key}` : undefined}
+                          onChange={(event) => handleCellChange(student.studentId, subject.id, "notes", event.target.value)}
+                          className={`${workspaceInputClass} aria-[invalid=true]:border-status-error-border`} />
+                        {issue?.field === "notes" && <span id={`note-error-${key}`} className="font-normal text-status-error-fg">{issue.message}</span>}
+                      </label>
                     </div>
-
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Total /100</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={draft.total}
-                        onChange={(event) => handleCellChange(student.studentId, subject.id, "total", event.target.value)}
-                        className={`h-11 w-full rounded-2xl border px-3 text-sm font-bold text-slate-950 outline-none transition focus:ring-4 focus:ring-slate-950/5 ${issue ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white"}`}
-                        placeholder="Enter total"
-                      />
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Notes</span>
-                      <input
-                        type="text"
-                        value={draft.notes}
-                        onChange={(event) => handleCellChange(student.studentId, subject.id, "notes", event.target.value)}
-                        className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:ring-4 focus:ring-slate-950/5"
-                        placeholder="Optional audit note"
-                        maxLength={500}
-                      />
-                    </label>
-
-                    <div className="flex h-full items-start gap-2 pt-1 lg:justify-end">
-                      <div className={`rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] ${snapshot ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                        {snapshot ? (isOverwritten ? "Updated" : "Saved") : "New"}
-                      </div>
-                      {snapshot ? (
-                        <div className="text-right text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                          <p>Original {snapshot.total}</p>
-                          <p>{snapshot.source === "manual_backfill" ? "Manual entry" : "Imported"}</p>
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ))}
-      </div>
-
-      <div className="sticky bottom-4 z-10 rounded-3xl border border-slate-200 bg-white/95 p-4 shadow-[0_20px_60px_rgba(15,23,42,0.14)] backdrop-blur">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Save changes</p>
-            <p className="text-sm font-medium text-slate-600">
-              Saving updates prior-term totals only. Regular CA and exam sheets are not changed.
-            </p>
-            <p className="text-xs font-semibold text-slate-500">
-              {overwriteCount} cell{overwriteCount === 1 ? "" : "s"} will be overwritten on save.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={handleDiscard}
-              disabled={isSaving || !hasUnsavedChanges}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 text-xs font-black uppercase tracking-[0.16em] text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Discard
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isSaving || !hasUnsavedChanges || validationIssues.length > 0}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-slate-950 px-5 text-xs font-black uppercase tracking-[0.16em] text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Save className="h-3.5 w-3.5" />
-              {isSaving ? "Saving..." : "Save totals"}
-            </button>
-          </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </fieldset>
+      </WorkspacePanel>
+      <div className="flex flex-col gap-2 border-t border-ui-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          {validationIssues.length > 0 && <p role="alert" className="text-sm text-status-error-fg">Fix the highlighted fields before saving.</p>}
+          {saveError && <p role="alert" className="text-sm text-status-error-fg">{saveError}</p>}
+          {saveSuccess ? <p role="status" className="text-sm text-status-success-fg">{saveSuccess}</p>
+            : overwriteCount > 0 && <p className="text-sm text-ui-fg-muted">
+              Changes to {overwriteCount} saved {overwriteCount === 1 ? "entry" : "entries"} will replace the previous values.
+            </p>}
         </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500">
-          <span className="rounded-full bg-slate-100 px-3 py-1">{isLoading ? "Loading roster..." : `${students.length} students loaded`}</span>
-          <span className="rounded-full bg-slate-100 px-3 py-1">{subjects.length} subjects</span>
-          <Link href="/assessments/report-cards" className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 transition hover:bg-emerald-100">
-            Review report cards
-          </Link>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={workspaceControlClass} onClick={handleDiscard}
+            disabled={isSaving || Boolean(saveSuccess) || !hasUnsavedChanges}>Discard changes</button>
+          <button type="submit" className={workspacePrimaryClass}
+            disabled={isSaving || Boolean(saveSuccess) || !hasUnsavedChanges || validationIssues.length > 0}>
+            {isSaving ? "Saving…" : "Save totals"}
+          </button>
         </div>
       </div>
-    </div>
+    </form>
   );
 }

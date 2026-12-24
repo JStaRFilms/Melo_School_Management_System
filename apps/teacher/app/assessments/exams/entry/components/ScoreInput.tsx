@@ -6,6 +6,7 @@ import type { ScoreField } from "@/lib/types";
 
 interface ScoreInputProps {
   field: ScoreField;
+  id?: string;
   studentName?: string;
   showMaxLabel?: boolean;
   value: number | null;
@@ -18,6 +19,7 @@ interface ScoreInputProps {
 
 export function ScoreInput({
   field,
+  id,
   studentName,
   showMaxLabel = false,
   value,
@@ -35,6 +37,7 @@ export function ScoreInput({
     <div className="flex flex-col items-center gap-1">
       {/* Desktop: exact mockup score-input */}
       <ScoreNumberInput
+        id={id}
         value={value}
         min={0}
         max={max}

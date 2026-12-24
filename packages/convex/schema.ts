@@ -7,14 +7,19 @@ import { reportCardResultValidator } from "./functions/foundation/reportCardCont
 import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, manualOutstandingFee, oldestFirstReview, receiptAllocationSplit, splitPeriodAllocation, v2Finance } from "./schema/v2Finance";
 import { billingEmailBinding, billingNoticeKind, billingNoticeSnapshot, v2BillingEmail } from "./schema/v2BillingEmail";
+import { v2ParentOnboarding } from "./schema/v2ParentOnboarding";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
 import { v2StaffAttendance } from "./schema/v2StaffAttendance";
 import { v2Payroll } from "./schema/v2Payroll";
 import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
+import { v2AgentControl } from "./schema/v2AgentControl";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2AcademicLeadership } from "./schema/v2AcademicLeadership";
+import { v2ReportRelease } from "./schema/v2ReportRelease";
+import { v2HistoricalReportRecovery } from "./schema/v2HistoricalReportRecovery";
 import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
@@ -273,6 +278,7 @@ const rateLimitActionValidator = v.union(
 export default defineSchema({
   ...v2Finance,
   ...v2BillingEmail,
+  ...v2ParentOnboarding,
   ...v2AdmissionsOps,
   ...v2MondayOps,
   ...v2WeeklyTimetable,
@@ -280,7 +286,11 @@ export default defineSchema({
   ...v2Payroll,
   ...v2RecurringPayroll,
   ...v2AgentCover,
+  ...v2AgentControl,
   ...v2BulkCertification,
+  ...v2AcademicLeadership,
+  ...v2ReportRelease,
+  ...v2HistoricalReportRecovery,
   ...v2TeacherSignatures,
   ...v2MidtermReports,
   ...v2Observability,
@@ -1579,6 +1589,8 @@ export default defineSchema({
     deliveryProviderId: v.optional(v.string()),
     deliveryErrorCode: v.optional(v.string()),
     deliveryUpdatedAt: v.optional(v.number()),
+    // Set only for reviewed parent onboarding emails; their links also require an active linked student.
+    onboardingBatchId: v.optional(v.id("parentOnboardingBatches")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -2053,6 +2065,8 @@ export default defineSchema({
     schoolId: v.id("schools"),
     classId: v.id("classes"),
     subjectId: v.id("subjects"),
+    // Keep the offering ID and historical links when it is taken out of use.
+    inactive: v.optional(v.boolean()),
     teacherId: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -2372,6 +2386,8 @@ export default defineSchema({
     revocationReason: v.optional(v.string()),
     emailCampaignId: v.optional(v.id("commsCampaigns")),
     notifyParentsOnRelease: v.optional(v.boolean()),
+    // Absent on full class releases. Partial releases publish reviewed waves.
+    releaseMode: v.optional(v.literal("partial")),
   }).index("by_school_and_session_and_term_and_class", ["schoolId", "sessionId", "termId", "classId"])
     .index("by_school_and_session_and_term_and_class_and_status", ["schoolId", "sessionId", "termId", "classId", "status"])
     .index("by_school", ["schoolId"])
@@ -2518,6 +2534,7 @@ export default defineSchema({
       reason: v.string(),
       notifyFamily: v.boolean(),
     })),
+    releaseWaveId: v.optional(v.id("classResultReleaseWaves")),
   }).index("by_publication_and_student", ["publicationId", "studentId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school_and_student_and_released_at", ["schoolId", "studentId", "releasedAt"])

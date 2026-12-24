@@ -227,6 +227,7 @@ export function AdminRosterGrid({
                         {input.label} /{input.max}
                       </span>
                       <ScoreNumberInput
+                        id={`score-mobile-${student.studentId}-${input.field}`}
                         value={input.value}
                         min={0} max={input.max} step="0.01" aria-label={`${humanNameFinalStrict(student.studentName)} ${input.field === "examRawScore" ? "exam" : input.field.toUpperCase()} score out of ${input.max}`}
                         disabled={!isEditable}

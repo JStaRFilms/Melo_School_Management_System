@@ -6,7 +6,7 @@ import {
   type QueryCtx,
 } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { resolveActiveMembership, type ActiveMembershipContext } from "./auth";
+import { resolveActiveMembership, resolveActiveMembershipDetails, type ActiveMembershipContext } from "./auth";
 import { recordAuditEventHelper } from "./audit";
 import { resolveEffectiveGroupSetting } from "./groupDefaultsResolver";
 import type { Infer } from "convex/values";
@@ -164,6 +164,53 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
   },
 };
 
+function assertTemplateScopeForSchool(
+  template: Doc<"roleTemplates">,
+  schoolId: Id<"schools">,
+  groupLinks: Doc<"schoolGroupBranches">[],
+) {
+  const singleGroupId = groupLinks.length === 1 ? groupLinks[0].groupId : null;
+  if (
+    (template.scope === "branch" && template.schoolId !== schoolId) ||
+    (template.scope === "group" && (!singleGroupId || singleGroupId !== template.groupId))
+  ) {
+    throw new ConvexError("Forbidden: template belongs to another scope");
+  }
+}
+
+async function batchLoadTemplatesById(
+  ctx: Context,
+  ids: Iterable<Id<"roleTemplates">>,
+): Promise<Map<Id<"roleTemplates">, Doc<"roleTemplates"> | null>> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return new Map();
+  const docs = await Promise.all(uniqueIds.map((id) => ctx.db.get(id)));
+  const map = new Map<Id<"roleTemplates">, Doc<"roleTemplates"> | null>();
+  for (let i = 0; i < uniqueIds.length; i++) {
+    map.set(uniqueIds[i], docs[i] ?? null);
+  }
+  return map;
+}
+
+function resolveProprietorRoleAssignmentsFromLoaded(
+  roleAssignments: Doc<"membershipRoleAssignments">[],
+  templatesById: Map<Id<"roleTemplates">, Doc<"roleTemplates"> | null>,
+  schoolId: Id<"schools">,
+  groupLinks: Doc<"schoolGroupBranches">[],
+): Doc<"membershipRoleAssignments">[] {
+  const owners: Doc<"membershipRoleAssignments">[] = [];
+  for (const assignment of roleAssignments) {
+    const template = templatesById.get(assignment.roleTemplateId) ?? null;
+    if (template?.code === "proprietor") {
+      assertTemplateScopeForSchool(template, schoolId, groupLinks);
+      owners.push(assignment);
+    }
+    // Preserve explicitly reviewed historical ownership, never create it from a title.
+    if (!template && assignment.roleTemplateKey === "proprietor") owners.push(assignment);
+  }
+  return owners;
+}
+
 /**
  * Checks if a membership belongs to the School Group Proprietor.
  */
@@ -171,10 +218,17 @@ export async function isMembershipProprietor(
   ctx: QueryCtx | MutationCtx,
   membership: Doc<"branchMemberships">,
 ): Promise<boolean> {
-  const groupLink = await ctx.db
-    .query("schoolGroupBranches")
-    .withIndex("by_school", (q) => q.eq("schoolId", membership.schoolId))
-    .first();
+  const [groupLinks, roleAssignments] = await Promise.all([
+    ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", membership.schoolId))
+      .take(2),
+    ctx.db
+      .query("membershipRoleAssignments")
+      .withIndex("by_membership", (q) => q.eq("membershipId", membership._id))
+      .take(101),
+  ]);
+  const groupLink = groupLinks[0] ?? null;
 
   if (groupLink) {
     const group = await ctx.db.get(groupLink.groupId);
@@ -186,28 +240,47 @@ export async function isMembershipProprietor(
     }
   }
 
-  return (await proprietorRoleAssignments(ctx, membership)).some(row => !groupLink || !row.standaloneOwnership);
+  if (roleAssignments.length > 100)
+    throw new ConvexError("Permission configuration requires review");
+  if (roleAssignments.length === 0) return false;
+  const templatesById = await batchLoadTemplatesById(
+    ctx,
+    roleAssignments.map((row) => row.roleTemplateId),
+  );
+  const owners = resolveProprietorRoleAssignmentsFromLoaded(
+    roleAssignments,
+    templatesById,
+    membership.schoolId,
+    groupLinks,
+  );
+  return owners.some((row) => !groupLink || !row.standaloneOwnership);
 }
 
 export async function proprietorRoleAssignments(ctx: Context, membership: Doc<"branchMemberships">) {
-  const roleAssignments = await ctx.db
-    .query("membershipRoleAssignments")
-    .withIndex("by_membership", (q) => q.eq("membershipId", membership._id))
-    .take(101);
+  const [roleAssignments, groupLinks] = await Promise.all([
+    ctx.db
+      .query("membershipRoleAssignments")
+      .withIndex("by_membership", (q) => q.eq("membershipId", membership._id))
+      .take(101),
+    ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", membership.schoolId))
+      .take(2),
+  ]);
   if (roleAssignments.length > 100)
     throw new ConvexError("Permission configuration requires review");
+  if (roleAssignments.length === 0) return [];
 
-  const owners = [];
-  for (const assignment of roleAssignments) {
-    const template = await ctx.db.get(assignment.roleTemplateId);
-    if (template?.code === "proprietor") {
-      await templateForSchool(ctx, template._id, membership.schoolId);
-      owners.push(assignment);
-    }
-    // Preserve explicitly reviewed historical ownership, never create it from a title.
-    if (!template && assignment.roleTemplateKey === "proprietor") owners.push(assignment);
-  }
-  return owners;
+  const templatesById = await batchLoadTemplatesById(
+    ctx,
+    roleAssignments.map((row) => row.roleTemplateId),
+  );
+  return resolveProprietorRoleAssignmentsFromLoaded(
+    roleAssignments,
+    templatesById,
+    membership.schoolId,
+    groupLinks,
+  );
 }
 
 type Context = QueryCtx | MutationCtx;
@@ -392,6 +465,189 @@ export async function isPermissionManaged(ctx: Context, context: ActiveMembershi
   return isMembershipPermissionManaged(ctx, context.membershipId);
 }
 
+export interface MembershipRbacSnapshot {
+  effectiveCapabilities: string[];
+  isProprietor: boolean;
+  permissionManaged: boolean;
+  ceiling: string[] | null;
+  rows: Awaited<ReturnType<typeof permissionRows>>;
+}
+
+function isMembershipEligibleForCapabilities(args: {
+  membership: Doc<"branchMemberships">;
+  user: Doc<"users"> | null;
+  person: Doc<"persons"> | null;
+  school: Doc<"schools"> | null;
+  lifecycleReview: boolean;
+}): boolean {
+  const { membership, user, person, school, lifecycleReview } = args;
+  const reviewingDeparture =
+    lifecycleReview &&
+    membership.status === "suspended" &&
+    Boolean(membership.lifecycleSuspendedByEventId) &&
+    user?.employmentStatus === "departed";
+  if ((membership.status !== "active" || user?.employmentStatus === "departed") && !reviewingDeparture) {
+    return false;
+  }
+  if (user?.isArchived) return false;
+  if (
+    !person ||
+    person.status !== "active" ||
+    person.identityReconciliationState === "reconciliation_required" ||
+    !school ||
+    school.status === "suspended"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Single-pass RBAC evaluation for a membership.
+ * Loads permission rows, schoolGroupBranches, active group, and deduplicated roleTemplates
+ * once in parallel and computes effectiveCapabilities, isProprietor, permissionManaged, and ceiling.
+ */
+export async function evaluateMembershipRbacSnapshot(
+  ctx: Context,
+  args: {
+    membership: Doc<"branchMemberships">;
+    school?: Doc<"schools"> | null;
+    person?: Doc<"persons"> | null;
+    user?: Doc<"users"> | null;
+    candidate?: Candidate;
+    lifecycleReview?: boolean;
+  },
+): Promise<MembershipRbacSnapshot> {
+  const { membership } = args;
+  const candidate = args.candidate ?? {};
+  const lifecycleReview = args.lifecycleReview ?? false;
+
+  const [rows, groupLinks, school, person, user] = await Promise.all([
+    permissionRows(ctx, membership._id),
+    ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", membership.schoolId))
+      .take(2),
+    args.school !== undefined ? Promise.resolve(args.school) : ctx.db.get(membership.schoolId),
+    args.person !== undefined ? Promise.resolve(args.person) : ctx.db.get(membership.personId),
+    args.user !== undefined
+      ? Promise.resolve(args.user)
+      : membership.legacyUserId
+        ? ctx.db.get(membership.legacyUserId)
+        : Promise.resolve(null),
+  ]);
+
+  const groupLink = groupLinks[0] ?? null;
+  const candidateIds =
+    candidate.candidateRoleTemplateIds ?? rows.roles.map((r) => r.roleTemplateId);
+  const templateIdsToLoad = new Set<Id<"roleTemplates">>();
+  for (const row of rows.roles) templateIdsToLoad.add(row.roleTemplateId);
+  if (candidateIds.length <= 100) {
+    for (const id of candidateIds) templateIdsToLoad.add(id);
+  }
+
+  const [group, templatesById] = await Promise.all([
+    groupLink ? ctx.db.get(groupLink.groupId) : Promise.resolve(null),
+    batchLoadTemplatesById(ctx, templateIdsToLoad),
+  ]);
+
+  const permissionManaged =
+    membership.permissionsManagedAt !== undefined ||
+    Boolean(rows.roles.length || rows.grants.length || rows.restrictions.length || rows.ceiling);
+  const ceiling = rows.ceiling
+    ? canonicalCapabilities(rows.ceiling.allowedCapabilities)
+    : null;
+
+  const isGroupProprietor = Boolean(
+    group?.status === "active" && group.proprietorPersonId === membership.personId,
+  );
+  const isProprietor =
+    isGroupProprietor ||
+    resolveProprietorRoleAssignmentsFromLoaded(
+      rows.roles,
+      templatesById,
+      membership.schoolId,
+      groupLinks,
+    ).some((row) => !groupLink || !row.standaloneOwnership);
+
+  if (!isMembershipEligibleForCapabilities({ membership, user, person, school, lifecycleReview })) {
+    return { effectiveCapabilities: [], isProprietor, permissionManaged, ceiling, rows };
+  }
+
+  if (isProprietor) {
+    return {
+      effectiveCapabilities: [...CAPABILITY_CATALOG],
+      isProprietor: true,
+      permissionManaged,
+      ceiling,
+      rows,
+    };
+  }
+
+  if (candidateIds.length > 100) throw new ConvexError("Too many templates");
+
+  const effective = new Set(candidate.candidateFactoryCapabilities);
+  for (const id of candidateIds) {
+    const template = templatesById.get(id) ?? null;
+    if (template) {
+      assertTemplateScopeForSchool(template, membership.schoolId, groupLinks);
+      // Only the ownership resolver can activate a Proprietor assignment.
+      if (template.code === "proprietor") continue;
+      for (const cap of effectiveTemplateCapabilities(template)) effective.add(cap);
+    } else if (candidate.candidateRoleTemplateIds !== undefined) {
+      throw new ConvexError("Role template not found");
+    } else {
+      const key = rows.roles.find((r) => r.roleTemplateId === id)?.roleTemplateKey;
+      for (const cap of canonicalCapabilities(
+        key && key !== "proprietor" ? (FACTORY_ROLE_DEFINITIONS[key]?.capabilities ?? []) : [],
+      )) {
+        effective.add(cap);
+      }
+    }
+  }
+
+  // Untouched legacy school administrators retain their historical full branch authority.
+  // A persisted management marker prevents clearing configuration from restoring it.
+  if (
+    candidateIds.length === 0 &&
+    membership.legacyUserId &&
+    membership.permissionsManagedAt === undefined &&
+    rows.roles.length === 0 &&
+    rows.grants.length === 0 &&
+    rows.restrictions.length === 0 &&
+    !rows.ceiling &&
+    Object.keys(candidate).length === 0
+  ) {
+    if (
+      user &&
+      user.schoolId === membership.schoolId &&
+      !user.isArchived &&
+      (user.role === "admin" || user.isSchoolAdmin === true)
+    ) {
+      for (const cap of canonicalCapabilities([...CAPABILITY_CATALOG])) effective.add(cap);
+    }
+  }
+
+  for (const cap of canonicalCapabilities(
+    candidate.candidateDirectGrants ?? rows.grants.map((g) => g.capability),
+  )) {
+    effective.add(cap);
+  }
+  for (const cap of canonicalCapabilities(
+    candidate.candidateDirectRestrictions ?? rows.restrictions.map((r) => r.capability),
+  )) {
+    effective.delete(cap);
+  }
+
+  return {
+    effectiveCapabilities: [...effective].sort(),
+    isProprietor: false,
+    permissionManaged,
+    ceiling,
+    rows,
+  };
+}
+
 /** Candidate and persisted evaluation share legacy fallback, scope, alias and restriction logic. */
 export async function evaluateEffectiveCapabilities(
   ctx: Context,
@@ -401,78 +657,23 @@ export async function evaluateEffectiveCapabilities(
 ): Promise<string[]> {
   const membership = await ctx.db.get(membershipId);
   if (!membership) return [];
-  const user = membership.legacyUserId ? await ctx.db.get(membership.legacyUserId) : null;
-  const reviewingDeparture = lifecycleReview && membership.status === "suspended" &&
-    Boolean(membership.lifecycleSuspendedByEventId) && user?.employmentStatus === "departed";
-  if ((membership.status !== "active" || user?.employmentStatus === "departed") && !reviewingDeparture) return [];
-  if (user?.isArchived) return [];
-  const [person, school] = await Promise.all([
+  const [user, person, school] = await Promise.all([
+    membership.legacyUserId ? ctx.db.get(membership.legacyUserId) : Promise.resolve(null),
     ctx.db.get(membership.personId),
     ctx.db.get(membership.schoolId),
   ]);
-  if (
-    !person ||
-    person.status !== "active" ||
-    person.identityReconciliationState === "reconciliation_required" ||
-    !school ||
-    school.status === "suspended"
-  )
+  if (!isMembershipEligibleForCapabilities({ membership, user, person, school, lifecycleReview })) {
     return [];
-  if (await isMembershipProprietor(ctx, membership))
-    return [...CAPABILITY_CATALOG];
-  const rows = await permissionRows(ctx, membershipId);
-  const effective = new Set(candidate.candidateFactoryCapabilities);
-  const ids =
-    candidate.candidateRoleTemplateIds ??
-    rows.roles.map((r) => r.roleTemplateId);
-  if (ids.length > 100) throw new ConvexError("Too many templates");
-  for (const id of ids) {
-    const template = await ctx.db.get(id);
-    if (template) {
-      await templateForSchool(ctx, id, membership.schoolId);
-      // Only the ownership resolver can activate a Proprietor assignment.
-      if (template.code === "proprietor") continue;
-      for (const cap of effectiveTemplateCapabilities(template))
-        effective.add(cap);
-    } else if (candidate.candidateRoleTemplateIds !== undefined)
-      throw new ConvexError("Role template not found");
-    else {
-      const key = rows.roles.find(
-        (r) => r.roleTemplateId === id,
-      )?.roleTemplateKey;
-      for (const cap of canonicalCapabilities(
-        key && key !== "proprietor" ? (FACTORY_ROLE_DEFINITIONS[key]?.capabilities ?? []) : [],
-      ))
-        effective.add(cap);
-    }
   }
-  // Untouched legacy school administrators retain their historical full branch authority.
-  // A persisted management marker prevents clearing configuration from restoring it.
-  if (ids.length === 0 && membership.legacyUserId &&
-      membership.permissionsManagedAt === undefined && rows.roles.length === 0 &&
-      rows.grants.length === 0 && rows.restrictions.length === 0 && !rows.ceiling &&
-      Object.keys(candidate).length === 0) {
-    const user = await ctx.db.get(membership.legacyUserId);
-    if (
-      user &&
-      user.schoolId === membership.schoolId &&
-      !user.isArchived &&
-      (user.role === "admin" || user.isSchoolAdmin === true)
-    ) {
-      for (const cap of canonicalCapabilities([...CAPABILITY_CATALOG]))
-        effective.add(cap);
-    }
-  }
-  for (const cap of canonicalCapabilities(
-    candidate.candidateDirectGrants ?? rows.grants.map((g) => g.capability),
-  ))
-    effective.add(cap);
-  for (const cap of canonicalCapabilities(
-    candidate.candidateDirectRestrictions ??
-      rows.restrictions.map((r) => r.capability),
-  ))
-    effective.delete(cap);
-  return [...effective].sort();
+  const snapshot = await evaluateMembershipRbacSnapshot(ctx, {
+    membership,
+    school,
+    person,
+    user,
+    candidate,
+    lifecycleReview,
+  });
+  return snapshot.effectiveCapabilities;
 }
 
 export async function getContextCapabilities(
@@ -494,8 +695,29 @@ export async function requireCapability(
   schoolId: Id<"schools">,
   capability: string | readonly string[],
 ) {
-  const authContext = await resolveActiveMembership(ctx, schoolId);
-  const effectiveCapabilities = await getContextCapabilities(ctx, authContext);
+  const details = await resolveActiveMembershipDetails(ctx, schoolId);
+  const authContext = details.context;
+  let effectiveCapabilities: string[];
+  if (authContext.isPlatformAdmin) {
+    effectiveCapabilities = [];
+  } else if (details.membership) {
+    const snapshot = await evaluateMembershipRbacSnapshot(ctx, {
+      membership: details.membership,
+      school: details.school,
+      person: details.person,
+      user: details.user,
+    });
+    effectiveCapabilities = snapshot.effectiveCapabilities;
+  } else {
+    const legacy = details.user;
+    effectiveCapabilities =
+      legacy &&
+      !legacy.isArchived &&
+      legacy.employmentStatus !== "departed" &&
+      (legacy.role === "admin" || legacy.isSchoolAdmin === true)
+        ? [...CAPABILITY_CATALOG]
+        : [];
+  }
   const required = typeof capability === "string" ? [capability] : capability;
   if (
     !required.some((candidate) =>
@@ -554,25 +776,48 @@ export const previewEffectiveCapabilities = query({
 });
 
 async function managementAuthority(ctx: Context, schoolId: Id<"schools">) {
-  const auth = await requireCapability(
-    ctx,
-    schoolId,
-    "staff.permissions.manage",
-  );
-  const actor = auth.membershipId ? await ctx.db.get(auth.membershipId) : null;
-  const owner = Boolean(actor && (await isMembershipProprietor(ctx, actor)));
-  const ceiling = actor
-    ? await ctx.db
-        .query("delegationCeilings")
-        .withIndex("by_membership", (q) => q.eq("membershipId", actor._id))
-        .unique()
-    : null;
+  const details = await resolveActiveMembershipDetails(ctx, schoolId);
+  const authContext = details.context;
+  let effectiveCapabilities: string[];
+  let owner = false;
+  let ceiling: string[] | null = null;
+  if (authContext.isPlatformAdmin) {
+    effectiveCapabilities = [];
+  } else if (details.membership) {
+    const snapshot = await evaluateMembershipRbacSnapshot(ctx, {
+      membership: details.membership,
+      school: details.school,
+      person: details.person,
+      user: details.user,
+    });
+    effectiveCapabilities = snapshot.effectiveCapabilities;
+    owner = snapshot.isProprietor;
+    ceiling = snapshot.ceiling;
+  } else {
+    const legacy = details.user;
+    effectiveCapabilities =
+      legacy &&
+      !legacy.isArchived &&
+      legacy.employmentStatus !== "departed" &&
+      (legacy.role === "admin" || legacy.isSchoolAdmin === true)
+        ? [...CAPABILITY_CATALOG]
+        : [];
+  }
+  if (
+    !effectiveCapabilities.some(
+      (value) => normalizeCapability(value) === normalizeCapability("staff.permissions.manage"),
+    )
+  ) {
+    throw new ConvexError({
+      code: "FORBIDDEN",
+      message: "Forbidden: User does not hold required capability 'staff.permissions.manage'",
+    });
+  }
   return {
-    ...auth,
+    ...authContext,
+    effectiveCapabilities,
     owner,
-    ceiling: ceiling
-      ? canonicalCapabilities(ceiling.allowedCapabilities)
-      : null,
+    ceiling,
   };
 }
 

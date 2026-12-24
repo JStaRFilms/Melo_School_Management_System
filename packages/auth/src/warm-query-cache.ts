@@ -43,22 +43,48 @@ const NOOP = () => {};
 /**
  * Default exclusion list for warm subscription retention:
  * - Gate queries manage their own strict lease & offline storage lifecycle and must never linger in memory.
+ * - Ephemeral search, timestamp/refresh-busted, and non-first-page cursor queries cannot be meaningfully
+ *   reused across route returns and would otherwise evict high-value dashboard/list subscriptions from the LRU.
  */
 export function defaultShouldCacheQuery(
   queryName: string,
   args: Record<string, unknown>,
 ): boolean {
-  if (queryName.startsWith("functions/gate") || queryName.startsWith("functions/gateEvents")) {
+  if (
+    queryName.startsWith("functions/gate") ||
+    queryName.startsWith("functions/gateEvents") ||
+    queryName.startsWith("functions/adminSearch:")
+  ) {
+    return false;
+  }
+  if (
+    (typeof args.search === "string" && args.search.trim().length > 0) ||
+    (typeof args.searchQuery === "string" && args.searchQuery.trim().length > 0)
+  ) {
+    return false;
+  }
+  if (
+    typeof args.now === "number" ||
+    typeof args.asOf === "number" ||
+    typeof args.refreshKey === "number"
+  ) {
     return false;
   }
   const paginationOpts = args.paginationOpts;
-  if (
-    typeof paginationOpts === "object" &&
-    paginationOpts !== null &&
-    typeof (paginationOpts as { id?: unknown }).id === "number"
-  ) {
+  if (typeof paginationOpts === "object" && paginationOpts !== null) {
+    const opts = paginationOpts as { id?: unknown; cursor?: unknown };
     // usePaginatedQuery assigns a unique monotonic paginationOpts.id per mount,
-    // so keeping its idle page subscriptions alive cannot be reused across remounts.
+    // and manual non-null cursors represent deep pages unlikely to be reused.
+    if (typeof opts.id === "number" || opts.cursor != null) {
+      return false;
+    }
+  }
+  const historyPaginationOpts = args.historyPaginationOpts;
+  if (
+    typeof historyPaginationOpts === "object" &&
+    historyPaginationOpts !== null &&
+    (historyPaginationOpts as { cursor?: unknown }).cursor != null
+  ) {
     return false;
   }
   return true;

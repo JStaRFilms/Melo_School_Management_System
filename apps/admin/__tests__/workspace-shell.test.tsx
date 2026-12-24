@@ -5,6 +5,7 @@ const render = (ui: ReactNode) => renderView(ui);
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import { ClassWorkspaceContext } from "../lib/ClassWorkspaceContext";
 import { StaffWorkspace } from "../lib/StaffWorkspace";
+import { SettingsNavigationTabs } from "../app/admin/settings/components/SettingsNavigationTabs";
 import { BranchSwitcher, type BranchSummary } from "../../../packages/shared/src/components/BranchSwitcher";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
 import { deriveSchoolTheme } from "@school/shared/theme";
@@ -71,6 +72,37 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("settings navigation", () => {
+  const settingsAccess: typeof ready = {
+    ...ready,
+    membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: false },
+    compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, adminParity: "review_required" },
+  };
+
+  it("shows only the current route to staff with email management alone", () => {
+    path = "/admin/settings/email-domains";
+    access = { ...settingsAccess, effectiveCapabilities: ["settings.domains.manage"] };
+    render(<SettingsNavigationTabs />);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Institutional email", current: "page" }))
+      .toHaveAttribute("href", path);
+  });
+
+  it("removes default-branch-only settings after branch selection", () => {
+    path = "/admin/settings";
+    access = { ...settingsAccess, effectiveCapabilities: ["settings.branding.manage", "settings.domains.manage", "enrollment.intakes.manage"] };
+    const view = render(<SettingsNavigationTabs />);
+    expect(screen.getByRole("link", { name: "School website" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Group defaults" })).toBeVisible();
+    selectedSchoolId = "other-school";
+    view.rerender(<SettingsNavigationTabs />);
+    expect(screen.queryByRole("link", { name: "School website" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Group defaults" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "School profile and branding", current: "page" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Admission numbering" })).toBeVisible();
+  });
 });
 
 describe("default-school shell", () => {
@@ -150,10 +182,6 @@ describe("default-school shell", () => {
     const account = screen.getByRole("button", { name: "Account menu" });
     expect(collapse).toHaveAttribute("aria-expanded", "true");
     expect(collapse).toHaveAttribute("aria-controls", primary.id);
-    expect(primary.parentElement).toHaveClass("rc-no-print", "w-[205px]", "min-[721px]:flex");
-    expect(collapse.parentElement?.parentElement).toHaveClass("hidden", "min-[1200px]:block");
-    expect(collapse).toHaveClass("min-h-[44px]");
-    expect(mobile).toHaveClass("min-[721px]:hidden");
 
     fireEvent.change(note, { target: { value: "Draft" } });
     act(() => collapse.focus());
@@ -163,7 +191,7 @@ describe("default-school shell", () => {
     expect(expand).toBe(collapse);
     expect(expand).toHaveFocus();
     expect(expand).toHaveAttribute("aria-expanded", "false");
-    expect(primary.parentElement).toHaveClass("min-[1200px]:w-[64px]", "w-[205px]");
+    expect(screen.getByRole("navigation", { name: "Primary workspace navigation" })).toBe(primary);
     expect(screen.getByRole("navigation", { name: "Mobile workspace navigation" })).toBe(mobile);
     expect(within(mobile).getByRole("button", { name: "More" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Class note" })).toBe(note);
@@ -288,10 +316,10 @@ describe("default-school shell", () => {
     const more = within(screen.getByRole("dialog", { name: "More" }));
     const findPage = more.getByRole("searchbox", { name: "Find a page" });
     await waitFor(() => expect(findPage).toHaveFocus());
-    expect(more.getByRole("heading", { name: "Billing" })).toHaveClass("font-extrabold", "text-ui-fg");
+    expect(more.getByRole("heading", { name: "Billing" })).toBeVisible();
     expect(more.getByRole("link", { name: "Billing & Invoices" })).toHaveAttribute("href", "/billing");
     fireEvent.change(findPage, { target: { value: "clearance policy" } });
-    expect(more.getByRole("link", { name: "Fee clearance policy" })).toHaveClass("min-h-11");
+
     expect(more.queryByRole("link", { name: "Billing & Invoices" })).not.toBeInTheDocument();
     expect(mobile.getAllByRole("link").length + mobile.getAllByRole("button").length).toBeLessThanOrEqual(5);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

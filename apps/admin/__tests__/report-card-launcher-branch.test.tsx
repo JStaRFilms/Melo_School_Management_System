@@ -5,7 +5,7 @@ import { getFunctionName } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { ReportCardLauncher } from "../app/assessments/report-cards/components/ReportCardLauncher";
 
-vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ push: vi.fn(), replace: (href: string) => window.history.replaceState(null, "", href) }), useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ push, replace: (href: string) => window.history.replaceState(null, "", href) }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "a", status: "active" },
   compatibility: { mode: "canonical", permissionManaged: true, legacyDefaultSchoolId: "a", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: ["academic.report_cards.preview"] } }) }));
@@ -13,12 +13,15 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "
 const path = "/assessments/report-cards";
 const client = new ConvexReactClient("https://report-cards.invalid");
 const read = vi.fn();
+const push = vi.fn();
 const students = [
   { studentId: "ada", studentName: "Ada Cole", admissionNumber: "001" },
   { studentId: "bola", studentName: "Bola Eze", admissionNumber: "002" },
 ];
 let readinessFails = false;
 let canRelease = true;
+let reportMode: "graded" | "narrative" = "graded";
+let emptyBatch = false;
 const watch = vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
   localQueryResult: () => read(getFunctionName(query), args),
   onUpdate: () => () => {},
@@ -33,6 +36,9 @@ function launcher(schoolId = "a") {
 beforeEach(() => {
   readinessFails = false;
   canRelease = true;
+  reportMode = "graded";
+  emptyBatch = false;
+  push.mockClear();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   watch.mockClear();
@@ -44,8 +50,8 @@ beforeEach(() => {
     if (ref.endsWith(":getAdminSessions")) return [session, option("session", "previous")];
     if (ref.endsWith(":getTermsBySession")) return [term, option("term", "second")];
     if (ref.endsWith(":getAllClasses")) return [klass];
-    if (ref.endsWith(":getClassMode")) return "graded";
-    if (ref.endsWith(":getStudentsForReportCardBatch")) return students;
+    if (ref.endsWith(":getClassMode")) return reportMode;
+    if (ref.endsWith(":getStudentsForReportCardBatch")) return emptyBatch ? [] : students;
     if (ref.endsWith(":getStudentRecordSummary")) return { name: "Ada Cole", admissionNumber: "001", className: klass.name, photoUrl: null, status: "active" };
     if (ref.endsWith(":getReleaseContext")) return { schoolId: branch, schoolName: `Branch ${branch}`, canRelease, canExclude: false, releasesPaused: false };
     if (ref.endsWith(":getReleaseSelection")) return { session, term, klass, released: false };
@@ -137,6 +143,26 @@ it("shows authorized previews when readiness is unavailable and never claims the
   expect(screen.getByText(/Class readiness is unavailable/)).toBeVisible();
   expect(screen.getByRole("link", { name: "Open report for Ada Cole" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
+});
+
+it.each(["narrative", "graded"] as const)("opens the %s print batch with the right roster requirement", mode => {
+  reportMode = mode;
+  emptyBatch = true;
+  const view = render(launcher());
+  const base = `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a`;
+  if (mode === "narrative") {
+    fireEvent.click(screen.getByRole("button", { name: "Print issued reports" }));
+    expect(push).toHaveBeenCalledWith(`${base}&printClass=1`);
+  } else {
+    expect(screen.getByRole("button", { name: "Print class batch" })).toBeDisabled();
+    view.unmount();
+    emptyBatch = false;
+    render(launcher());
+    const print = screen.getByRole("button", { name: "Print class batch" });
+    expect(print).toBeEnabled();
+    fireEvent.click(print);
+    expect(push).toHaveBeenCalledWith(`${base}&studentId=ada&releaseKind=full_term&printClass=1`);
+  }
 });
 
 it("lets a read-only reviewer open reports without showing release or exclusion controls", () => {

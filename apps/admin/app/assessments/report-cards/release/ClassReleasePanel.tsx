@@ -11,12 +11,9 @@ import { StatusBadge, WorkspacePanel, WorkspacePriority, workspaceControlClass, 
 import {
   AlertTriangle,
   ArrowRight,
-  Archive,
   CalendarClock,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
   ExternalLink,
   Mail,
   RefreshCw,
@@ -24,14 +21,13 @@ import {
   Search,
   Send,
   ShieldAlert,
-  ShieldCheck,
-  UserMinus,
   X,
 } from "lucide-react";
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
-import { AdminSurface } from "@/components/ui/AdminSurface";
 import { formatChangedArea } from "../components/certificationLabels";
+import { BulkCertification, certificationDisclosure } from "../components/BulkCertification";
+import { PublishWaveDialog, ReleaseWaveHistory, usePartialReleasePreview, waveStatuses, type PartialReleasePreview } from "./PartialRelease";
 import {
   formatDateTimeInTimezone,
   parseWallClockInTimezone,
@@ -54,6 +50,8 @@ type Context = {
   klass: string;
   canRelease: boolean;
   canCancelScheduled?: boolean;
+  canCertify?: boolean;
+  canReviewWaves?: boolean;
   canExclude: boolean;
   canReleaseIndividual?: boolean;
   releasesPaused?: boolean;
@@ -91,16 +89,13 @@ function releaseArgs(schoolId: Id<"schools">, selection: Selection, releaseKind:
   };
 }
 
-type FilterTab = "all" | "attention" | "outdated" | "certified" | "excluded";
+type FilterTab = "all" | "attention" | "outdated" | "certified" | "excluded" | "published" | "ready_to_publish" | "pending";
 
-const primaryButton =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-45";
-const secondaryButton =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-45";
-const amberLinkButton =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-950 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-900";
-const subtleLinkButton =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900";
+const primaryButton = workspacePrimaryClass;
+const secondaryButton = workspaceControlClass;
+const amberLinkButton = `${workspaceControlClass} border-dashed !border-status-warning-border !text-status-warning-fg`;
+const subtleLinkButton = workspaceControlClass;
+const dangerButton = `${workspaceControlClass} !border-status-error-border !bg-status-error-bg !text-status-error-fg`;
 
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -204,7 +199,26 @@ export function ReviewDialog({
 
 export function ClassReleasePanel(props: ReviewProps) {
   const readiness = useQuery(api.functions.academic.resultPublication.getClassReadiness, releaseArgs(props.schoolId, props.selection, props.releaseKind));
-  return <ClassReleaseReview {...props} readiness={readiness} />;
+  return props.context.canReviewWaves
+    ? <ActiveClassRelease {...props} readiness={readiness} />
+    : <ClassReleaseReview {...props} readiness={readiness} />;
+}
+
+const noSelectedStudents: Id<"students">[] = [];
+
+function ActiveClassRelease(props: ReviewProps & { readiness: Readiness | undefined }) {
+  const { readiness } = props;
+  const [refresh, setRefresh] = useState(false);
+  const canPreview = readiness && (readiness.released?.releaseMode === "partial" || (
+    !readiness.released && readiness.activePublication?.status !== "scheduled" &&
+    readiness.rows.some(row => row.status === "certified") && readiness.rows.some(row => row.status === "blocked")
+  ));
+  const preview = usePartialReleasePreview(canPreview ? {
+    ...releaseArgs(props.schoolId, props.selection, props.releaseKind),
+    // Omitted and empty selections both read the roster. Swap subscriptions to request a fresh read.
+    ...(refresh ? { studentIds: noSelectedStudents } : {}),
+  } : null);
+  return <ClassReleaseReview {...props} wavePreview={preview instanceof Error ? null : preview} onRefreshWaves={() => setRefresh(value => !value)} />;
 }
 
 export function ClassReleaseReview({
@@ -215,7 +229,9 @@ export function ClassReleaseReview({
   workspace,
   releaseKind = "full_term",
   onSwitchToMidterm,
-}: ReviewProps & { readiness: Readiness | undefined; workspace?: WorkspaceRoster }) {
+  wavePreview,
+  onRefreshWaves,
+}: ReviewProps & { readiness: Readiness | undefined; workspace?: WorkspaceRoster; wavePreview?: PartialReleasePreview | null; onRefreshWaves?: () => void }) {
   const args = releaseArgs(schoolId, selection, releaseKind);
   const coverage = releaseKind === "full_term" ? readiness?.examCoverageSummary : null;
   const incompleteExams = coverage?.status === "partial" || coverage?.status === "none_entered";
@@ -261,6 +277,9 @@ export function ClassReleaseReview({
       ? { ...args, exclusionId: openedExclusionId } : "skip");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
+  const [chosenReports, setChosenReports] = useState<Id<"students">[]>([]);
+  const [waveSelection, setWaveSelection] = useState<Id<"students">[]>();
+  const [confirmedWave, setConfirmedWave] = useState<{ waveNumber: number; releasedAt: number }>();
   const releasedHeading = useRef<HTMLHeadingElement>(null);
 
   const certifiedStudentIds = useMemo(
@@ -341,6 +360,18 @@ export function ClassReleaseReview({
   const latestRevoked =
     !released && !scheduledPublication ? readiness?.latestRevokedRelease ?? null : null;
   const rows = useMemo(() => readiness?.rows ?? [], [readiness?.rows]);
+  const partialRelease = readiness?.released?.releaseMode === "partial" || wavePreview?.publication?.releaseMode === "partial";
+  // Frozen readiness carries exclusions, individual releases and report revision metadata.
+  // The live wave preview additionally supplies the unpublished roster.
+  const readyReports = wavePreview?.rows.filter(row => row.state === "ready_to_publish").map(row => row.studentId) ?? [];
+  const chosenReady = readyReports.filter(id => chosenReports.includes(id));
+  const canPublishWave = Boolean(context.canRelease && !context.releasesPaused && !scheduledPublication && wavePreview &&
+    !wavePreview.unavailableReason && (!released || partialRelease));
+  const waveObserved = !!confirmedWave && wavePreview?.waves.some(wave => wave.waveNumber === confirmedWave.waveNumber && wave.releasedAt === confirmedWave.releasedAt);
+  const awaitingWave = readiness?.latestRevokedRelease || waveObserved ? undefined : confirmedWave;
+  useEffect(() => {
+    if (waveObserved || readiness?.latestRevokedRelease) setConfirmedWave(undefined);
+  }, [waveObserved, readiness?.latestRevokedRelease]);
   const blocked = rows.filter((r) => r.status === "blocked").length;
   const preReleaseOutdatedCount = rows.filter(
     (r) => r.status === "blocked" && r.reasonCode === "certification_outdated",
@@ -354,12 +385,9 @@ export function ClassReleaseReview({
     : 0;
 
   const eligibleCount = released?.eligibleCount ?? readiness?.eligibleCount ?? 0;
-  const certifiedCount = released?.certifiedCount ?? readiness?.certifiedCount ?? 0;
+  const certifiedCount = readiness?.certifiedCount ?? released?.certifiedCount ?? 0;
   const excludedCount = released?.excludedCount ?? readiness?.excludedCount ?? 0;
   const missingCount = released ? 0 : Math.max(0, eligibleCount - certifiedCount);
-  const progressPercent =
-    eligibleCount > 0 ? Math.min(100, Math.round((certifiedCount / eligibleCount) * 100)) : 0;
-
   const selected = rows.find((r) => r.studentId === studentId);
   const contextLabel = `${context.school} / ${context.klass} / ${context.session} / ${context.term} · ${reportType}`;
   const examCoverage = coverage && <div role="status" className={`space-y-2 rounded-xl border p-3 text-sm ${incompleteExams ? "border-dashed border-status-warning-border bg-status-warning-bg text-status-warning-fg" : "border-ui-border bg-ui-surface text-ui-fg"}`}>
@@ -385,27 +413,31 @@ export function ClassReleaseReview({
 
   const [showClassStatus, setShowClassStatus] = useState(false);
   const classStatusId = useId();
-  const filteredRows = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (query) {
-        const matchesName = row.name.toLowerCase().includes(query);
-        const matchesAdm = row.admissionNumber.toLowerCase().includes(query);
-        if (!matchesName && !matchesAdm) return false;
-      }
-      if (filterTab === "certified") return row.status === "certified";
-      if (filterTab === "excluded") return row.status === "excluded";
-      if (filterTab === "outdated") {
-        return released
-          ? row.liveDrift === "outdated"
-          : row.reasonCode === "certification_outdated";
-      }
-      if (filterTab === "attention") {
-        return row.status === "blocked" || (Boolean(released) && row.liveDrift === "outdated");
-      }
-      return true;
-    });
-  }, [rows, searchQuery, filterTab, released]);
+  const frozenRows = new Map(rows.map(row => [row.studentId, row]));
+  const waveRows = new Map(wavePreview?.rows.map(row => [row.studentId, row]));
+  const roster = [...new Set([...waveRows.keys(), ...frozenRows.keys()])].map(id => ({
+    row: frozenRows.get(id), waveRow: waveRows.get(id),
+  }));
+  const query = searchQuery.trim().toLowerCase();
+  const filteredRows = roster.filter(({ row, waveRow }) => {
+    const student = waveRow ?? row;
+    if (!student || (query && !student.name.toLowerCase().includes(query) && !student.admissionNumber.toLowerCase().includes(query))) return false;
+    if (wavePreview) return !["published", "ready_to_publish", "pending", "excluded"].includes(filterTab) ||
+      (waveRow?.state ?? (row?.status === "certified" ? "published" : "excluded")) === filterTab;
+    if (filterTab === "published" || filterTab === "ready_to_publish" || filterTab === "pending") return true;
+    if (filterTab === "certified" || filterTab === "excluded") return row?.status === filterTab;
+    if (filterTab === "outdated") return released ? row?.liveDrift === "outdated" : row?.reasonCode === "certification_outdated";
+    if (filterTab === "attention") return row?.status === "blocked" || (Boolean(released) && row?.liveDrift === "outdated");
+    return true;
+  });
+
+  function waveCheckbox(student: { studentId: Id<"students">; name: string }) {
+    return <label className="inline-flex min-h-11 min-w-8 shrink-0 cursor-pointer items-center justify-center">
+      <input type="checkbox" className="size-4 accent-ui-accent" aria-label={`Select ${student.name} for this wave`}
+        checked={chosenReady.includes(student.studentId)} disabled={!!awaitingWave}
+        onChange={event => setChosenReports(event.target.checked ? [...chosenReady, student.studentId] : chosenReady.filter(id => id !== student.studentId))} />
+    </label>;
+  }
 
   if (workspace) {
     const order = new Map(workspace.students.map((student, index) => [student.studentId, index]));
@@ -415,14 +447,15 @@ export function ClassReleaseReview({
     const firstReview = roster.find(row => (released ? row.liveDrift === "outdated" : row.status === "blocked") &&
       (order.has(row.studentId) || row.status === "certified"));
     const canReleaseNow = Boolean(readiness?.ready && current && !context.releasesPaused);
-    const visibilityLabel = released ? "Released to families" : scheduledPublication ? "Release scheduled" : canReleaseNow ? "Ready to release" : "Not released";
+    const visibilityLabel = partialRelease ? "Published in waves" : released ? "Released to families" : scheduledPublication ? "Release scheduled" : canReleaseNow ? "Ready to release" : "Not released";
     const releaseButton = context.canRelease && !released && !scheduledPublication && <button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !readiness?.ready || !readiness.reviewKey || !current || pending} onClick={() => { setOpenedKey(reviewIdentity); setChecked(false); setError(""); setDialog("release"); }}>Review release</button>;
     const statusContent = <div role="status" className="space-y-1"><h3 ref={releasedHeading} tabIndex={released ? -1 : undefined} className="font-extrabold">{visibilityLabel}</h3>
-      <p className="text-xs text-ui-fg-muted">{released ? "The released roster is frozen. Later changes require a reviewed amendment." : "This class release is not visible to families yet."}</p></div>;
+      <p className="text-xs text-ui-fg-muted">{partialRelease ? "Only reports already published are visible to families." : released ? "The released roster is frozen. Later changes require a reviewed amendment." : "This class release is not visible to families yet."}</p>
+      {partialRelease && <Link className={workspaceControlClass} href={`/assessments/report-cards/release?${new URLSearchParams({ schoolId, ...selection, releaseKind })}`}>Open class release and wave history</Link>}</div>;
     return <section className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1fr)_270px]" aria-label="Class release readiness">
       <div className="flex items-center justify-between gap-2 min-[1080px]:hidden">
         <div className="text-xs"><p className="font-extrabold">{visibilityLabel}</p>
-          {readiness && <p className="text-ui-fg-muted">{certifiedCount} of {eligibleCount} certified{(released ? outdatedCount : blocked) > 0 ? ` · ${released ? outdatedCount : blocked} need review` : ""}</p>}
+          {readiness && <p className="text-ui-fg-muted">{partialRelease ? `${certifiedCount} published in waves` : `${certifiedCount} of ${eligibleCount} certified`}{(released ? outdatedCount : blocked) > 0 ? ` · ${released ? outdatedCount : blocked} need review` : ""}</p>}
         </div>
         <button type="button" className={workspaceControlClass} aria-expanded={showClassStatus} aria-controls={classStatusId} onClick={() => setShowClassStatus(value => !value)}>Class status</button>
       </div>
@@ -441,7 +474,7 @@ export function ClassReleaseReview({
             return <li key={row.studentId} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(80px,.9fr)] items-center gap-x-2 gap-y-1 px-2.5 py-2 text-xs min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(102px,.9fr)] min-[860px]:px-3.5">
               <div className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-lg bg-ui-surface-subtle text-[10px] font-extrabold min-[860px]:grid">{getInitials(row.name)}</span><div className="min-w-0 break-words">{canReview ? <button type="button" aria-haspopup="dialog" className={`${workspaceIdentityLinkClass} min-h-11 text-left font-extrabold`}
                 onClick={event => { event.currentTarget.focus(); workspace.onOpenStudent(row.studentId, href); }}>{row.name}</button> : <strong className="font-extrabold">{row.name}</strong>}<span className="block text-[11px] text-ui-fg-muted">{row.admissionNumber}</span>{row.reason && <span className="block text-[11px] text-ui-fg-muted min-[860px]:hidden">{row.reason}</span>}</div></div>
-              <div className="min-w-0"><StatusBadge label={outdated ? "Needs re-certification" : certified ? "Certified" : archived ? "Archived before term" : excluded ? "Excluded" : row.reasonCode === "not_certified" ? "Needs certification" : "Needs attention"} tone={certified && !outdated ? "success" : excluded ? "neutral" : "warning"} borderStyle={certified && !outdated ? "solid" : excluded ? "dotted" : "dashed"} className="max-w-full !whitespace-normal !px-1.5 !text-[10px] [overflow-wrap:anywhere]" /></div>
+              <div className="min-w-0"><StatusBadge label={outdated ? "Needs re-certification" : certified ? partialRelease ? "Published" : "Certified" : archived ? "Archived before term" : excluded ? "Excluded" : row.reasonCode === "not_certified" ? "Needs certification" : "Needs attention"} tone={certified && !outdated ? "success" : excluded ? "neutral" : "warning"} borderStyle={certified && !outdated ? "solid" : excluded ? "dotted" : "dashed"} className="max-w-full !whitespace-normal !px-1.5 !text-[10px] [overflow-wrap:anywhere]" /></div>
               <div className={`col-span-3 row-start-2 break-words text-ui-fg-muted min-[860px]:col-span-1 min-[860px]:row-auto ${excluded || (row.status === "blocked" && needsAdmin(row.reasonCode)) ? "" : "hidden min-[860px]:block"}`}><span className="hidden min-[860px]:inline">{row.reason ?? "—"}</span>{archived ? <span className="block">{row.archivedAt === null ? "Archive date unavailable." : `Archived ${new Date(row.archivedAt).toLocaleString()}.`} {row.termStartDate === null ? "Term start date unavailable." : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}</span> : excluded && <span className="block">Approved by {row.approvedByName || "Staff member"}</span>}
                 {row.status === "blocked" && needsAdmin(row.reasonCode) && <span className="block">{context.canExclude && row.canExclude ? "Review this student before excluding them from this release." : "Contact your school administrator for review"}</span>}
               </div>
@@ -465,14 +498,14 @@ export function ClassReleaseReview({
           {statusContent}{releaseButton}
           {context.releasesPaused && !released && <p role="status" className="text-xs text-status-warning-fg">New class releases are paused for this school.</p>}
         </div></WorkspacePanel>
-        <WorkspacePanel compact title="Certification" description={`${certifiedCount} of ${eligibleCount} certified`}>
-          <dl className="grid grid-cols-2 border-t border-ui-border text-xs">
+        {(!partialRelease || workspace.bulkCertification) && <WorkspacePanel compact title="Certification" description={partialRelease ? undefined : `${certifiedCount} of ${eligibleCount} certified`}>
+          {!partialRelease && <dl className="grid grid-cols-2 border-t border-ui-border text-xs">
             {[["Eligible", eligibleCount], ["Certified", certifiedCount], ["Missing certification", missingCount], ["Excluded", excludedCount]].map(([label, count], index) => <div key={label} className={`px-3.5 py-2.5 ${index % 2 ? "border-l border-ui-border" : ""} ${index > 1 ? "border-t border-ui-border" : ""}`}>
               <dt className="font-semibold text-ui-fg-muted">{label}</dt><dd className="text-2xl font-extrabold tabular-nums">{count}</dd>
             </div>)}
-          </dl>
-          {workspace.bulkCertification && <div className="space-y-2 border-t border-ui-border p-3.5 text-xs text-ui-fg-muted"><p>Certifying reports does not release them to families.</p>{workspace.bulkCertification}</div>}
-        </WorkspacePanel>
+          </dl>}
+          {workspace.bulkCertification && <div className="space-y-2 border-t border-ui-border p-3.5 text-xs text-ui-fg-muted"><p>{certificationDisclosure}</p>{workspace.bulkCertification}</div>}
+        </WorkspacePanel>}
         {examCoverage && <details className="rounded-[14px] border border-ui-border bg-ui-surface px-3.5" open={incompleteExams || undefined}>
           <summary className="min-h-11 cursor-pointer py-3 text-xs font-extrabold">{incompleteExams ? "Exam scores need attention" : "Exam score coverage"}</summary>
           <div className="pb-3">{examCoverage}</div>
@@ -497,7 +530,7 @@ export function ClassReleaseReview({
     </section>;
   }
 
-  const tabs: Array<{ id: FilterTab; label: string; count: number; show: boolean }> = [
+  const legacyTabs: Array<{ id: FilterTab; label: string; count: number; show: boolean }> = [
     { id: "all", label: "All students", count: rows.length, show: true },
     {
       id: "attention",
@@ -525,70 +558,38 @@ export function ClassReleaseReview({
     },
   ];
 
+  const tabs = wavePreview ? [
+    { id: "all" as const, label: "All students", count: roster.length, show: true },
+    ...(["published", "ready_to_publish", "pending", "excluded"] as const).map(id => ({
+      id, label: waveStatuses[id].label, count: wavePreview.rows.filter(row => row.state === id).length, show: true,
+    })),
+  ] : legacyTabs;
+  const activeTab = tabs.some(tab => tab.show && tab.id === filterTab) ? filterTab : "all";
+  const hasRoster = !!readiness && !scheduledPublication;
   const reasonLength = reason.trim().length;
 
   return (
-    <section className="space-y-5" aria-label="Class release readiness">
+    <section className="space-y-4" aria-label="Class release readiness">
       {examCoverage}
-      {/* Selected context strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <p className="text-sm font-semibold text-slate-600">{contextLabel}</p>
-        {released && amendedCount > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800">
-            <RefreshCw className="h-3 w-3" />
-            {amendedCount} amended after release
-          </span>
-        )}
-      </div>
+      {released && amendedCount > 0 && <StatusBadge label={`${amendedCount} amended after release`} tone="info" />}
 
-      {/* Hero readiness card */}
-      <AdminSurface
-        intensity="medium"
-        rounded="2xl"
-        className="overflow-hidden border-slate-200/80 bg-white"
-      >
-        <div className="p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div className={`grid items-start gap-4 ${hasRoster ? "min-[1080px]:grid-cols-[minmax(0,3fr)_minmax(265px,2fr)]" : ""}`}>
+      <div className={hasRoster ? "min-w-0 space-y-4 min-[1080px]:col-start-2 min-[1080px]:row-start-1" : "min-w-0 space-y-4"}>
+      <WorkspacePanel compact title="Readiness and release">
+        <div className="space-y-4 px-3.5 pb-3.5">
+          <div className="space-y-3">
             <div role="status" aria-live="polite" className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                    released
-                      ? "bg-emerald-100 text-emerald-800"
-                      : scheduledPublication
-                        ? "bg-indigo-100 text-indigo-900"
-                        : readiness?.ready && current
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-900"
-                  }`}
-                >
-                  {released ? (
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                  ) : scheduledPublication ? (
-                    <CalendarClock className="h-3.5 w-3.5" />
-                  ) : readiness?.ready && current ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Clock className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {released
-                      ? "Published"
-                      : scheduledPublication
-                        ? scheduledPublication.cooldownEndsAt
-                          ? "Cooldown"
-                          : "Scheduled"
-                        : readiness?.ready && current
-                          ? "Ready"
-                          : "In review"}
-                  </span>
-                </span>
+                {readiness && <StatusBadge label={partialRelease ? "Release in waves" : released ? "Published" : scheduledPublication
+                  ? scheduledPublication.cooldownEndsAt ? "Cooldown" : "Scheduled" : readiness?.ready && current ? "Ready" : "In review"}
+                  tone={partialRelease || scheduledPublication ? "info" : released || readiness?.ready && current ? "success" : "warning"}
+                  borderStyle={scheduledPublication || !released && !readiness.ready ? "dashed" : "solid"} />}
                 <h2
                   ref={releasedHeading}
                   tabIndex={released ? -1 : undefined}
-                  className="text-xl font-extrabold tracking-tight text-slate-950 outline-none sm:text-2xl"
+                  className="text-xl font-extrabold tracking-tight text-ui-fg outline-none sm:text-2xl"
                 >
-                  {released
+                  {!readiness ? "Checking release status…" : partialRelease ? "Published in waves" : released
                     ? "Released to families"
                     : scheduledPublication
                       ? "Scheduled for release"
@@ -598,45 +599,23 @@ export function ClassReleaseReview({
                 </h2>
               </div>
 
-              <p className="text-sm leading-relaxed text-slate-600">
-                {released
+              {readiness && <p className="text-sm leading-relaxed text-ui-fg-muted">
+                {partialRelease ? "Only published reports are visible to families. Pending reports stay private until published in a later wave." : released
                   ? `Original release: ${new Date(released.releasedAt).toLocaleString()} by ${released.releasedByName || "Staff member"}. The released roster is frozen.`
                   : scheduledPublication
                     ? `Scheduled to go live ${formatDateTimeInTimezone(
                         scheduledPublication.scheduledFor ?? scheduledPublication.releasedAt,
                         schoolTimezone,
-                      )}. Reports remain hidden from families until go-live, and live drift is re-checked automatically.`
+                      )}. Reports stay private until then. Melo checks for changes before publishing.`
                     : "Families cannot see these results until this class is released."}
-              </p>
-
-              {!released && !scheduledPublication && readiness && eligibleCount > 0 && (
-                <div className="max-w-md pt-1 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span>Up-to-date certified reports</span>
-                    <span>
-                      {certifiedCount} of {eligibleCount} ({progressPercent}%)
-                    </span>
-                  </div>
-                  <div
-                    className="h-2 w-full overflow-hidden rounded-full bg-slate-100"
-                    aria-hidden="true"
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        progressPercent === 100 ? "bg-emerald-500" : "bg-amber-500"
-                      }`}
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
+              </p>}
             </div>
 
             {released && canRevoke && (
               <div className="flex flex-col items-stretch gap-2 lg:items-end shrink-0">
                 <button
                   type="button"
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 shadow-xs transition hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+                  className={dangerButton}
                   disabled={pending}
                   onClick={() => {
                     setReason("");
@@ -655,7 +634,7 @@ export function ClassReleaseReview({
               <div className="flex flex-col items-stretch gap-2 lg:items-end shrink-0">
                 <button
                   type="button"
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 shadow-xs transition hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+                  className={dangerButton}
                   disabled={pending}
                   onClick={async () => {
                     setPending(true);
@@ -678,7 +657,7 @@ export function ClassReleaseReview({
               </div>
             )}
 
-            {(context.canRelease || context.releasesPaused) && !released && !scheduledPublication && (
+            {(context.canRelease || context.releasesPaused) && !released && !partialRelease && !scheduledPublication && (
               <div className="flex flex-col items-stretch gap-2 lg:items-end shrink-0">
                 <button
                   type="button"
@@ -708,7 +687,7 @@ export function ClassReleaseReview({
                   <span>Review release</span>
                 </button>
                 {(context.releasesPaused || !readiness?.ready || !current) && (
-                  <p role="status" className="text-xs font-medium text-slate-600 lg:text-right">
+                  <p role="status" className="text-xs font-medium text-ui-fg-muted lg:text-right">
                     {context.releasesPaused
                       ? "New class releases are paused for this school."
                       : !readiness
@@ -724,71 +703,89 @@ export function ClassReleaseReview({
             )}
           </div>
 
-          {/* KPI Metric Strip */}
-          {readiness ? (
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-200/70 bg-slate-50/70 p-3.5">
-                <dt className="text-xs font-semibold text-slate-500">Eligible</dt>
-                <dd className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950">
+          {wavePreview ? <div className="space-y-3">
+            <dl className="grid grid-cols-2 gap-2 text-xs">
+              {([
+                ["Published", wavePreview.counts.publishedCount], ["Ready to publish", wavePreview.counts.readyCount],
+                ["Pending", wavePreview.counts.pendingCount], ["Excluded", wavePreview.counts.excludedCount],
+              ] as const).map(([label, count]) => <div key={label} className="rounded-lg border border-ui-border bg-ui-surface-subtle p-2.5">
+                <dt className="text-ui-fg-muted">{label}</dt><dd className="text-lg font-extrabold tabular-nums">{count}</dd>
+              </div>)}
+            </dl>
+            <p className="text-xs text-ui-fg-muted">Unselected reports stay private. Only exclusions already recorded for this release are excluded.</p>
+            {wavePreview.unavailableReason ? <p role="status" className="text-xs text-ui-fg-muted">{wavePreview.unavailableReason}</p> :
+              canPublishWave && <button type="button" className={`${workspacePrimaryClass} ${hasRoster ? "hidden min-[1080px]:inline-flex" : ""}`} disabled={!chosenReady.length || !!awaitingWave}
+                onClick={() => setWaveSelection(chosenReady)}>Review selected reports ({chosenReady.length})</button>}
+          </div> : partialRelease ? <p role="status" className="text-sm text-ui-fg-muted">{!context.canReviewWaves
+            ? "Only the frozen roster is available for this period."
+            : wavePreview === null ? "Couldn’t load the wave roster or history. Refresh this page to try again." : "Loading the wave roster and history…"}</p>
+          : readiness ? (
+            <dl className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5">
+                <dt className="text-xs font-semibold text-ui-fg-muted">Eligible</dt>
+                <dd className="mt-1 text-2xl font-extrabold tracking-tight text-ui-fg">
                   {eligibleCount}
                 </dd>
               </div>
-              <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-3.5">
-                <dt className="text-xs font-semibold text-emerald-800">Certified</dt>
-                <dd className="mt-1 text-2xl font-extrabold tracking-tight text-emerald-950">
+              <div className="rounded-xl border border-status-success-border bg-status-success-bg p-3.5">
+                <dt className="text-xs font-semibold text-status-success-fg">Certified</dt>
+                <dd className="mt-1 text-2xl font-extrabold tracking-tight text-status-success-fg">
                   {certifiedCount}
                 </dd>
               </div>
               <div
                 className={`rounded-xl border p-3.5 ${
                   missingCount > 0
-                    ? "border-amber-200/80 bg-amber-50/60"
-                    : "border-slate-200/70 bg-slate-50/70"
+                    ? "border-status-warning-border bg-status-warning-bg"
+                    : "border-ui-border bg-ui-surface-subtle"
                 }`}
               >
                 <dt
                   className={`text-xs font-semibold ${
-                    missingCount > 0 ? "text-amber-900" : "text-slate-500"
+                    missingCount > 0 ? "text-status-warning-fg" : "text-ui-fg-muted"
                   }`}
                 >
                   Missing certification
                 </dt>
                 <dd
                   className={`mt-1 text-2xl font-extrabold tracking-tight ${
-                    missingCount > 0 ? "text-amber-950" : "text-slate-950"
+                    missingCount > 0 ? "text-status-warning-fg" : "text-ui-fg"
                   }`}
                 >
                   {missingCount}
                 </dd>
               </div>
-              <div className="rounded-xl border border-slate-200/70 bg-slate-50/70 p-3.5">
-                <dt className="text-xs font-semibold text-slate-500">{released ? "Excluded at release" : "Excluded"}</dt>
-                <dd className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950">
+              <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5">
+                <dt className="text-xs font-semibold text-ui-fg-muted">{released ? "Excluded at release" : "Excluded"}</dt>
+                <dd className="mt-1 text-2xl font-extrabold tracking-tight text-ui-fg">
                   {excludedCount}
                 </dd>
               </div>
             </dl>
           ) : (
-            <p role="status" className="text-sm font-medium text-slate-500">
+            <p role="status" className="text-sm font-medium text-ui-fg-muted">
               Loading readiness...
             </p>
           )}
+
+          {!partialRelease && wavePreview === null && <p role="alert" className="text-xs text-status-error-fg">Couldn’t check which reports can be published in a wave. Refresh this page to try again.</p>}
+          {awaitingWave && <p role="status" className="text-xs text-ui-fg-muted">Wave {awaitingWave.waveNumber} was published. {wavePreview === null ? "Refresh this page to see the updated roster." : "Updating the roster…"}</p>}
 
           {/* Scheduled release details banner */}
           {scheduledPublication && (
             <div
               role="status"
-              className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 text-sm text-indigo-950 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-xl border border-status-info-border bg-status-info-bg p-4 text-sm text-status-info-fg sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex items-start gap-3">
-                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-indigo-700" />
+                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-status-info-fg" />
                 <div className="space-y-1">
                   <p className="font-bold">
                     {scheduledPublication.cooldownEndsAt
                       ? "10-minute cancelable cooldown active"
                       : "Scheduled release pending go-live"}
                   </p>
-                  <p className="text-xs leading-relaxed text-indigo-900/90">
+                  <p className="text-xs leading-relaxed text-status-info-fg">
                     Scheduled for{" "}
                     <span className="font-semibold">
                       {formatDateTimeInTimezone(
@@ -805,7 +802,7 @@ export function ClassReleaseReview({
               </div>
               <Link
                 href="/admin/settings#communications"
-                className="shrink-0 text-xs font-bold text-indigo-900 underline underline-offset-2 hover:text-indigo-700"
+                className="shrink-0 text-xs font-bold text-status-info-fg underline underline-offset-2 hover:text-status-info-fg"
               >
                 Configure email &amp; timezone settings
               </Link>
@@ -816,12 +813,12 @@ export function ClassReleaseReview({
           {latestBlockedScheduled?.autoReleaseBlockedReason && (
             <div
               role="alert"
-              className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/90 p-3.5 text-sm text-rose-950"
+              className="flex items-start gap-3 rounded-xl border border-status-error-border bg-status-error-bg p-3.5 text-sm text-status-error-fg"
             >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-error-fg" />
               <div className="space-y-0.5">
                 <p className="font-bold">Scheduled release was halted before go-live</p>
-                <p className="text-xs leading-relaxed text-rose-900">
+                <p className="text-xs leading-relaxed text-status-error-fg">
                   {latestBlockedScheduled.autoReleaseBlockedReason} No parent emails were sent and
                   results remain hidden from families.
                 </p>
@@ -833,12 +830,12 @@ export function ClassReleaseReview({
           {latestRevoked && (
             <div
               role="status"
-              className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-sm text-amber-950"
+              className="flex items-start gap-3 rounded-xl border border-status-warning-border bg-status-warning-bg p-3.5 text-sm text-status-warning-fg"
             >
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-warning-fg" />
               <div className="space-y-0.5">
                 <p className="font-bold">Previous release was recalled</p>
-                <p className="text-xs leading-relaxed text-amber-900">
+                <p className="text-xs leading-relaxed text-status-warning-fg">
                   {latestRevoked.revocationReason
                     ? `Reason: ${latestRevoked.revocationReason}. `
                     : ""}
@@ -852,16 +849,16 @@ export function ClassReleaseReview({
           {readiness && outdatedCount > 0 && (
             <div
               role="status"
-              className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-sm text-amber-950"
+              className="flex items-start gap-3 rounded-xl border border-status-warning-border bg-status-warning-bg p-3.5 text-sm text-status-warning-fg"
             >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning-fg" />
               <div className="space-y-0.5">
                 <p className="font-bold">
                   {released
                     ? `${outdatedCount} released ${outdatedCount === 1 ? "report has" : "reports have"} newer live changes`
                     : `${outdatedCount} certified ${outdatedCount === 1 ? "report changed" : "reports changed"} after certification`}
                 </p>
-                <p className="text-xs leading-relaxed text-amber-900/90">
+                <p className="text-xs leading-relaxed text-status-warning-fg">
                   {released
                     ? "Families still see the last certified copy. Open each flagged student to review the updated preview and publish a replacement revision."
                     : "Score, comment, or policy changes do not update a certified copy automatically. Open each flagged student below to review and re-certify before releasing."}
@@ -870,73 +867,68 @@ export function ClassReleaseReview({
             </div>
           )}
         </div>
-      </AdminSurface>
+      </WorkspacePanel>
+      {context.canCertify && <WorkspacePanel compact title="Certification">
+        <div className="space-y-2 px-3.5 pb-3.5 text-xs text-ui-fg-muted">
+          <p>{certificationDisclosure}</p>
+          <BulkCertification scope={args} context={contextLabel} />
+        </div>
+      </WorkspacePanel>}
+      {wavePreview && <ReleaseWaveHistory waves={wavePreview.waves} timeZone={schoolTimezone} />}
+      </div>
 
       {/* Roster Section */}
-      {readiness && !scheduledPublication && (
-        <AdminSurface
-          intensity="medium"
-          rounded="2xl"
-          className="overflow-hidden border-slate-200/80 bg-white"
-        >
-          <div className="border-b border-slate-100 p-4 sm:p-5 space-y-3.5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
-                  Reviewed roster
-                </h2>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
-                  {rows.length}
-                </span>
-              </div>
-
-              {rows.length > 0 && (
+      {hasRoster && (
+        <div className="min-w-0 min-[1080px]:col-start-1 min-[1080px]:row-start-1">
+        <WorkspacePanel compact title="Student reports" action={<span className="text-xs font-semibold text-ui-fg-muted">{roster.length} {roster.length === 1 ? "student" : "students"}</span>}>
+          <div className="space-y-3 border-b border-ui-border px-3.5 pb-3.5">
+            <div className="flex justify-end">
+              {roster.length > 0 && (
                 <div className="relative w-full sm:w-64">
                   <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-fg-muted"
                     aria-hidden="true"
                   />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter by name or adm no..."
+                    placeholder="Filter by name or admission number"
                     aria-label="Filter roster"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white"
+                    className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface-subtle pl-9 pr-3 text-sm text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface"
                   />
                 </div>
               )}
             </div>
 
-            {rows.length > 0 && (
+            {roster.length > 0 && (
               <div
-                className="flex items-center gap-2 overflow-x-auto pb-0.5"
-                role="tablist"
+                className="flex flex-wrap items-center gap-2"
+                role="group"
                 aria-label="Filter students by status"
               >
                 {tabs
                   .filter((t) => t.show)
                   .map((tab) => {
-                    const active = filterTab === tab.id;
+                    const active = activeTab === tab.id;
                     return (
                       <button
                         key={tab.id}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
+                        aria-pressed={active}
                         onClick={() => setFilterTab(tab.id)}
                         className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                           active
-                            ? "bg-slate-900 text-white shadow-xs"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+                            ? "bg-ui-accent text-ui-accent-contrast shadow-xs"
+                            : "bg-ui-surface-subtle text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg"
                         }`}
                       >
                         <span>{tab.label}</span>
                         <span
                           className={`rounded-full px-1.5 py-0.2 text-[10px] ${
                             active
-                              ? "bg-white/20 text-white"
-                              : "bg-white text-slate-600"
+                              ? "bg-ui-accent text-ui-accent-contrast"
+                              : "bg-ui-surface text-ui-fg-muted"
                           }`}
                         >
                           {tab.count}
@@ -946,18 +938,27 @@ export function ClassReleaseReview({
                   })}
               </div>
             )}
+            {canPublishWave && readyReports.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button type="button" className={workspaceControlClass} disabled={!!awaitingWave}
+                onClick={() => setChosenReports(chosenReady.length === readyReports.length ? [] : readyReports)}>
+                {chosenReady.length === readyReports.length ? "Clear selection" : "Select all ready"}
+              </button>
+              <span className="text-xs text-ui-fg-muted" role="status">{chosenReady.length} selected</span>
+              <button type="button" className={`${workspacePrimaryClass} min-[1080px]:hidden`} disabled={!chosenReady.length || !!awaitingWave}
+                onClick={() => setWaveSelection(chosenReady)}>Review wave</button>
+            </div>}
           </div>
 
-          <div className="p-4 sm:p-5">
-            {rows.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
-                <p className="text-sm font-semibold text-slate-700">
+          <div className="p-3.5">
+            {roster.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle p-8 text-center">
+                <p className="text-sm font-semibold text-ui-fg">
                   Roster needs review. No eligible students found.
                 </p>
               </div>
             ) : filteredRows.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center space-y-2">
-                <p className="text-sm font-semibold text-slate-700">
+              <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle p-8 text-center space-y-2">
+                <p className="text-sm font-semibold text-ui-fg">
                   No students match the current filter.
                 </p>
                 <button
@@ -966,7 +967,7 @@ export function ClassReleaseReview({
                     setSearchQuery("");
                     setFilterTab("all");
                   }}
-                  className="text-xs font-bold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                  className="text-xs font-bold text-ui-fg underline underline-offset-2 hover:text-ui-fg"
                 >
                   Clear filters
                 </button>
@@ -975,7 +976,7 @@ export function ClassReleaseReview({
               <>
                 <div
                   aria-hidden="true"
-                  className="mb-2.5 hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1.4fr)] gap-3 px-4 text-[11px] font-bold uppercase tracking-wider text-slate-400 sm:grid"
+                  className="mb-2.5 hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1.4fr)] gap-3 px-4 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted min-[1240px]:grid"
                 >
                   <span>Student</span>
                   <span>Status</span>
@@ -983,8 +984,20 @@ export function ClassReleaseReview({
                   <span className="text-right">Action</span>
                 </div>
 
-                <ul className="space-y-2.5">
-                  {filteredRows.map((row) => {
+                <ul className="space-y-2.5" aria-label="Student reports">
+                  {filteredRows.map(({ row, waveRow }) => {
+                    if (!row) {
+                      if (!waveRow) return null;
+                      const { studentId, name, admissionNumber, reason, reasonCode, state, needsReview } = waveRow;
+                      return <li key={studentId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-ui-border p-3 text-xs min-[1240px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
+                        <div className="flex min-w-0 items-center gap-2">{state === "ready_to_publish" && canPublishWave && waveCheckbox(waveRow)}
+                          <div className="min-w-0 break-words"><strong className="text-sm">{name}</strong><p className="text-ui-fg-muted">{admissionNumber}</p></div>
+                        </div>
+                        <div className="flex flex-wrap gap-1"><StatusBadge {...waveStatuses[state]} />{needsReview && <StatusBadge label="Needs review" tone="warning" borderStyle="dashed" />}</div>
+                        {reason && <p className="col-span-2 break-words text-ui-fg-muted min-[1240px]:col-span-1">{reason}</p>}
+                        <Link className={`${workspaceControlClass} col-span-2 justify-self-start text-center min-[1240px]:col-span-1 min-[1240px]:col-start-4`} href={reviewHref(studentId, reasonCode === "certification_outdated")}>Review report card<span className="sr-only"> for {name}</span></Link>
+                      </li>;
+                    }
                     const isPreReleaseOutdated =
                       row.status === "blocked" && row.reasonCode === "certification_outdated";
                     const hasReleasedReport = Boolean(released) && (row.status === "certified" || row.individuallyReleasedAt != null);
@@ -997,118 +1010,95 @@ export function ClassReleaseReview({
                     return (
                       <li
                         key={row.studentId}
-                        className={`grid gap-3 rounded-xl border p-4 transition sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1.4fr)] sm:items-center ${
+                        className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border p-3 transition min-[1240px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1fr)] ${
                           isPreReleaseOutdated || isPostReleaseOutdated
-                            ? "border-amber-200/90 bg-amber-50/35 hover:border-amber-300"
+                            ? "border-status-warning-border bg-status-warning-bg hover:border-status-warning-border"
                             : row.status === "blocked"
-                              ? "border-slate-200 bg-white hover:border-slate-300"
+                              ? "border-ui-border bg-ui-surface hover:border-ui-border"
                               : row.status === "excluded"
-                                ? "border-slate-200/80 bg-slate-50/60"
-                                : "border-slate-200/80 bg-white hover:border-slate-300"
+                                ? "border-ui-border bg-ui-surface-subtle"
+                                : "border-ui-border bg-ui-surface hover:border-ui-border"
                         }`}
                       >
                         {/* Student */}
                         <div className="flex items-center gap-3 min-w-0">
+                          {waveRow?.state === "ready_to_publish" && canPublishWave && waveCheckbox(waveRow)}
                           <div
                             aria-hidden="true"
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${
+                            className={`hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold sm:flex ${
                               row.status === "certified"
-                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200/70"
+                                ? "bg-status-success-bg text-status-success-fg border border-status-success-border"
                                 : row.status === "excluded"
-                                  ? "bg-slate-100 text-slate-500 border border-slate-200"
-                                  : "bg-amber-50 text-amber-800 border border-amber-200/70"
+                                  ? "bg-ui-surface-subtle text-ui-fg-muted border border-ui-border"
+                                  : "bg-status-warning-bg text-status-warning-fg border border-status-warning-border"
                             }`}
                           >
                             {getInitials(row.name)}
                           </div>
                           <div className="min-w-0">
                             <span className="sr-only">Student: </span>
-                            <strong className="block truncate text-sm font-bold text-slate-950">
+                            <strong className="block break-words text-sm font-bold text-ui-fg">
                               {row.name}
                             </strong>
-                            <span className="block font-mono text-xs text-slate-500">
+                            <span className="block font-mono text-xs text-ui-fg-muted">
                               {row.admissionNumber}
                             </span>
                           </div>
                         </div>
 
                         {/* Status */}
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex max-w-[10rem] flex-wrap items-center gap-1.5">
                           <span className="sr-only">Status: </span>
-                          {row.status === "certified" || row.individuallyReleasedAt != null ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              {row.individuallyReleasedAt != null ? "Released individually" : "Certified"}
-                            </span>
-                          ) : row.exclusionSource === "archived_before_term" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-700">
-                              <Archive className="h-3.5 w-3.5" />
-                              Archived before term
-                            </span>
-                          ) : row.exclusionSource === "departed_before_term" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-700">
-                              <UserMinus className="h-3.5 w-3.5" />
-                              {row.departureStatus === "suspended"
-                                ? "Suspended before term"
-                                : "Withdrawn before term"}
-                            </span>
+                          {waveRow ? <>
+                            <StatusBadge {...waveStatuses[waveRow.state]} />
+                            {waveRow.needsReview && <StatusBadge label="Needs review" tone="warning" borderStyle="dashed" />}
+                          </> : row.status === "certified" || row.individuallyReleasedAt != null ? (
+                            <StatusBadge label={row.individuallyReleasedAt != null ? "Released individually" : partialRelease ? "Published" : "Certified"} tone="success" borderStyle="solid" />
                           ) : row.status === "excluded" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-700">
-                              <UserMinus className="h-3.5 w-3.5" />
-                              Excluded
-                            </span>
-                          ) : isPreReleaseOutdated ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-200/80 px-2.5 py-1 text-xs font-bold text-amber-950">
-                              <RefreshCw className="h-3.5 w-3.5" />
-                              Needs re-certification
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-800">
-                              <AlertTriangle className="h-3.5 w-3.5" />
-                              Needs attention
-                            </span>
-                          )}
+                            <StatusBadge label={row.exclusionSource === "archived_before_term" ? "Archived before term" : row.exclusionSource === "departed_before_term"
+                              ? row.departureStatus === "suspended" ? "Suspended before term" : "Withdrawn before term" : "Excluded"} tone="neutral" borderStyle="dotted" />
+                          ) : <StatusBadge label={isPreReleaseOutdated ? "Needs re-certification" : "Needs attention"} tone="warning" borderStyle="dashed" />}
 
                           {revision !== null && revision > 1 && (
-                            <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                            <span className="inline-flex items-center rounded-full border border-ui-border bg-ui-surface px-2 py-0.5 text-[11px] font-bold text-ui-fg">
                               Rev. {revision}
                             </span>
                           )}
                           {rowAmendmentCount > 0 && (
-                            <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
+                            <span className="inline-flex items-center rounded-full bg-status-info-bg px-2 py-0.5 text-[11px] font-bold text-status-info-fg">
                               Amended
                             </span>
                           )}
                           {isPostReleaseOutdated && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-200/80 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-status-warning-bg px-2 py-0.5 text-[11px] font-bold text-status-warning-fg">
                               Live changes
                             </span>
                           )}
                         </div>
 
                         {/* Reason / Details */}
-                        <div className="space-y-1 text-sm text-slate-700 min-w-0">
+                        <div className="col-span-2 min-w-0 space-y-1 break-words text-sm text-ui-fg min-[1240px]:col-span-1">
                           <span className="sr-only">Reason: </span>
-                          {row.reason ? (
-                            <p className="text-xs font-medium leading-relaxed text-slate-700 sm:text-sm">
-                              {row.reason}
+                          {waveRow?.reason || row.reason ? (
+                            <p className="text-xs font-medium leading-relaxed text-ui-fg sm:text-sm">
+                              {released && row.status === "excluded" ? row.reason : waveRow?.reason ?? row.reason}
                             </p>
                           ) : isPostReleaseOutdated ? (
-                            <p className="text-xs font-medium text-amber-950 sm:text-sm">
+                            <p className="text-xs font-medium text-status-warning-fg sm:text-sm">
                               Live records changed since this report was released.
                             </p>
                           ) : isPostReleaseUnavailable ? (
-                            <p className="text-xs text-slate-500">
+                            <p className="text-xs text-ui-fg-muted">
                               Live change check unavailable right now.
                             </p>
                           ) : rowAmendmentCount > 0 && row.amendedAt ? (
-                            <p className="text-xs text-slate-600">
+                            <p className="text-xs text-ui-fg-muted">
                               Updated {new Date(row.amendedAt).toLocaleString()}
                             </p>
                           ) : released && row.liveDrift === null ? (
-                            <p className="text-xs text-slate-400">Live changes not checked</p>
+                            <p className="text-xs text-ui-fg-muted">Live changes not checked</p>
                           ) : (
-                            <p className="text-xs text-slate-400">Up to date</p>
+                            <p className="text-xs text-ui-fg-muted">Up to date</p>
                           )}
 
                           {changedAreas.length > 0 && (
@@ -1116,7 +1106,7 @@ export function ClassReleaseReview({
                               {changedAreas.map((area) => (
                                 <span
                                   key={area}
-                                  className="inline-flex rounded-md border border-amber-200 bg-amber-100/70 px-2 py-0.5 text-[11px] font-semibold text-amber-950"
+                                  className="inline-flex rounded-md border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[11px] font-semibold text-status-warning-fg"
                                 >
                                   {formatChangedArea(area)}
                                 </span>
@@ -1125,7 +1115,7 @@ export function ClassReleaseReview({
                           )}
 
                           {row.exclusionSource === "archived_before_term" ? (
-                            <span className="block text-xs text-slate-500">
+                            <span className="block text-xs text-ui-fg-muted">
                               {row.archivedAt === null
                                 ? "Archive date unavailable."
                                 : `Archived ${new Date(row.archivedAt).toLocaleString()}.`}{" "}
@@ -1134,7 +1124,7 @@ export function ClassReleaseReview({
                                 : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}
                             </span>
                           ) : row.exclusionSource === "departed_before_term" ? (
-                            <span className="block text-xs text-slate-500">
+                            <span className="block text-xs text-ui-fg-muted">
                               {row.departureDay === null
                                 ? "Departure date unavailable."
                                 : `${row.departureStatus === "suspended" ? "Suspended" : "Withdrawn"} effective ${row.departureDay}.`}{" "}
@@ -1144,7 +1134,7 @@ export function ClassReleaseReview({
                             </span>
                           ) : (
                             row.status === "excluded" && (
-                              <span className="block text-xs text-slate-500">
+                              <span className="block text-xs text-ui-fg-muted">
                                 Approved by {row.approvedByName || "Staff member"}
                               </span>
                             )
@@ -1152,10 +1142,10 @@ export function ClassReleaseReview({
                         </div>
 
                         {/* Actions */}
-                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                        <div className="col-span-2 flex flex-wrap items-center gap-2 min-[1240px]:col-span-1 min-[1240px]:justify-end">
                           {row.status === "blocked" &&
                             (needsAdmin(row.reasonCode) ? (
-                              <span className="text-xs font-medium text-slate-600 sm:text-right">
+                              <span className="text-xs font-medium text-ui-fg-muted sm:text-right">
                                 {context.canExclude && row.canExclude
                                   ? "Review this student before excluding them from this release."
                                   : "Contact your school administrator for review"}
@@ -1174,7 +1164,7 @@ export function ClassReleaseReview({
                                 href={reviewHref(row.studentId)}
                               >
                                 <span>Review report card</span>
-                                <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                                <ExternalLink className="h-3.5 w-3.5 text-ui-fg-muted" />
                               </Link>
                             ))}
 
@@ -1190,7 +1180,7 @@ export function ClassReleaseReview({
 
                           {(row.status === "certified" || row.individuallyReleasedAt != null) && !isPostReleaseOutdated && (
                             <Link
-                              className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-slate-900"
+                              className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg focus-visible:outline-2 focus-visible:outline-ui-accent-fg"
                               href={reviewHref(row.studentId)}
                             >
                               <span>View report</span>
@@ -1211,7 +1201,7 @@ export function ClassReleaseReview({
                               }}>Release to this student</button>
                             )}
 
-                          {context.canExclude && !released && row.canExclude && (
+                          {context.canExclude && !released && !partialRelease && row.canExclude && (
                             <button
                               type="button"
                               className={`w-full sm:w-auto ${secondaryButton}`}
@@ -1228,7 +1218,7 @@ export function ClassReleaseReview({
                           )}
 
                           {context.canExclude &&
-                            !released &&
+                            !released && !partialRelease &&
                             row.canRestore &&
                             row.activeExclusionId && (
                               <button
@@ -1256,20 +1246,36 @@ export function ClassReleaseReview({
             )}
 
             {released && (
-              <p className="mt-4 rounded-xl border border-slate-200/70 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+              <p className="mt-4 rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2.5 text-xs leading-relaxed text-ui-fg-muted">
                 This release keeps the original roster. Individual report corrections can be
                 reviewed and published as audited revisions from each student&apos;s report card.
               </p>
             )}
           </div>
-        </AdminSurface>
+        </WorkspacePanel>
+        </div>
       )}
+      </div>
+
+      {waveSelection && <PublishWaveDialog scope={args} studentIds={waveSelection} contextLabel={contextLabel}
+        incompleteExams={incompleteExams && !partialRelease} canPublish={Boolean(context.canRelease && !context.releasesPaused && !scheduledPublication)}
+        onClose={() => setWaveSelection(undefined)} onRefresh={() => {
+          onRefreshWaves?.();
+          setChosenReports([]);
+          setFilterTab("all");
+          setWaveSelection(undefined);
+        }} onPublished={result => {
+          setConfirmedWave({ waveNumber: result.waveNumber, releasedAt: result.releasedAt });
+          setChosenReports([]);
+          setWaveSelection(undefined);
+          appToast.success(`Wave ${result.waveNumber} published. ${result.publishedStudentIds.length} ${result.publishedStudentIds.length === 1 ? "report is" : "reports are"} now visible to families.`);
+        }} />}
 
       {dialog === "individual" && selected && openedExclusionId && (
         <ReviewDialog title="Release this student's report?" onClose={close}>
           <p>{selected.name} ({selected.admissionNumber}) in {contextLabel}</p>
           <p>Only this student&apos;s report will be released. Classmates keep their current access.</p>
-          <p className="rounded-lg bg-slate-50 p-3 text-sm">Original exclusion reason: {selected.reason}</p>
+          <p className="rounded-lg bg-ui-surface-subtle p-3 text-sm">Original exclusion reason: {selected.reason}</p>
           {!context.canReleaseIndividual || !released ? <p role="alert">Individual release is no longer available.</p>
             : !individualReview ? <p role="status">Checking the certified report...</p>
             : individualReview.unavailableReason ? <p role="alert">{individualReview.unavailableReason}</p> : null}
@@ -1295,7 +1301,7 @@ export function ClassReleaseReview({
               </label>}
             </>
           )}
-          {error && <p role="alert" className="text-rose-700">{error}</p>}
+          {error && <p role="alert" className="text-status-error-fg">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={secondaryButton} disabled={pending} onClick={close}>Cancel</button>
             {!pending && <Link className={subtleLinkButton} href={reviewHref(selected.studentId)}>Review report card</Link>}
@@ -1325,12 +1331,12 @@ export function ClassReleaseReview({
       {/* Exclude dialog */}
       {dialog === "exclude" && selected && (
         <ReviewDialog title="Exclude student?" onClose={close}>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm">
-            <p className="font-semibold text-slate-900">
+          <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm">
+            <p className="font-semibold text-ui-fg">
               {selected.name} ({selected.admissionNumber}) from {contextLabel}
             </p>
           </div>
-          <p className="text-sm leading-relaxed text-slate-600">
+          <p className="text-sm leading-relaxed text-ui-fg-muted">
             This student will not receive this class release, even if a report is certified. You
             can undo this exclusion before the class is released. The decision is recorded for
             review.
@@ -1339,17 +1345,17 @@ export function ClassReleaseReview({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="exclusion-reason-input"
-                className="text-sm font-semibold text-slate-800"
+                className="text-sm font-semibold text-ui-fg"
               >
                 Reason
               </label>
-              <span id="exclusion-reason-count" className="text-xs text-slate-500">
+              <span id="exclusion-reason-count" className="text-xs text-ui-fg-muted">
                 {reasonLength}/500 (min 10)
               </span>
             </div>
             <textarea
               id="exclusion-reason-input"
-              className="block w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-sm font-normal text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-900/10"
+              className="block w-full rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm font-normal text-ui-fg outline-none transition focus:border-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               aria-invalid={!!error}
@@ -1363,7 +1369,7 @@ export function ClassReleaseReview({
             <p
               id="exclusion-error"
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+              className="rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg"
             >
               {error}
             </p>
@@ -1409,35 +1415,35 @@ export function ClassReleaseReview({
       {/* Restore exclusion dialog */}
       {dialog === "restore" && selected && openedExclusionId && (
         <ReviewDialog title="Undo student exclusion?" onClose={close}>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm">
-            <p className="font-semibold text-slate-900">
+          <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm">
+            <p className="font-semibold text-ui-fg">
               {selected.name} ({selected.admissionNumber}) in {contextLabel}
             </p>
           </div>
-          <p className="text-sm leading-relaxed text-slate-600">
+          <p className="text-sm leading-relaxed text-ui-fg-muted">
             Restoring this student returns them to the class release roster. They must still meet
             all certification and enrollment checks before this class can be released. Both the
             original exclusion and this reversal remain in the audit history.
           </p>
           {selected.status === "excluded" && selected.reason && (
-            <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-              <span className="font-semibold text-slate-900">Original exclusion reason: </span>
+            <p className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm text-ui-fg">
+              <span className="font-semibold text-ui-fg">Original exclusion reason: </span>
               {selected.reason}
             </p>
           )}
           {selected.activeExclusionId !== openedExclusionId && (
             <p
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+              className="rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg"
             >
               This exclusion changed. Close this window and review the updated roster before
               restoring.
             </p>
           )}
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-800">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm text-ui-fg">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              className="mt-0.5 h-4 w-4 rounded border-ui-border text-ui-fg focus:ring-ui-accent-fg"
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
             />
@@ -1447,17 +1453,17 @@ export function ClassReleaseReview({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="restore-reason-input"
-                className="text-sm font-semibold text-slate-800"
+                className="text-sm font-semibold text-ui-fg"
               >
                 Reason
               </label>
-              <span id="restore-reason-count" className="text-xs text-slate-500">
+              <span id="restore-reason-count" className="text-xs text-ui-fg-muted">
                 {reasonLength}/500 (min 10)
               </span>
             </div>
             <textarea
               id="restore-reason-input"
-              className="block w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-sm font-normal text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-900/10"
+              className="block w-full rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm font-normal text-ui-fg outline-none transition focus:border-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               aria-invalid={!!error}
@@ -1471,7 +1477,7 @@ export function ClassReleaseReview({
             <p
               id="restore-error"
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+              className="rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg"
             >
               {error}
             </p>
@@ -1527,22 +1533,22 @@ export function ClassReleaseReview({
       {/* Release confirmation dialog */}
       {dialog === "release" && readiness && (
         <ReviewDialog title="Release class results?" onClose={close}>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1 text-sm">
-            <p className="font-semibold text-slate-900">{contextLabel}</p>
-            <p className="text-slate-600">
+          <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5 space-y-1 text-sm">
+            <p className="font-semibold text-ui-fg">{contextLabel}</p>
+            <p className="text-ui-fg-muted">
               {readiness.eligibleCount} eligible, {readiness.certifiedCount} certified,{" "}
               {readiness.excludedCount} excluded.
             </p>
           </div>
-          <p className="text-sm leading-relaxed text-slate-600">
+          <p className="text-sm leading-relaxed text-ui-fg-muted">
             Families of the eligible students will be able to see their certified reports.
             Excluded students will not receive this release. The released roster is frozen. Later
             report corrections require a reviewed re-certification.
           </p>
 
           {/* Timing selector */}
-          <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
-            <legend className="px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
+          <fieldset className="space-y-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5">
+            <legend className="px-1 text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
               Release timing ({schoolTimezone})
             </legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1570,14 +1576,14 @@ export function ClassReleaseReview({
                     }}
                     className={`rounded-xl border px-3 py-2 text-left transition ${
                       active
-                        ? "border-slate-900 bg-slate-900 text-white shadow-xs"
-                        : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
+                        ? "border-ui-accent bg-ui-accent text-ui-accent-contrast shadow-xs"
+                        : "border-ui-border bg-ui-surface text-ui-fg hover:border-ui-border"
                     }`}
                   >
                     <p className="text-xs font-bold">{option.label}</p>
                     <p
                       className={`mt-0.5 text-[11px] ${
-                        active ? "text-slate-200" : "text-slate-500"
+                        active ? "text-ui-accent-contrast" : "text-ui-fg-muted"
                       }`}
                     >
                       {option.hint}
@@ -1591,7 +1597,7 @@ export function ClassReleaseReview({
               <div className="pt-2 space-y-1">
                 <label
                   htmlFor="release-scheduled-datetime"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-ui-fg"
                 >
                   Go-live date &amp; time ({schoolTimezone})
                 </label>
@@ -1603,9 +1609,9 @@ export function ClassReleaseReview({
                     setScheduledDateTime(e.target.value);
                     setError("");
                   }}
-                  className="block min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-slate-400"
+                  className="block min-h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-fg outline-none focus:border-ui-accent-fg"
                 />
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-ui-fg-muted">
                   Reports stay hidden until this time. If any marks change before go-live, auto-release
                   halts safely without emailing parents.
                 </p>
@@ -1615,14 +1621,14 @@ export function ClassReleaseReview({
 
           {/* Parent notification toggle & pre-send audience preview */}
           {canSendParentEmails && (
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+            <div className="rounded-xl border border-ui-border bg-ui-surface p-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-0.5">
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                    <Mail className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-ui-fg">
+                    <Mail className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
                     <span>Notify parents by email</span>
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-ui-fg-muted">
                     Sends a Family Portal link to active linked guardians (never includes scores or
                     grades).
                   </p>
@@ -1634,11 +1640,11 @@ export function ClassReleaseReview({
                   aria-label="Notify parents by email"
                   onClick={() => setNotifyParents((prev) => !prev)}
                   className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
-                    notifyParents ? "bg-slate-900" : "bg-slate-200"
+                    notifyParents ? "bg-ui-accent" : "bg-ui-surface-subtle"
                   }`}
                 >
                   <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition ${
+                    className={`inline-block h-4 w-4 transform rounded-full bg-ui-surface shadow-xs transition ${
                       notifyParents ? "translate-x-4" : "translate-x-0.5"
                     }`}
                   />
@@ -1646,8 +1652,8 @@ export function ClassReleaseReview({
               </div>
 
               {notifyParents && emailPreview && (
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-3 text-xs space-y-2">
-                  <p className="font-semibold text-slate-800">
+                <div className="rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-xs space-y-2">
+                  <p className="font-semibold text-ui-fg">
                     {emailPreview.uniqueEmailCount}{" "}
                     {emailPreview.uniqueEmailCount === 1 ? "parent email" : "parent emails"} across{" "}
                     {emailPreview.deliverableGuardianCount}{" "}
@@ -1655,7 +1661,7 @@ export function ClassReleaseReview({
                     {emailPreview.studentsWithoutEmail.length > 0 && (
                       <>
                         {" · "}
-                        <span className="text-amber-800">
+                        <span className="text-status-warning-fg">
                           {emailPreview.studentsWithoutEmail.length}{" "}
                           {emailPreview.studentsWithoutEmail.length === 1
                             ? "student has"
@@ -1671,7 +1677,7 @@ export function ClassReleaseReview({
                       <button
                         type="button"
                         onClick={() => setShowMissingParents((prev) => !prev)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-ui-fg underline underline-offset-2 hover:text-ui-fg"
                       >
                         <span>
                           {showMissingParents ? "Hide" : "Show"} students without linked parent email
@@ -1683,7 +1689,7 @@ export function ClassReleaseReview({
                         )}
                       </button>
                       {showMissingParents && (
-                        <ul className="mt-1.5 max-h-28 overflow-y-auto space-y-1 rounded-lg border border-slate-200 bg-white p-2 text-[11px] text-slate-700">
+                        <ul className="mt-1.5 max-h-28 overflow-y-auto space-y-1 rounded-lg border border-ui-border bg-ui-surface p-2 text-[11px] text-ui-fg">
                           {emailPreview.studentsWithoutEmail.map((student) => (
                             <li key={student.studentId}>
                               {student.name} ({student.admissionNumber})
@@ -1695,7 +1701,7 @@ export function ClassReleaseReview({
                   )}
 
                   {emailPreview.willExceedDailyQuota && (
-                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                    <p className="rounded-lg border border-status-warning-border bg-status-warning-bg px-2.5 py-1.5 text-[11px] font-semibold text-status-warning-fg">
                       Daily email quota warning: {emailPreview.remainingDailyQuota} of{" "}
                       {emailPreview.dailyQuotaLimit} sends remaining today (UTC). Overflow emails
                       will pause automatically and resume after 00:05 UTC.
@@ -1703,19 +1709,19 @@ export function ClassReleaseReview({
                   )}
 
                   {!emailPreview.emailConfigured && (
-                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                    <p className="rounded-lg border border-status-warning-border bg-status-warning-bg px-2.5 py-1.5 text-[11px] font-semibold text-status-warning-fg">
                       Platform email sender is not configured yet. Emails will queue as failed until
                       configured.
                     </p>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-ui-fg-muted">
                     <span>
                       Reply-To: {emailPreview.replyToEmail ?? "Not configured"}
                     </span>
                     <Link
                       href="/admin/settings#communications"
-                      className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                      className="font-semibold text-ui-fg underline underline-offset-2 hover:text-ui-fg"
                     >
                       Configure email &amp; timezone settings
                     </Link>
@@ -1724,11 +1730,11 @@ export function ClassReleaseReview({
               )}
 
               {notifyParents && !emailPreview && (
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <div className="flex items-center justify-between text-[11px] text-ui-fg-muted">
                   <span>Checking parent email recipients...</span>
                   <Link
                     href="/admin/settings#communications"
-                    className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                    className="font-semibold text-ui-fg underline underline-offset-2 hover:text-ui-fg"
                   >
                     Configure email &amp; timezone settings
                   </Link>
@@ -1737,10 +1743,10 @@ export function ClassReleaseReview({
             </div>
           )}
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-800">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm text-ui-fg">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              className="mt-0.5 h-4 w-4 rounded border-ui-border text-ui-fg focus:ring-ui-accent-fg"
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
             />
@@ -1749,7 +1755,7 @@ export function ClassReleaseReview({
           {staleReview && (
             <p
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+              className="rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg"
             >
               {staleReviewMessage}
             </p>
@@ -1757,7 +1763,7 @@ export function ClassReleaseReview({
           {error && (
             <p
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+              className="rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg"
             >
               {error}
             </p>
@@ -1852,19 +1858,19 @@ export function ClassReleaseReview({
       {/* Revoke / recall release dialog */}
       {dialog === "revoke" && released && (
         <ReviewDialog title="Recall / revoke class release?" onClose={close}>
-          <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 space-y-1 text-sm text-rose-950">
+          <div className="rounded-xl border border-status-error-border bg-status-error-bg p-3.5 space-y-1 text-sm text-status-error-fg">
             <p className="font-bold">{contextLabel}</p>
-            <p className="text-xs leading-relaxed text-rose-900">
+            <p className="text-xs leading-relaxed text-status-error-fg">
               Revoking immediately hides these reports from the Family Portal and cancels any unsent
               or paused parent emails. The release and revocation remain preserved in audit history,
               and you can re-release after making corrections.
             </p>
           </div>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-800">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm text-ui-fg">
             <input
               type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              className="mt-0.5 h-4 w-4 rounded border-ui-border text-ui-fg focus:ring-ui-accent-fg"
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
             />
@@ -1875,17 +1881,17 @@ export function ClassReleaseReview({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="revoke-reason-input"
-                className="text-sm font-semibold text-slate-800"
+                className="text-sm font-semibold text-ui-fg"
               >
                 Reason for recalling this release
               </label>
-              <span id="revoke-reason-count" className="text-xs text-slate-500">
+              <span id="revoke-reason-count" className="text-xs text-ui-fg-muted">
                 {reasonLength}/500 (min 10)
               </span>
             </div>
             <textarea
               id="revoke-reason-input"
-              className="block w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-sm font-normal text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-900/10"
+              className="block w-full rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm font-normal text-ui-fg outline-none transition focus:border-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               aria-invalid={!!error}
@@ -1900,7 +1906,7 @@ export function ClassReleaseReview({
             <p
               id="revoke-error"
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+              className="rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg"
             >
               {error}
             </p>
@@ -1917,7 +1923,7 @@ export function ClassReleaseReview({
             </button>
             <button
               type="button"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+              className={dangerButton}
               disabled={pending || !checked || reasonLength < 10 || reasonLength > 500}
               onClick={async () => {
                 setPending(true);
