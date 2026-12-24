@@ -288,9 +288,8 @@ describe("ScoreInput validation", () => {
       />
     );
 
-    expect(
-      screen.getByText("CA1 must be between 0 and 20")
-    ).toBeDefined();
+    expect(screen.getByRole("alert")).toHaveTextContent("CA1 must be between 0 and 20");
+    expect(screen.getByLabelText("CA 1 /20")).toHaveAccessibleDescription("CA1 must be between 0 and 20");
   });
 });
 

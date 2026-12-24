@@ -15,6 +15,7 @@ export * from "./components/WorkspaceDialog";
 export * from "./components/PrintPreview";
 export * from "./components/WorkspaceSearchPicker";
 export * from "./components/WorkspaceRecords";
+export * from "./components/ScoreRecoveryBar";
 export * from "./components/WorkspaceProfile";
 export * from "./components/WorkspacePanel";
 export * from "./components/WorkspacePriority";

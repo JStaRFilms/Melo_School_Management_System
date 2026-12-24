@@ -83,23 +83,32 @@ describe("teacher score recovery actions", () => {
     const save = vi.fn().mockResolvedValue({ updated: 1, created: 0, errors: [] });
     const first = render(<ExamEntryWorkspace {...workspaceProps} sheetData={sheet} onSaveRecords={save} />);
     changeScore("CA 1 /20", "");
-    changeScore("CA 2 /20", "15");
+    changeScore("CA 2 /20", "15.25");
+    changeScore("CA 2 /20", "15.255");
     first.unmount();
     render(<ExamEntryWorkspace {...workspaceProps} sheetData={sheet} onSaveRecords={save} />);
 
     const actions = within(screen.getByRole("group", { name: "Score saving" }));
     expect(actions.getByRole("status")).toHaveTextContent("CA 1 cleared for Ada Example. Restore 0");
-    expect(actions.getByRole("button", { name: "Save changes" })).toBeDisabled();
-    expect(screen.getByLabelText("CA 1 /20")).toHaveValue("");
+    expect(actions.getByRole("button", { name: "Save scores" })).toBeDisabled();
+    const roster = within(screen.getByRole("group", { name: "Ada Example" }));
+    expect(roster.getByLabelText("CA 1 /20")).toBeVisible();
+    expect(roster.getByLabelText("CA 1 /20")).toHaveValue("");
 
-    fireEvent.click(actions.getByRole("button", { name: "Restore" }));
-    expect(actions.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("CA 1 /20")).toHaveValue("0");
-    expect(screen.getByLabelText("CA 2 /20")).toHaveValue("15");
-    fireEvent.click(actions.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(actions.getByRole("button", { name: "Save changes" })).toBeDisabled());
+    fireEvent.click(actions.getByRole("button", { name: "Restore previous score" }));
+    expect(actions.queryByRole("button", { name: "Restore previous score" })).not.toBeInTheDocument();
+    expect(roster.getByLabelText("CA 1 /20")).toHaveFocus();
+    expect(roster.getByLabelText("CA 1 /20")).toHaveValue("0");
+    expect(roster.getByLabelText("CA 2 /20")).toHaveValue("15.25");
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.click(actions.getByRole("button", { name: "Save scores" }));
+    expect(actions.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(roster.getByLabelText("CA 2 /20")).toHaveValue("15.25");
+    await waitFor(() => expect(actions.getByRole("button", { name: "Save scores" })).toBeDisabled());
+    expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ records: [expect.objectContaining({
-      ca1: 0, ca2: 15, examRawScore: 0, examScoreEntered: false,
+      ca1: 0, ca2: 15.25, examRawScore: 0, examScoreEntered: false,
       expectedRow: expect.objectContaining({ id: "record1", ca1: 0, ca2: 12 }),
     })] }));
   });
@@ -111,12 +120,12 @@ describe("teacher score recovery actions", () => {
     changeScore("CA 2 /20", "99");
     const lockedSheet = { ...sheet, editingState: { ...sheet.editingState, canEdit: false, message: "Locked" } };
     view.rerender(<ExamEntryWorkspace {...workspaceProps} sheetData={lockedSheet} onSaveRecords={save} />);
-    expect(screen.getByRole("button", { name: "Restore" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restore previous score" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Editing locked" })).toBeDisabled();
     expect(screen.getByLabelText("CA 1 /20")).toHaveValue("");
 
     view.rerender(<ExamEntryWorkspace {...workspaceProps} sheetData={sheet} onSaveRecords={save} />);
-    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore previous score" }));
     expect(screen.getByLabelText("CA 2 /20")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Fix 1 error" })).toBeEnabled();
     expect(save).not.toHaveBeenCalled();
@@ -126,14 +135,14 @@ describe("teacher score recovery actions", () => {
     const save = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ updated: 1, created: 0, errors: [] });
     render(<ExamEntryWorkspace {...workspaceProps} sheetData={sheet} onSaveRecords={save} />);
     changeScore("CA 2 /20", "");
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save scores" })).toBeDisabled();
     changeScore("CA 2 /20", "0");
-    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore previous score" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save scores" })).toBeEnabled());
     expect(screen.getByLabelText("CA 2 /20")).toHaveValue("0");
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ records: [expect.objectContaining({ ca2: 0 })] }));
   });
