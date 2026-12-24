@@ -7,8 +7,7 @@ import { usesGradingBands } from "./reportCardLive";
 import { bulkCertificationBlocker, bulkCertificationOutcome } from "../../schema/v2BulkCertification";
 import { requiredText } from "../admissionsOpsSupport";
 import { requireSchoolModule } from "../foundation/moduleAccess";
-import { getAuthenticatedSchoolMembership } from "./auth";
-import { requireCapability } from "./rbac";
+import { requireClassReportAuthority, sectionAuthoritySummary } from "./academicLeadershipAccess";
 import { recordAuditEventHelper } from "./audit";
 import { buildStudentReportCardWithSignature, insertInitialCertification } from "./reportCards";
 import type { ReportImageUrlCache } from "./assetStorageBoundary";
@@ -37,16 +36,17 @@ async function digest(content: string) {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function requireCertificationClass(ctx: QueryCtx, tuple: Tuple) {
-  const viewer = await getAuthenticatedSchoolMembership(ctx, { schoolId: tuple.schoolId, capability });
+async function requireCertificationClass(ctx: QueryCtx, tuple: Tuple, preview = false) {
+  const { viewer, authority } = await requireClassReportAuthority(ctx, tuple, capability, "canCertifyReports", {
+    allowTeacherClassOverride: true, preview,
+  });
   if (viewer.role !== "admin" && viewer.role !== "staff" && viewer.role !== "teacher") {
     throw new ConvexError("School staff access is required for certification");
   }
-  const authority = await requireCapability(ctx, tuple.schoolId, capability);
   await requireSchoolModule(ctx, tuple.schoolId, "bulkCertification");
   const [period, classDoc] = await Promise.all([loadReportCardPeriod(ctx, tuple), ctx.db.get(tuple.classId)]);
   if (!classDoc || classDoc.schoolId !== tuple.schoolId) throw new ConvexError("Class not found in this school");
-  if (viewer.role === "teacher" && !viewer.isSchoolAdmin && !await teacherHasClassAccess(ctx, viewer.userId, tuple.schoolId, tuple.classId)) {
+  if (!authority.sectionId && viewer.role === "teacher" && !viewer.isSchoolAdmin && !await teacherHasClassAccess(ctx, viewer.userId, tuple.schoolId, tuple.classId)) {
     throw new ConvexError("Not assigned to this class");
   }
   return { viewer, authority, period, classDoc };
@@ -121,7 +121,7 @@ export const previewClassCertification = query({
   handler: async (ctx, { page, pageSize = MAX_BATCH, ...tuple }) => {
     if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_BATCH) throw new ConvexError(`Choose a page size from 1 to ${MAX_BATCH}`);
     const reader = withClassResultReadBudget(ctx, "This page exceeds the report review read budget. Retry with a smaller page.");
-    const scope = await requireCertificationClass(reader, tuple);
+    const scope = await requireCertificationClass(reader, tuple, true);
     await requireOpenPeriod(reader, scope);
     const prepare = buildClassReview(reader, tuple, scope);
     const source = page?.source ?? "students";
@@ -192,7 +192,7 @@ export const certifyClassReports = mutation({
       else {
         const issuedAt = await insertInitialCertification(ctx, { ...scope.viewer, ...tuple, student: result.student, report: result.report,
           classTeacherSignatureStorageId: result.classTeacherSignatureStorageId,
-          personId: scope.authority.personId, membershipId: scope.authority.membershipId });
+          personId: scope.authority.personId, membershipId: scope.authority.membershipId, sectionId: scope.authority.sectionId });
         outcomes.push({ studentId, status: "certified", issuedAt });
       }
     }
@@ -202,7 +202,8 @@ export const certifyClassReports = mutation({
     await recordAuditEventHelper(ctx, { schoolId: tuple.schoolId, actorKind: "user", actorPersonId: scope.authority.personId,
       actorMembershipId: scope.authority.membershipId, actorEmailSnapshot: scope.viewer.role, module: "academic",
       action: "report_card.certify_batch", targetType: "reportCardCertificationBatches", targetId: batchId, outcome: "success",
-      safeSummary: `Bulk certification: ${certified} of ${outcomes.length} selected reports certified. Nothing was published to families.` });
+      safeSummary: `Bulk certification: ${certified} of ${outcomes.length} selected reports certified. Nothing was published to families.`,
+      afterSummary: sectionAuthoritySummary(scope.authority.sectionId) });
     return { replayed: false, outcomes };
   },
 });
