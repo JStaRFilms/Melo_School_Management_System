@@ -101,6 +101,7 @@ export function AdminRosterGridRow({
     return (
       <div className="flex flex-col items-center gap-1">
         <ScoreNumberInput
+          id={`score-desktop-${student.studentId}-${field}`}
           value={value}
           min={0}
           max={max}
