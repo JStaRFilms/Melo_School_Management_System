@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import Link from "next/link";
@@ -26,12 +26,17 @@ function RouteContent({ cover }: { cover: boolean }) {
   const params = useSearchParams();
   const ready = workspaceAccess?.state === "ready" ? workspaceAccess : null;
   const decision = getAdminWorkspaceAccess(ADMIN_COVER_DESK_PATH, workspaceAccess);
+  const readySchoolId = ready?.branch.schoolId as Id<"schools"> | undefined;
+  const scope = useMemo(
+    () => (readySchoolId ? { schoolId: readySchoolId } : null),
+    [readySchoolId],
+  );
   if (decision.state === "loading") return <p role="status">Checking timetable access…</p>;
-  if (!ready || decision.state !== "allowed") return <PageHeader title="Timetable unavailable" description="Your account does not have access to the timetable for this school." />;
+  if (!ready || !scope || decision.state !== "allowed") return <PageHeader title="Timetable unavailable" description="Your account does not have access to the timetable for this school." />;
   if (isDifferentClassBranch(params, ready.branch.schoolId)) return <UnavailableClassSelection href={cover ? ADMIN_COVER_DESK_PATH : ADMIN_TIMETABLE_PATH} />;
   const staffEdit = ready.effectiveCapabilities.includes("staff.profiles.edit");
   const staffView = staffEdit || ready.effectiveCapabilities.includes("staff.list.view");
-  return <Schedule key={ready.branch.schoolId} scope={{ schoolId: ready.branch.schoolId as Id<"schools"> }} cover={cover}
+  return <Schedule key={ready.branch.schoolId} scope={scope} cover={cover}
     staffView={staffView} staffEdit={staffEdit} />;
 }
 
@@ -56,17 +61,38 @@ function Schedule({ scope, cover, staffView, staffEdit }: { scope: ScheduleScope
   const mode = cover ? "cover" : params.get("mode") === "weekly" ? "weekly" : params.get("mode") === "arrivals" ? "arrivals" : "dated";
   const title = mode === "cover" ? "Cover desk" : mode === "arrivals" ? "Staff arrivals" : mode === "weekly" ? "Weekly timetable" : "Timetable & cover";
   const eyebrow = <><span>Academics</span><span aria-hidden="true">›</span><span>Timetable</span></>;
+  const teachers = useMemo(() => {
+    const merged = selected && !roster.results.some(row => row.id === selected.id)
+      ? [...roster.results, selected]
+      : [...roster.results];
+    merged.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || a.id.localeCompare(b.id));
+    return merged;
+  }, [roster.results, selected]);
+  const loadMoreTeachers = roster.loadMore;
+  const teacherPaging = useMemo(
+    () => (roster.status === "Exhausted" ? undefined : {
+      loading: roster.status === "LoadingMore",
+      loadMore: () => loadMoreTeachers(teacherPageSize),
+    }),
+    [loadMoreTeachers, roster.status],
+  );
+  const options = useMemo(
+    () => (base ? { ...base, teachers, teacherPaging } : null),
+    [base, teachers, teacherPaging],
+  );
+  const timezone = options?.timezone;
+  const zone = useMemo(() => {
+    if (!timezone) return "";
+    return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, timeZoneName: "short" })
+      .formatToParts(new Date())
+      .find(part => part.type === "timeZoneName")?.value ?? timezone;
+  }, [timezone]);
   if ((classId !== null && base && !explicitClass) || (requestedPeriod && (!classId || !sessionId || !termId || academicPeriod === null))) {
     return <><PageHeader tone="first-bell" eyebrow={eyebrow} title={title} /><UnavailableClassSelection href={cover ? ADMIN_COVER_DESK_PATH : ADMIN_TIMETABLE_PATH} /></>;
   }
-  if (!base || (requestedPeriod && academicPeriod === undefined) || roster.status === "LoadingFirstPage" || (needsSelectedTeacher && selected === undefined)) {
+  if (!options || (requestedPeriod && academicPeriod === undefined) || roster.status === "LoadingFirstPage" || (needsSelectedTeacher && selected === undefined)) {
     return <><PageHeader tone="first-bell" eyebrow={eyebrow} title={title} /><p role="status">Loading timetable…</p></>;
   }
-  const teachers = selected && !roster.results.some(row => row.id === selected.id) ? [...roster.results, selected] : [...roster.results];
-  teachers.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || a.id.localeCompare(b.id));
-  const options = { ...base, teachers, teacherPaging: roster.status === "Exhausted" ? undefined : {
-    loading: roster.status === "LoadingMore", loadMore: () => roster.loadMore(teacherPageSize),
-  } };
   const location = scheduleLocation(params, options);
   const start = academicPeriod && todayInSchool(options.timezone, new Date(academicPeriod.startDate));
   const end = academicPeriod && todayInSchool(options.timezone, new Date(academicPeriod.endDate));
@@ -88,7 +114,6 @@ function Schedule({ scope, cover, staffView, staffEdit }: { scope: ScheduleScope
     ...(staffView ? [{ mode: "arrivals", href: `${datedHref}&mode=arrivals`, label: "Staff arrivals" }] : []),
     { mode: "weekly", href: `${datedHref}&mode=weekly`, label: "Weekly template" },
   ];
-  const zone = new Intl.DateTimeFormat("en-GB", { timeZone: options.timezone, timeZoneName: "short" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? options.timezone;
   const scopedHeader = showClassContext && academicPeriod && selectedClass;
   const dateLabel = mode === "weekly" ? `Recurring class schedules · ${zone}` : `${period} · ${zone}`;
   const heading = <>

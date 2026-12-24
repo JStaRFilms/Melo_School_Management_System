@@ -100,7 +100,7 @@ export const bootstrapSchoolAdminInternal = internalMutation({
 
     let school = await ctx.db
       .query("schools")
-      .filter((q) => q.eq(q.field("slug"), args.schoolSlug))
+      .withIndex("by_slug", (q) => q.eq("slug", args.schoolSlug))
       .unique();
 
     let schoolId: Id<"schools">;
@@ -126,8 +126,9 @@ export const bootstrapSchoolAdminInternal = internalMutation({
 
     const existingAdmin = await ctx.db
       .query("users")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .filter((q) => q.eq(q.field("email"), args.adminEmail))
+      .withIndex("by_school_and_email", (q) =>
+        q.eq("schoolId", schoolId).eq("email", args.adminEmail),
+      )
       .unique();
 
     let adminUserId: Id<"users">;

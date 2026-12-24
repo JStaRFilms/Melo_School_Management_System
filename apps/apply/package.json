@@ -10,7 +10,8 @@
     "start": "node ../../scripts/infisical-dev.mjs apply start --port 3104",
     "start:local": "next start --port 3104",
     "lint": "pnpm -C ../.. exec eslint apps/apply",
-    "typecheck": "tsc --noEmit",
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

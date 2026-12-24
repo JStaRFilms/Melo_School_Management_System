@@ -22,7 +22,7 @@ export default function PermissionsPage() {
   const branch = workspaceAccess?.state === "ready" ? workspaceAccess.branch : undefined;
   // The ready access summary contains the server-validated ID of the active school.
   const schoolId = branch?.schoolId as Id<"schools"> | undefined;
-  const allowed = useQuery(rbac.hasViewerCapability, schoolId ? { schoolId, capability: "staff.permissions.manage" } : "skip");
+  const allowed = workspaceAccess?.state === "ready" ? hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") : undefined;
   const linkClass = "inline-flex min-h-11 items-center rounded-sm font-bold text-ui-accent-fg hover:underline focus-visible:outline focus-visible:outline-ui-accent-fg";
 
   return <div className={workspaceContentClass}>

@@ -15,6 +15,8 @@ import {
   createAttemptRef, createOrResumeApplicationRef, finalizeUploadRef, getDraftRef, getOrCreateGuardianIdentityRef, getOwnedApplicationByPublicIdRef, getOwnDocumentAccessRef, getPublishedOfferingRef, getPublicSchoolHeaderRef, initializeAttemptRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, requestUploadIntentRef, saveDraftRef, submitApplicationRef, verifyReturnRef,
   type OfferingSummary, type WorkspaceResult,
 } from "@school/convex/functions/admissions/refs";
+import { useWarmQueryCache } from "@school/auth";
+import { useApplySession } from "@/lib/ApplyProvider";
 import { authClient } from "@/lib/auth-client";
 import { answerDisplay, answerPayload, applicationStateMessage, availabilityMessage, canCheckPayment, canContinueCheckout, conditionMatchesAnswers, correctionAllows, dateInputToUtcTimestamp, documentSelectionError, fieldOptions, formatCloseDate, formatFileSize, formatMoney, isDraftConflict, missingRequiredItemLabels, multiSelectValues, paymentMessage, shortenPaymentReference, validateSubmissionInput } from "@/lib/journey";
 
@@ -48,7 +50,69 @@ export function openGuardianAdmissionsDocument(url: string, openedWindow?: Windo
 function reserveDocumentWindow() { const openedWindow = window.open("about:blank", "_blank"); if (openedWindow) openedWindow.opener = null; return openedWindow; }
 function statusLabel(value: string) { return value.replaceAll("_", " "); }
 function key() { return crypto.randomUUID().replaceAll("-", ""); }
-function useOfferingNow() { const [now, setNow] = useState(() => Date.now()); useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []); return now; }
+const MAX_OFFERING_TIMEOUT_MS = 2_147_483_647;
+
+export function findNextOfferingTransitionAt(
+  now: number,
+  windows: ReadonlyArray<{
+    opensAt?: number | null;
+    closesAt?: number | null;
+    priceTransitionAt?: number | null;
+    nextTransitionAt?: number | null;
+  }>,
+): number | null {
+  let earliest: number | null = null;
+  for (const item of windows) {
+    for (const candidate of [item.opensAt, item.priceTransitionAt, item.nextTransitionAt]) {
+      if (typeof candidate === "number" && Number.isFinite(candidate) && candidate > now) {
+        earliest = earliest === null ? candidate : Math.min(earliest, candidate);
+      }
+    }
+    if (typeof item.closesAt === "number" && Number.isFinite(item.closesAt)) {
+      const closeTransitionAt = Math.floor(item.closesAt) + 1;
+      if (closeTransitionAt > now) {
+        earliest = earliest === null ? closeTransitionAt : Math.min(earliest, closeTransitionAt);
+      }
+    }
+  }
+  return earliest;
+}
+
+function useOfferingNow() {
+  return useState(() => Date.now());
+}
+
+function useOfferingTransition(
+  setNow: React.Dispatch<React.SetStateAction<number>>,
+  nextTransitionAt: number | null,
+) {
+  useEffect(() => {
+    if (nextTransitionAt === null) return;
+    const remaining = nextTransitionAt - Date.now();
+    const delay = Math.min(MAX_OFFERING_TIMEOUT_MS, Math.max(0, remaining));
+    const timer = window.setTimeout(() => {
+      setNow(remaining > MAX_OFFERING_TIMEOUT_MS ? Date.now() : Math.max(Date.now(), Math.ceil(nextTransitionAt)));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [nextTransitionAt, setNow]);
+}
+
+function useApplySignOut() {
+  const applySession = useApplySession();
+  const warmQueryCache = useWarmQueryCache();
+  return useCallback(async () => {
+    if (applySession) {
+      await applySession.signOut();
+      return;
+    }
+    try {
+      warmQueryCache?.setEnabled(false);
+      await authClient.signOut();
+    } catch {
+      // Fallback sign-out outside ApplyProvider.
+    }
+  }, [applySession, warmQueryCache]);
+}
 
 function Frame({ schoolSlug, children }: { schoolSlug: string; children: React.ReactNode }) {
   const school = useQuery(getPublicSchoolHeaderRef, { schoolSlug });
@@ -57,6 +121,7 @@ function Frame({ schoolSlug, children }: { schoolSlug: string; children: React.R
 
 export function AuthPanel({ schoolSlug }: { schoolSlug: string }) {
   const { data: session, isPending } = authClient.useSession();
+  const signOut = useApplySignOut();
   const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [person, setPerson] = useState(emptyPersonName), [register, setRegister] = useState(false), [status, setStatus] = useState(""), [verificationPending, setVerificationPending] = useState(false);
   const nameParts = normalizeStructuredPersonName(person);
   const name = [nameParts.firstName, nameParts.middleName, nameParts.lastName].filter(Boolean).join(" ");
@@ -64,35 +129,109 @@ export function AuthPanel({ schoolSlug }: { schoolSlug: string }) {
   async function resendVerification() { setStatus("Sending a new verification email…"); try { const result = await authClient.sendVerificationEmail({ email, callbackURL }); if (result.error) throw new Error(result.error.message); setVerificationPending(true); setStatus("Verification email sent. Open the link in that email, then return here and sign in."); appToast.success("Verification email sent", { description: "Open the new message to verify your email address." }); } catch (error) { const message = errorMessage(error); setStatus(message); appToast.error("Verification email could not be sent", { description: message }); } }
   async function submit(event: React.FormEvent) { event.preventDefault(); setStatus(register ? "Creating your account…" : "Signing in…"); try { if (register) { const result = await authClient.signUp.email({ email, password, name, callbackURL }); if (result.error) throw new Error(result.error.message); setVerificationPending(true); setStatus("Account created. Check your email, verify it, then return here to sign in."); } else { const result = await authClient.signIn.email({ email, password, callbackURL }); if (result.error) { if (/verify|verified/i.test(result.error.message ?? "")) setVerificationPending(true); throw new Error(result.error.message); } setStatus("Signed in. You can continue to your application workspace."); } } catch (error) { setStatus(errorMessage(error)); } }
   if (isPending) return <p role="status">Checking sign-in…</p>;
-  if (session?.user) return <div className="status success"><strong>Signed in as {session.user.email}</strong><div className="actions"><Link className="primary" href={`/s/${encodeURIComponent(schoolSlug)}/account`}>Open my applications</Link><button className="secondary" onClick={() => void authClient.signOut()}>Sign out</button></div></div>;
+  if (session?.user) return <div className="status success"><strong>Signed in as {session.user.email}</strong><div className="actions"><Link className="primary" href={`/s/${encodeURIComponent(schoolSlug)}/account`}>Open my applications</Link><button className="secondary" onClick={() => void signOut()}>Sign out</button></div></div>;
   return <form onSubmit={(event) => void submit(event)}><h2>{register ? "Create guardian account" : "Guardian sign in"}</h2><p className="muted">Applications and payment slots belong to the signed-in guardian account.</p>{register ? <PersonNameFields value={person} onChange={setPerson} /> : null}<label className="field">Email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label><label className="field">Password<input required minLength={8} type="password" autoComplete={register ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} /></label><div className="actions"><button className="primary">{register ? "Create account" : "Sign in"}</button><button type="button" className="secondary" onClick={() => setRegister((value) => !value)}>{register ? "Use existing account" : "Create account"}</button>{!register ? <a className="secondary" href={`/forgot-password?returnTo=${encodeURIComponent(`/s/${schoolSlug}/account`)}`}>Forgot password?</a> : null}{verificationPending && email ? <button type="button" className="secondary" onClick={() => void resendVerification()}>Resend verification email</button> : null}</div>{status ? <p className="status" role="status" aria-live="polite">{status}</p> : null}</form>;
 }
 
 export function SchoolLanding({ schoolSlug }: { schoolSlug: string }) {
-  const data = useQuery(listPublishedOfferingsRef, { schoolSlug, now: useOfferingNow() });
+  const [now, setNow] = useOfferingNow();
+  const data = useQuery(listPublishedOfferingsRef, { schoolSlug, now });
+  const nextTransitionAt = data?.available ? findNextOfferingTransitionAt(now, data.offerings) : null;
+  useOfferingTransition(setNow, nextTransitionAt);
   return <Frame schoolSlug={schoolSlug}><main>{data === undefined ? <section className="apply-card"><p role="status">Loading current admissions information…</p></section> : !data.available ? <section className="apply-card"><h1>Applications unavailable</h1><p className="status warn">This school does not currently have an available admissions workspace.</p></section> : <><section className="apply-card"><h1>{data.school.name} applications</h1><p className="muted">Choose an intake to see available places and published fees.</p>{data.offerings.length ? data.offerings.map((offer) => <Offering key={offer.intakeSlug} schoolSlug={schoolSlug} offer={offer} />) : <p className="status warn">No published intakes are currently listed.</p>}</section><section className="apply-card"><AuthPanel schoolSlug={schoolSlug} /></section></>}</main></Frame>;
 }
 
 function Offering({ schoolSlug, offer }: { schoolSlug: string; offer: OfferingSummary }) { return <article className="offer"><div><span className={`pill ${offer.availability}`}>{statusLabel(offer.availability)}</span><h2>{offer.programmeName ?? offer.intakeName}</h2><p className="muted">{offer.intakeName} · {offer.cycleLabel}</p><p>{availabilityMessage(offer.availability, offer.opensAt)}</p>{offer.amountMinor !== null && offer.currency && offer.feeDisclosure ? <div><strong>{formatMoney(offer.amountMinor, offer.currency)}</strong><p>{offer.feeDisclosure}</p><p className="muted">Refund policy: {offer.refundPolicyKey}</p></div> : <p className="muted">No currently effective published fee is available.</p>}</div><div><Link className="secondary" href={`/s/${encodeURIComponent(schoolSlug)}/i/${encodeURIComponent(offer.intakeSlug)}`}>View intake</Link></div></article>; }
 
 export function IntakeLanding({ schoolSlug, intakeSlug }: { schoolSlug: string; intakeSlug: string }) {
-  const data = useQuery(getPublishedOfferingRef, { schoolSlug, intakeSlug, now: useOfferingNow() });
+  const [now, setNow] = useOfferingNow();
+  const data = useQuery(getPublishedOfferingRef, { schoolSlug, intakeSlug, now });
+  const nextTransitionAt = data
+    ? findNextOfferingTransitionAt(now, [data.link, data, ...(data.available ? [data.intake] : [])])
+    : null;
+  useOfferingTransition(setNow, nextTransitionAt);
   return <Frame schoolSlug={schoolSlug}><main><section className="apply-card">{data === undefined ? <p role="status">Loading published offering…</p> : !data.available ? <><h1>Intake unavailable</h1><p className="status warn">{availabilityMessage(data.link.availability, data.link.opensAt ?? undefined)}</p></> : <><p className="eyebrow-row"><span className="pill open">open</span><span className="muted">Applications close {formatCloseDate(data.intake.closesAt)}</span></p><h1>{data.programme.name}</h1>{data.programme.description ? <p>{data.programme.description}</p> : null}<h2>{data.intake.name} · {data.intake.cycleLabel}</h2><div className="status"><p className="fee-amount">{formatMoney(data.price.amountMinor, data.price.currency)}</p><p>{data.price.feeDisclosure}</p><p>Refund policy: {data.price.refundPolicyKey}</p></div><p className="muted">Payment purchases one application slot for one child. Payment does not mean admission.</p></>}</section><section className="apply-card"><AuthPanel schoolSlug={schoolSlug} /></section></main></Frame>;
 }
 
 function VerificationRecovery({ email, retry }: { email: string; retry: () => void }) {
+  const signOut = useApplySignOut();
   const [status, setStatus] = useState("");
   async function resend() { setStatus("Sending verification email…"); try { const result = await authClient.sendVerificationEmail({ email, callbackURL: applyCallbackURL(window.location.pathname) }); if (result.error) throw new Error(result.error.message); setStatus("Verification email sent. Use its link, then return and retry."); appToast.success("Verification email sent", { description: "Open the new message to verify your email address." }); } catch (error) { const message = errorMessage(error); setStatus(message); appToast.error("Verification email could not be sent", { description: message }); } }
-  return <div className="status warn"><p>Verify this email before applying. If verification is complete, retry identity setup.</p><div className="actions"><button className="secondary" onClick={() => void resend()}>Resend verification email</button><button className="secondary" onClick={retry}>Retry verified identity</button><button className="secondary" onClick={() => void authClient.signOut()}>Sign out</button></div>{status ? <p role="status">{status}</p> : null}</div>;
+  return <div className="status warn"><p>Verify this email before applying. If verification is complete, retry identity setup.</p><div className="actions"><button className="secondary" onClick={() => void resend()}>Resend verification email</button><button className="secondary" onClick={retry}>Retry verified identity</button><button className="secondary" onClick={() => void signOut()}>Sign out</button></div>{status ? <p role="status">{status}</p> : null}</div>;
 }
 
 function useGuardianReady() {
   const { data: session, isPending } = authClient.useSession();
   const convex = useConvexAuth();
+  const applySession = useApplySession();
   const createIdentity = useMutation(getOrCreateGuardianIdentityRef);
-  const [identity, setIdentity] = useState<"idle" | "loading" | "ready" | "error">("idle"), [error, setError] = useState("");
-  useEffect(() => { if (!session?.user || !convex.isAuthenticated || identity !== "idle") return; setIdentity("loading"); void createIdentity({}).then(() => setIdentity("ready")).catch((cause) => { const message = errorMessage(cause); setError(message); setIdentity("error"); appToast.warning("Email verification required", { description: message, id: "guardian-verification-required" }); }); }, [convex.isAuthenticated, createIdentity, identity, session?.user]);
-  return { session, loading: isPending || convex.isLoading || identity === "loading", ready: Boolean(session?.user) && convex.isAuthenticated && identity === "ready", error, retry: () => { setError(""); setIdentity("idle"); } };
+  const cacheScopeKey =
+    session?.user?.id && session?.session?.id
+      ? `${session.user.id}:${session.session.id}`
+      : null;
+  const localScopeKey =
+    cacheScopeKey ??
+    (session?.user ? `${session.user.id ?? session.user.email ?? "user"}:${session.session?.id ?? "session"}` : null);
+  const isCachedReady = Boolean(
+    cacheScopeKey && applySession?.verifiedGuardianScopeKey === cacheScopeKey,
+  );
+  const [retryCount, setRetryCount] = useState(0);
+  const [localState, setLocalState] = useState<{
+    scopeKey: string | null;
+    status: "idle" | "loading" | "ready" | "error";
+    error: string;
+  }>({ scopeKey: null, status: "idle", error: "" });
+
+  const status = isCachedReady
+    ? "ready"
+    : localState.scopeKey === localScopeKey
+      ? localState.status
+      : "idle";
+  const error = isCachedReady
+    ? ""
+    : localState.scopeKey === localScopeKey
+      ? localState.error
+      : "";
+
+  useEffect(() => {
+    if (!session?.user || !convex.isAuthenticated || !localScopeKey || isCachedReady) return;
+    let cancelled = false;
+    setLocalState({ scopeKey: localScopeKey, status: "loading", error: "" });
+    const ensure =
+      applySession && cacheScopeKey
+        ? applySession.ensureGuardianIdentity(cacheScopeKey)
+        : createIdentity({}).then(() => undefined);
+    void ensure
+      .then(() => {
+        if (!cancelled) {
+          setLocalState({ scopeKey: localScopeKey, status: "ready", error: "" });
+        }
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        const message = errorMessage(cause);
+        setLocalState({ scopeKey: localScopeKey, status: "error", error: message });
+        appToast.warning("Email verification required", {
+          description: message,
+          id: "guardian-verification-required",
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applySession, cacheScopeKey, convex.isAuthenticated, createIdentity, isCachedReady, localScopeKey, retryCount, session?.user]);
+
+  const retry = useCallback(() => {
+    setRetryCount((count) => count + 1);
+  }, []);
+
+  return {
+    session,
+    loading: isPending || convex.isLoading || status === "loading",
+    ready: Boolean(session?.user) && convex.isAuthenticated && status === "ready",
+    error,
+    retry,
+  };
 }
 
 type PaymentAttempt = Omit<WorkspaceResult["attempts"][number], "createdAt"> & { createdAt?: number };
@@ -110,8 +249,10 @@ export function CheckoutOffer({ offer, busy, confirmed, onConfirm, onCheckout }:
 export function GuardianAccount({ schoolSlug }: { schoolSlug: string }) {
   const guardian = useGuardianReady(); const router = useRouter();
   const workspace = useQuery(listGuardianWorkspaceBySlugRef, guardian.ready ? { schoolSlug, limit: 100 } : "skip");
-  const now = useOfferingNow();
+  const [now, setNow] = useOfferingNow();
   const catalogue = useQuery(listPublishedOfferingsRef, guardian.session?.user ? { schoolSlug, now } : "skip");
+  const nextTransitionAt = catalogue?.available ? findNextOfferingTransitionAt(now, catalogue.offerings) : null;
+  useOfferingTransition(setNow, nextTransitionAt);
   const createAttempt = useMutation(createAttemptRef), initialize = useAction(initializeAttemptRef), verify = useAction(verifyReturnRef), reserve = useMutation(createOrResumeApplicationRef);
   const [status, setStatus] = useState(""), [busy, setBusy] = useState(false), [confirmedProduct, setConfirmedProduct] = useState<string | null>(null), [confirmedAttemptTerms, setConfirmedAttemptTerms] = useState<string | null>(null), [createdAttempt, setCreatedAttempt] = useState<PaymentAttempt | null>(null);
   if (!guardian.session?.user) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><AuthPanel schoolSlug={schoolSlug} /></section></Frame>;

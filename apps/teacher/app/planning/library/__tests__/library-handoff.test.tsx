@@ -72,16 +72,19 @@ afterEach(() => {
 });
 
 describe("teacher library material handoff", () => {
-  it("keeps Preview, Edit and Back in one dialog and returns focus to the same selection control", () => {
+  it("keeps Preview, Edit and Back in one dialog, keeps the list filter and returns focus to the same selection control", () => {
     mocks.searchParams.set("returnTo", "/planning/lesson-plans");
     render(<TeacherLibraryPage />);
+    const filter = screen.getByRole("searchbox", { name: "Filter catalogue" });
+    fireEvent.change(filter, { target: { value: "worksheet" } });
+    expect(screen.queryByRole("button", { name: "Preview Staff handout" })).not.toBeInTheDocument();
     const trigger = screen.getByRole("button", { name: "Preview Algebra worksheet" });
     fireEvent.click(trigger);
     expect(mocks.replace).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "Preview material" });
     const view = within(dialog);
     expect(view.getByText("Find the missing number.")).toBeInTheDocument();
-    expect(view.getByRole("link", { name: "Open Original" })).toHaveAttribute("href", "https://example.test/worksheet.pdf");
+    expect(view.getByRole("link", { name: "Open original file" })).toHaveAttribute("href", "https://example.test/worksheet.pdf");
     expect(dialog.querySelector("iframe")).toBeNull();
 
     fireEvent.click(view.getByRole("button", { name: "Edit material" }));
@@ -100,6 +103,9 @@ describe("teacher library material handoff", () => {
     fireEvent(dialog, new Event("cancel", { bubbles: true, cancelable: true }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+    expect(filter).toHaveValue("worksheet");
+    expect(screen.queryByRole("button", { name: "Preview Staff handout" })).not.toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview Staff handout" }));
     const staffPreview = within(screen.getByRole("dialog"));
     expect(staffPreview.getByText("Staff handout")).toBeInTheDocument();
@@ -130,7 +136,7 @@ describe("teacher library material handoff", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview Algebra worksheet" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTitle("Preview of Algebra worksheet")).toBeInTheDocument();
-    const manage = screen.getByRole("button", { name: "Manage" });
+    const manage = screen.getByRole("button", { name: "Edit material" });
     fireEvent.click(manage);
     const editor = within(screen.getByRole("dialog", { name: "Edit material" }));
     expect(editor.queryByRole("button", { name: "Back to preview" })).not.toBeInTheDocument();

@@ -166,13 +166,14 @@ it("keeps the applied amount, fee breakdown, date and scoped receipt with the ri
   const [splitRow, directRow] = history.getAllByRole("listitem").map(row => within(row));
   expect(splitRow.getByText("2 bills")).toBeVisible();
   expect(splitRow.getByText("11 Dec 2026 · Paystack")).toBeVisible();
-  expect(splitRow.getByText("Applied to school fees").parentElement).toHaveTextContent("₦35,000.00");
+  expect(splitRow.getAllByText("₦35,000.00")[0].parentElement).toHaveTextContent("₦35,000.00 applied");
   expect(splitRow.getByText("Paid:").parentElement).toHaveTextContent("₦35,500.00");
   expect(splitRow.getByText("Portal service fee:").parentElement).toHaveTextContent("₦500.00");
+  expect(splitRow.getByText("Applied to school fees:").parentElement).toHaveTextContent("₦35,000.00");
   expect(splitRow.getByRole("link", { name: "View itemized receipt" })).toHaveAttribute("href", "/payments/paystack/return?reference=split+%26+ref&studentId=student");
   expect(directRow.getByText("TEST-001")).toBeVisible();
   expect(directRow.getByText("11 Dec 2026 · Bank transfer")).toBeVisible();
-  expect(directRow.getByText("₦10,000.00")).toBeVisible();
+  expect(directRow.getByText("₦10,000.00").parentElement).toHaveTextContent("₦10,000.00 applied");
   expect(directRow.queryByRole("link")).not.toBeInTheDocument();
   expect(directRow.queryByText("Portal service fee:")).not.toBeInTheDocument();
   expect(mocks.action).not.toHaveBeenCalled();

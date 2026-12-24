@@ -93,12 +93,13 @@ export const streamWebsiteAsset = httpAction(async (ctx, request) => {
   try {input = await request.json();} catch {return denied();}
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1 || typeof (input as {assetId?: unknown}).assetId !== "string") return denied();
   try {
-    const access = await ctx.runQuery(internal.functions.sites.public.assetAtTime, {hostname, assetId: (input as {assetId: Id<"schoolSiteAssets">}).assetId, now: Date.now()});
+    const assetId = (input as {assetId: Id<"schoolSiteAssets">}).assetId;
+    const access = await ctx.runQuery(internal.functions.sites.public.assetAtTime, {hostname, assetId, now: Date.now()});
     if (!access) return denied();
     const blob = await ctx.storage.get(access.storageId);
     if (!blob || blob.size > MAX_BYTES || blob.type !== access.mediaType) return denied();
-    const finalAccess = await ctx.runQuery(internal.functions.sites.public.assetAtTime, {hostname, assetId: (input as {assetId: Id<"schoolSiteAssets">}).assetId, now: Date.now()});
-    if (!finalAccess || finalAccess.storageId !== access.storageId || finalAccess.mediaType !== access.mediaType) return denied();
+    const stillActive = await ctx.runQuery(internal.functions.sites.public.verifyAssetStillActive, {hostname, assetId, storageId: access.storageId, mediaType: access.mediaType, now: Date.now()});
+    if (!stillActive) return denied();
     return new Response(blob, {status: 200, headers: {"Content-Type":access.mediaType,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
   } catch (error) {
     if (isUnexpectedHttpActionError(error)) {

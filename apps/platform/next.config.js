@@ -13,6 +13,27 @@ const nextConfig = {
     "@school/ui",
     "better-auth",
   ],
+  experimental: {
+    optimizePackageImports: [
+      "@school/shared",
+      "@school/ui",
+      "lucide-react",
+      "@formkit/auto-animate",
+    ],
+  },
+  async headers() {
+    return [
+      {
+        source: "/:file(melo-favicon\\.png|apple-icon\\.png|favicon\\.ico)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 module.exports = withObservabilityNextConfig(nextConfig, { app: "platform" });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useMutation,useQuery } from "convex/react";
 import { Filter, Search } from "lucide-react";
@@ -37,10 +37,9 @@ export default function ArchivedRecordsPage() {
   const schoolId = workspaceAccess?.state === "ready"
     ? workspaceAccess.branch.schoolId as Id<"schools">
     : undefined;
-  const canManageAssetArchive = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "assets.archive.manage" } : "skip",
-  );
+  const canManageAssetArchive = workspaceAccess?.state === "ready"
+    ? hasEffectiveCapability(workspaceAccess, "assets.archive.manage")
+    : undefined;
   const archiveData = useQuery(
     "functions/academic/archiveRecords:listArchivedRecords" as never
   ) as ArchivedRecordsQueryResult | undefined;

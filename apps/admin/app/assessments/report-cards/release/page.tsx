@@ -4,34 +4,19 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import {
-  ArrowLeft,
-  Building2,
-  CalendarDays,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
-  History,
-  Info,
-  Target,
-  Users,
-} from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
-import { AdminSurface } from "@/components/ui/AdminSurface";
 import { ReportTypeSelect, useReportType } from "../components/ReportTypeSelect";
 import { ClassReleasePanel } from "./ClassReleasePanel";
 import { ReleasePauseControl } from "./ReleasePauseControl";
 
 type Selection = { sessionId: string; termId: string; classId: string };
 const pageSize = 24;
-const moreButton =
-  "mt-2 inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:opacity-50";
-const selectStyle =
-  "mt-1.5 block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400";
-
 function ReleasePageContent({
   schoolId,
   useDeepLink,
@@ -42,7 +27,9 @@ function ReleasePageContent({
   const params = useSearchParams();
   const { releaseKind, setReleaseKind } = useReportType();
   const router = useRouter();
+  const features = useAdminFeatures();
   const [resetRequired, setResetRequired] = useState(!useDeepLink);
+  const [showPicker, setShowPicker] = useState(false);
   const wrongBranch = !resetRequired && isDifferentClassBranch(params, schoolId);
   const context = useQuery(api.functions.academic.resultPublication.getReleaseContext, wrongBranch ? "skip" : { schoolId });
   const authorized = !wrongBranch && !!context && context.schoolId === schoolId;
@@ -132,7 +119,7 @@ function ReleasePageContent({
   if (wrongBranch || selected === null) return <UnavailableClassSelection href="/assessments/report-cards/release" />;
   if (!authorized || !context) {
     return (
-      <main className="py-6 text-sm font-medium text-slate-500" role="status">
+      <main className="py-6 text-sm font-medium text-ui-fg-muted" role="status">
         Loading release options...
       </main>
     );
@@ -172,307 +159,121 @@ function ReleasePageContent({
     list.status === "CanLoadMore" && (
       <button
         type="button"
-        className={moreButton}
+        className={`${workspaceControlClass} mt-2`}
         onClick={() => list.loadMore(pageSize)}
       >
         Load more {label}
       </button>
     );
 
+  const reportCardsHref = `/assessments/report-cards?${backToReportsParams}`;
+  const classSummary = selected && `${context.schoolName} · ${selected.session.name} · ${selected.term.name} · ${releaseKind === "midterm_ca" ? "Midterm / CA Report" : "Full-Term Report Card"}`;
+  const pickerOpen = !isCurrentTuple || showPicker;
+
   return (
-    <div className="min-h-full w-full bg-slate-50/40">
-      <main className="space-y-6 py-6 pb-20 text-slate-900 sm:pt-8">
-        {/* Page Header */}
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-2">
-            <nav
-              aria-label="Breadcrumb"
-              className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400"
-            >
-              <Link href="/admin/dashboard" className="transition hover:text-slate-900">
-                Admin
-              </Link>
-              <ChevronRight className="h-3 w-3 opacity-60" aria-hidden="true" />
-              <Link
-                href={`/assessments/report-cards?${backToReportsParams}`}
-                className="transition hover:text-slate-900"
-              >
-                Report Cards
-              </Link>
-              <ChevronRight className="h-3 w-3 opacity-60" aria-hidden="true" />
-              <span className="text-slate-900">Class Result Release</span>
-            </nav>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
-              Class result release
-            </h1>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              Certify each student&apos;s report, verify there are no uncertified live edits, then
-              release the reviewed class results to families.
-            </p>
+    <main className="min-w-0 space-y-4 pb-20 pt-6 text-ui-fg">
+      <PageHeader tone="first-bell" eyebrow={<><span>Academics</span><ChevronRight size={12} aria-hidden="true" /><Link href={reportCardsHref} className="hover:underline">Report Cards</Link></>}
+        title="Class result release" description="Publish certified reports to families. Certification alone doesn’t publish a report." />
+      <section aria-label="Class, period and school release status" className={`space-y-3 rounded-xl border border-ui-border p-3.5 sm:p-4 ${selected ? "border-l-4 border-l-ui-accent-fg bg-ui-surface-subtle" : "bg-ui-surface"}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            {selected && <p className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Class readiness</p>}
+            <h2 className="break-words text-lg font-extrabold">{selected ? selected.klass.name : "Choose a class and term"}</h2>
+            <p className="break-words text-xs font-semibold text-ui-fg-muted">{classSummary ?? context.schoolName}</p>
           </div>
-
-          {!unarchivedTuple && <Link
-            href={`/assessments/report-cards?${backToReportsParams}`}
-            className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 sm:self-auto"
-          >
-            <ArrowLeft className="h-4 w-4 text-slate-400" />
-            <span>Report cards</span>
-          </Link>}
-        </header>
-        {unarchivedTuple && <ClassWorkspaceContext selection={{ schoolId, ...selection }}
-          className={currentClass.name} termName={currentTerm.name} sessionName={currentSession.name} releaseKind={releaseKind} />}
-
-        {/* School release status control (compact bar when active, prominent alert when paused) */}
-        <ReleasePauseControl
-          schoolId={schoolId}
-          school={context.schoolName}
-          paused={context.releasesPaused}
-          reason={context.releasePauseReason}
-          updatedAt={context.releasePauseUpdatedAt}
-          canManage={context.canExclude}
-          transition={transitioning}
-          onTransition={setPauseTransition}
-        />
-
-        {/* Period & Class Selector */}
-        <AdminSurface
-          intensity="medium"
-          rounded="2xl"
-          className="border-slate-200/80 bg-white p-4 sm:p-5"
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-                <Building2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                School
-              </span>
-              <div className="flex min-h-11 items-center rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 text-sm font-semibold text-slate-800">
-                <span className="truncate">{context.schoolName}</span>
-              </div>
-            </div>
-
-            <div>
-              <label
-                className="flex items-center gap-1.5 text-xs font-bold text-slate-700"
-                htmlFor="release-session"
-              >
-                <CalendarDays className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                Session
-              </label>
-              <select
-                id="release-session"
-                className={selectStyle}
-                value={currentSession ? selection.sessionId : ""}
-                onChange={(e) =>
-                  navigate({ sessionId: e.target.value, termId: "", classId: "" })
-                }
-              >
+          <div className="flex flex-wrap items-center gap-2">
+            <ReleasePauseControl schoolId={schoolId} school={context.schoolName} paused={context.releasesPaused}
+              reason={context.releasePauseReason} updatedAt={context.releasePauseUpdatedAt} canManage={context.canExclude}
+              transition={transitioning} onTransition={setPauseTransition} />
+            {isCurrentTuple && <button type="button" className={workspaceControlClass} aria-expanded={pickerOpen}
+              aria-controls="release-picker" onClick={() => setShowPicker(value => !value)}>
+              {showPicker ? "Hide class and term picker" : "Change class or term"}
+            </button>}
+          </div>
+        </div>
+        <div id="release-picker" hidden={!pickerOpen}>
+          <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-ui-border pt-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="min-w-0">
+              <label htmlFor="release-session" className="mb-1 block text-xs font-bold">Session</label>
+              <select id="release-session" className={workspaceInputClass} value={currentSession ? selection.sessionId : ""}
+                onChange={event => navigate({ sessionId: event.target.value, termId: "", classId: "" })}>
                 <option value="">Select session</option>
-                {sessionOptions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                    {s.isArchived ? " (archived)" : !s.isActive ? " (inactive)" : ""}
-                  </option>
-                ))}
+                {sessionOptions.map(session => <option key={session.id} value={session.id}>
+                  {session.name}{session.isArchived ? " (archived)" : !session.isActive ? " (inactive)" : ""}
+                </option>)}
               </select>
               {loadMore(sessions, "sessions")}
             </div>
-
-            <div>
-              <label
-                className="flex items-center gap-1.5 text-xs font-bold text-slate-700"
-                htmlFor="release-term"
-              >
-                <Target className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                Term
-              </label>
-              <select
-                id="release-term"
-                className={selectStyle}
-                value={currentTerm ? selection.termId : ""}
-                disabled={!currentSession}
-                onChange={(e) => navigate({ ...selection, termId: e.target.value })}
-              >
+            <div className="min-w-0">
+              <label htmlFor="release-term" className="mb-1 block text-xs font-bold">Term</label>
+              <select id="release-term" className={workspaceInputClass} value={currentTerm ? selection.termId : ""}
+                disabled={!currentSession} onChange={event => navigate({ ...selection, termId: event.target.value })}>
                 <option value="">Select term</option>
-                {termOptions.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                    {t.isArchived ? " (archived)" : !t.isActive ? " (inactive)" : ""}
-                  </option>
-                ))}
+                {termOptions.map(term => <option key={term.id} value={term.id}>
+                  {term.name}{term.isArchived ? " (archived)" : !term.isActive ? " (inactive)" : ""}
+                </option>)}
               </select>
               {currentSession && loadMore(terms, "terms")}
             </div>
-
-            <div>
-              <label
-                className="flex items-center gap-1.5 text-xs font-bold text-slate-700"
-                htmlFor="release-class"
-              >
-                <Users className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                Class
-              </label>
-              <select
-                id="release-class"
-                className={selectStyle}
-                value={currentClass ? selection.classId : ""}
-                onChange={(e) => navigate({ ...selection, classId: e.target.value })}
-              >
+            <div className="min-w-0">
+              <label htmlFor="release-class" className="mb-1 block text-xs font-bold">Class</label>
+              <select id="release-class" className={workspaceInputClass} value={currentClass ? selection.classId : ""}
+                onChange={event => navigate({ ...selection, classId: event.target.value })}>
                 <option value="">Select class</option>
-                {classOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.isArchived ? " (archived)" : ""}
-                  </option>
-                ))}
+                {classOptions.map(klass => <option key={klass.id} value={klass.id}>
+                  {klass.name}{klass.isArchived ? " (archived)" : ""}
+                </option>)}
               </select>
               {loadMore(classes, "classes")}
             </div>
+            <ReportTypeSelect inToolbar />
           </div>
-        </AdminSurface>
-
-        <ReportTypeSelect />
-        {/* Primary Roster & Readiness Workspace */}
-        {!navigating && (canInspect || eligiblePeriod) ? (
-          <ClassReleasePanel
-            key={`${context.schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`}
-            releaseKind={releaseKind}
-            onSwitchToMidterm={() => setReleaseKind("midterm_ca")}
-            schoolId={schoolId}
-            selection={selection}
-            context={{
-              school: context.schoolName,
-              session: currentSession!.name,
-              term: currentTerm!.name,
-              klass: currentClass!.name,
-              canRelease: context.canRelease && !releasesPaused && !transitioning && eligiblePeriod,
-              canCancelScheduled: context.canPublishFinal ?? context.canRelease,
-              canExclude: context.canExclude && eligiblePeriod,
-              canReleaseIndividual: unarchivedTuple && context.canExclude && context.canRelease && !releasesPaused && !transitioning,
-              releasesPaused,
-              schoolTimezone: context.schoolTimezone,
-              defaultReleaseTime: context.defaultReleaseTime,
-              canRevokeRelease: context.canRevokeRelease,
-              canSendParentEmails: context.canSendParentEmails,
-            }}
-          />
-        ) : (
-          <AdminSurface
-            intensity="low"
-            rounded="2xl"
-            className="border-slate-200/80 bg-white p-6 sm:p-8"
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                <Info className="h-4 w-4" />
-              </div>
-              <p role="status" className="pt-1.5 text-sm font-medium text-slate-700">
-                {navigating || (hasTuple && selected === undefined)
-                  ? "Loading release options..."
-                  : hasTuple && !eligiblePeriod
-                    ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
-                    : "Select a session, term and class to review the roster."}
-              </p>
-            </div>
-          </AdminSurface>
-        )}
-
-        {/* Published Classes History */}
-        <section
-          className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-4"
-          aria-label="Published classes"
-        >
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-slate-400" aria-hidden="true" />
-              <h2 className="text-base font-extrabold tracking-tight text-slate-950">
-                Find a published class
-              </h2>
-              {releases.results.length > 0 && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
-                  {releases.results.length}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              Older published classes remain available to inspect, including archived sessions and
-              classes.
-            </p>
-          </div>
-
-          {releases.results.length > 0 ? (
-            <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {releases.results.map((r) => {
-                const isActiveRelease =
-                  r.sessionId === selection.sessionId &&
-                  r.termId === selection.termId &&
-                  r.classId === selection.classId;
-                return (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
-                        isActiveRelease
-                          ? "border-slate-900 bg-slate-900 text-white shadow-xs"
-                          : "border-slate-200 bg-slate-50/50 text-slate-800 hover:border-slate-300 hover:bg-white"
-                      }`}
-                      onClick={() =>
-                        navigate({
-                          sessionId: r.sessionId,
-                          termId: r.termId,
-                          classId: r.classId,
-                        })
-                      }
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        {r.status === "scheduled" ? (
-                          <Clock
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              isActiveRelease ? "text-amber-300" : "text-amber-600"
-                            }`}
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <CheckCircle2
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              isActiveRelease ? "text-emerald-300" : "text-emerald-600"
-                            }`}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="truncate">
-                          {r.label} /{" "}
-                          {r.status === "scheduled"
-                            ? `Scheduled ${new Date(r.scheduledFor ?? r.releasedAt).toLocaleDateString()}`
-                            : new Date(r.releasedAt).toLocaleDateString()}
-                        </span>
-                      </span>
-                      <ChevronRight
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          isActiveRelease ? "text-white/70" : "text-slate-400"
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : releases.status !== "LoadingFirstPage" ? (
-            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-3 text-xs font-medium text-slate-500">
-              No classes have been published for this school yet.
-            </p>
-          ) : null}
-
-          {releases.status === "LoadingFirstPage" && (
-            <p role="status" className="text-xs font-medium text-slate-500">
-              Loading published classes...
-            </p>
-          )}
+        </div>
+      </section>
+      {unarchivedTuple && <ClassWorkspaceContext selection={{ schoolId, ...selection }} tabsOnly
+        className={currentClass.name} termName={currentTerm.name} sessionName={currentSession.name} releaseKind={releaseKind} />}
+      {!navigating && (canInspect || eligiblePeriod) ? (
+        <ClassReleasePanel key={`${schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`}
+          releaseKind={releaseKind} onSwitchToMidterm={() => setReleaseKind("midterm_ca")} schoolId={schoolId} selection={selection}
+          context={{
+            school: context.schoolName, session: currentSession.name, term: currentTerm.name, klass: currentClass.name,
+            canRelease: context.canRelease && !releasesPaused && !transitioning && eligiblePeriod,
+            canCertify: features?.bulkCertification === true && (context.canPublishFinal ?? context.canRelease) && eligiblePeriod,
+            canReviewWaves: eligiblePeriod,
+            canCancelScheduled: context.canPublishFinal ?? context.canRelease,
+            canExclude: context.canExclude && eligiblePeriod,
+            canReleaseIndividual: unarchivedTuple && context.canExclude && context.canRelease && !releasesPaused && !transitioning,
+            releasesPaused,
+            schoolTimezone: context.schoolTimezone, defaultReleaseTime: context.defaultReleaseTime,
+            canRevokeRelease: context.canRevokeRelease, canSendParentEmails: context.canSendParentEmails,
+          }} />
+      ) : <p role="status" className="px-1 text-sm text-ui-fg-muted">
+        {navigating || (hasTuple && selected === undefined) ? "Loading release options..."
+          : hasTuple && !eligiblePeriod
+            ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
+            : "Select a session, term and class to review the roster."}
+      </p>}
+      <WorkspacePanel compact title="Find a published class" description="Review past releases or open a scheduled release.">
+        <div className="space-y-2 px-3.5 pb-3.5">
+          {releases.results.length > 0 ? <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {releases.results.map(row => {
+              const isSelected = row.sessionId === selection.sessionId && row.termId === selection.termId && row.classId === selection.classId;
+              return <li key={row.id}><button type="button" aria-pressed={isSelected}
+                className={`${workspaceControlClass} w-full !justify-between text-left aria-pressed:border-ui-accent-fg`}
+                onClick={() => { setShowPicker(false); navigate({ sessionId: row.sessionId, termId: row.termId, classId: row.classId }); }}>
+                <span className="min-w-0 break-words py-1">{row.label}<span className="block font-normal text-ui-fg-muted">
+                  {new Date(row.scheduledFor ?? row.releasedAt).toLocaleDateString()}
+                </span></span>
+                {row.status === "scheduled" && <StatusBadge label="Scheduled" tone="info" borderStyle="dashed" />}
+              </button></li>;
+            })}
+          </ul> : <p role="status" className="text-xs text-ui-fg-muted">
+            {releases.status === "LoadingFirstPage" ? "Loading class releases…" : "No published or scheduled classes yet."}
+          </p>}
           {loadMore(releases, "published classes")}
-        </section>
-      </main>
-    </div>
+        </div>
+      </WorkspacePanel>
+    </main>
   );
 }
 
@@ -492,7 +293,7 @@ function SelectedBranchReleasePage({ schoolId }: { schoolId: Id<"schools"> | nul
       useDeepLink={!branch.switched && (branch.schoolId === null || branch.schoolId === schoolId)}
     />
   ) : (
-    <main className="py-6 text-sm font-medium text-slate-500" role="status">
+    <main className="py-6 text-sm font-medium text-ui-fg-muted" role="status">
       Loading release options...
     </main>
   );
@@ -507,7 +308,7 @@ export default function ClassReleasePage() {
   return (
     <Suspense
       fallback={
-        <p role="status" className="py-6 text-sm font-medium text-slate-500">
+        <p role="status" className="py-6 text-sm font-medium text-ui-fg-muted">
           Loading release options...
         </p>
       }

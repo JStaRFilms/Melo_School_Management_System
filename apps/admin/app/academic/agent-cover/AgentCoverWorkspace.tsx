@@ -45,7 +45,12 @@ export function AgentCoverWorkspace({ scope }: { scope: ScheduleScope }) {
 }
 
 function ProposalRow({ scope, row, open }: { scope: ScheduleScope; row: Proposal; open: () => void }) {
-  const details = useQuery(proposals.getProposalDetails, { ...scope, proposalId: row._id });
+  const inlineDetails = row.details;
+  const fetchedDetails = useQuery(
+    proposals.getProposalDetails,
+    inlineDetails ? "skip" : { ...scope, proposalId: row._id },
+  );
+  const details = inlineDetails ?? fetchedDetails;
   const lesson = details?.lesson;
   return <WorkspaceQueueRow title={details ? proposalTitle(details.lesson) : "Loading lesson…"}
     detail={details && `${lesson ? `${formatDay(lesson.day, true)} · ${formatMinute(lesson.startMinute)} · ` : ""}${details.substituteName ?? "Substitute name unavailable"}`}

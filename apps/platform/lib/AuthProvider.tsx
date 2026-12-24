@@ -205,15 +205,19 @@ function AuthProviderWithConvex({ children }: { children: ReactNode }) {
 
   const isLoading = isPending || (Boolean(session?.user) && !hasResolvedMembership);
 
-  const value: AuthContextValue = {
-    session: mappedSession,
-    isLoading,
-    isAuthenticated: Boolean(mappedSession),
-    isPlatformAdmin,
-    signIn,
-    signOut,
-    error: authError ?? sessionError?.message ?? null,
-  };
+  const error = authError ?? sessionError?.message ?? null;
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session: mappedSession,
+      isLoading,
+      isAuthenticated: Boolean(mappedSession),
+      isPlatformAdmin,
+      signIn,
+      signOut,
+      error,
+    }),
+    [mappedSession, isLoading, isPlatformAdmin, signIn, signOut, error],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -229,15 +233,19 @@ function AuthProviderWithoutConvex({ children }: { children: ReactNode }) {
     return mappedSession?.user?.role === "platformAdmin";
   }, [mappedSession]);
 
-  const value: AuthContextValue = {
-    session: mappedSession,
-    isLoading: isPending,
-    isAuthenticated: Boolean(mappedSession),
-    isPlatformAdmin,
-    signIn,
-    signOut,
-    error: authError ?? sessionError?.message ?? null,
-  };
+  const error = authError ?? sessionError?.message ?? null;
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session: mappedSession,
+      isLoading: isPending,
+      isAuthenticated: Boolean(mappedSession),
+      isPlatformAdmin,
+      signIn,
+      signOut,
+      error,
+    }),
+    [mappedSession, isPending, isPlatformAdmin, signIn, signOut, error],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

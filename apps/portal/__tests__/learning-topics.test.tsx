@@ -33,7 +33,7 @@ it("filters the catalog without losing the selected child on topic links", () =>
     topic, { _id: "plants", title: "Parts of a plant", subjectName: "Science", level: "Primary 4" },
   ] });
   render(<LearningTopicsPage />);
-  expect(screen.getByText("Primary 4 A")).toBeVisible();
+  expect(screen.getByText("Approved topics for Primary 4 A.")).toBeVisible();
   const search = screen.getByRole("textbox", { name: "Search topics" });
   fireEvent.change(search, { target: { value: "mathematics" } });
   expect(screen.getByRole("link", { name: /Equivalent fractions/ })).toHaveAttribute("href", "/learning/topics/fractions?studentId=child");
@@ -47,11 +47,16 @@ it("filters the catalog without losing the selected child on topic links", () =>
 it("keeps approved materials and the scoped return link available when uploads are disabled", () => {
   mocks.useQuery.mockReturnValue(topicData);
   render(<TopicPage topicId="fractions" />);
+  expect(screen.getByRole("heading", { level: 1, name: "Equivalent fractions" })).toBeVisible();
+  expect(screen.getByText("Primary 4 · Primary 4 A")).toBeVisible();
+  expect(screen.getByText("Compare two fractions.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Back to topics" })).toHaveAttribute("href", "/learning/topics?studentId=child");
   expect(screen.getByRole("link", { name: "Open original file" })).toHaveAttribute("href", "/api/materials/worksheet?studentId=child");
   fireEvent.click(screen.getByText("Read text preview"));
   expect(screen.getByText("Fold the paper in half.")).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent("File uploads are currently unavailable.");
+  expect(screen.getByRole("status")).toHaveTextContent("Uploads are currently unavailable.");
+  expect(screen.getByText(/Your upload must be reviewed before it appears/)).toBeVisible();
+  expect(screen.queryByRole("textbox", { name: "Resource title" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Submit for review" })).toBeDisabled();
   expect(mocks.requestUpload).not.toHaveBeenCalled();
 });

@@ -2,7 +2,9 @@
 
 import mammoth from "mammoth";
 import JSZip from "jszip";
-import type { TextContent } from "pdfjs-dist/types/src/display/api";
+import { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { PDFPageProxy, TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import {
   MAX_KNOWLEDGE_MATERIAL_PDF_PAGES,
   assertPdfPageSelectionWithinLimit,
@@ -63,7 +65,7 @@ type TextQuality = {
 };
 
 type PdfParserOutcome =
-  | { kind: "success"; text: string; pages: Array<{ pageNumber: number; text: string }>; quality: TextQuality; pageCount: number }
+  | { kind: "success"; text: string; pages: Array<{ pageNumber: number; text: string }>; quality: TextQuality; pageCount: number; truncated: boolean }
   | { kind: "page_limit"; pageCount: number; maxPdfPages: number }
   | { kind: "error"; pageCount: number; errorMessage: string };
 
@@ -167,13 +169,46 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () =>
   });
 }
 
+async function getPdfLayoutText(page: PDFPageProxy, limit: number) {
+  const reader = page.streamTextContent().getReader();
+  let result = "";
+  let previous: TextItem | undefined;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return { text: result.trim(), truncated: false };
+      const { items }: TextContent = value;
+      for (const item of items) {
+        if (!("str" in item)) continue;
+        if (previous && !previous.hasEOL) {
+          const sameLine = Math.abs(item.transform[5] - previous.transform[5]) < Math.max(2, previous.height / 2);
+          const gap = item.transform[4] - previous.transform[4] - previous.width;
+          result += sameLine ? (gap > Math.max(8, previous.height) ? "\t" : " ") : "\n";
+        }
+        result += item.str + (item.hasEOL ? "\n" : "");
+        if (result.length > limit) {
+          await reader.cancel();
+          return { text: result.slice(0, limit).trim(), truncated: true };
+        }
+        previous = item;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function parsePdfBuffer(buffer: Buffer, options: {
   timeoutMs: number;
   selectedPageNumbers?: number[];
   maxPdfPages?: number;
+  layoutTextLimit?: number;
 }): Promise<PdfParserOutcome> {
   const { getDocument } = await getPdfJsModule();
-  const loadingTask = getDocument({ data: new Uint8Array(buffer) });
+  const loadingTask = getDocument({
+    data: new Uint8Array(buffer),
+    ...(options.layoutTextLimit !== undefined && { isEvalSupported: false, stopAtErrors: true, verbosity: 0 }),
+  });
   const timeoutMs = options.timeoutMs;
   const startedAt = Date.now();
 
@@ -212,6 +247,8 @@ async function parsePdfBuffer(buffer: Buffer, options: {
     const pages: Array<{ pageNumber: number; text: string }> = [];
     const pagesToRead = selectedPageNumbers ?? Array.from({ length: pageCount }, (_, index) => index + 1);
     const failedPageNumbers: number[] = [];
+    let truncated = false;
+    let remainingChars = options.layoutTextLimit;
     for (const pageNumber of pagesToRead) {
       if (remainingTimeoutMs() <= 1) {
         return {
@@ -228,17 +265,20 @@ async function parsePdfBuffer(buffer: Buffer, options: {
           () => undefined,
           `PDF page ${pageNumber} loading timed out`
         );
-        const textContent = await withTimeout(
-          page.getTextContent(),
+        const layout = await withTimeout(
+          remainingChars === undefined
+            ? page.getTextContent().then((content) => ({ text: getTextFromContent(content), truncated: false }))
+            : getPdfLayoutText(page, remainingChars),
           Math.min(DEFAULT_PDF_PAGE_TEXT_TIMEOUT_MS, remainingTimeoutMs()),
           () => undefined,
           `PDF page ${pageNumber} text extraction timed out`
         );
-        const pageText = getTextFromContent(textContent);
-        if (pageText) {
-          pageTexts.push(pageText);
-          pages.push({ pageNumber, text: pageText });
+        if (layout.text) {
+          pageTexts.push(layout.text);
+          pages.push({ pageNumber, text: layout.text });
+          if (remainingChars !== undefined) remainingChars -= layout.text.length;
         }
+        if (layout.truncated) { truncated = true; break; }
       } catch {
         failedPageNumbers.push(pageNumber);
       }
@@ -253,7 +293,7 @@ async function parsePdfBuffer(buffer: Buffer, options: {
     }
 
     const quality = evaluateTextQuality(pageTexts.join("\n\n"));
-    return { kind: "success", text: quality.normalizedText, pages, quality, pageCount };
+    return { kind: "success", text: quality.normalizedText, pages, quality, pageCount, truncated };
   } catch (error) {
     const message = error instanceof Error ? error.message : "PDF parsing failed";
     return { kind: "error", pageCount: 0, errorMessage: message };
@@ -313,6 +353,70 @@ async function extractDocxText(buffer: Buffer) {
     "DOCX text extraction timed out"
   );
   return normalizeKnowledgeMaterialText(result.value);
+}
+
+/** Preserve only structural tags, never HTML attributes, links or images. The result is model input, not markup for the UI. */
+async function extractDocxLayout(buffer: Buffer) {
+  const deadline = Date.now() + DEFAULT_OFFICE_PARSE_TIMEOUT_MS;
+  const zip = await loadBoundedOfficeZip(buffer);
+  const document = zip.files["word/document.xml"];
+  const manifest = zip.files["[Content_Types].xml"];
+  if (!document || !manifest) throw new Error("Missing DOCX document parts");
+
+  // Check actual inflated bytes, not just sizes declared by the archive.
+  const remaining = () => Math.max(1, deadline - Date.now());
+  const signal = AbortSignal.timeout(remaining());
+  let total = 0;
+  for (const entry of Object.values(zip.files)) {
+    if (entry.dir) continue;
+    let size = 0;
+    const limit = entry === document ? MAX_DOCX_DOCUMENT_XML_BYTES : MAX_OFFICE_TOTAL_UNCOMPRESSED_BYTES;
+    await pipeline(entry.nodeStream(), new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        total += chunk.length;
+        size += chunk.length;
+        done(total > MAX_OFFICE_TOTAL_UNCOMPRESSED_BYTES || size > limit ? new Error("Expanded DOCX limit exceeded") : undefined);
+      },
+    }), { signal });
+  }
+
+  const contentTypes = await withTimeout(manifest.async("string"), remaining(), () => undefined, "DOCX manifest timed out");
+  if (!contentTypes.includes("application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")) {
+    throw new Error("File is not a DOCX document");
+  }
+  const { value } = await withTimeout(mammoth.convertToHtml({ buffer }, {
+    includeEmbeddedStyleMap: false,
+    externalFileAccess: false,
+    convertImage: mammoth.images.imgElement(async () => ({ src: "" })),
+  }), remaining(), () => undefined, "DOCX text extraction timed out");
+  return decodeXmlEntities(value
+    .replace(/<h[1-6]\b[^>]*>/gi, "\n# ")
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<br\s*\/?>|<\/(?:p|h[1-6]|tr)>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, "\t")
+    .replace(/<[^>]*>/g, ""))
+    .replace(/\n+\t/g, "\t")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export async function extractInstructionTemplateLayout(buffer: Buffer, format: "docx" | "pdf", maxPdfPages: number, maxText: number) {
+  if (format === "docx") {
+    const fullText = await extractDocxLayout(buffer);
+    const text = fullText.slice(0, maxText);
+    // Blank forms contain headings more often than full sentences.
+    return { kind: "text" as const, text: isLikelyReadableKnowledgeMaterialText(text) ? text : "", missingPages: false, truncated: fullText.length > maxText };
+  }
+  const pdf = await parsePdfBuffer(buffer, { timeoutMs: 12_000, maxPdfPages, layoutTextLimit: maxText });
+  if (pdf.kind === "page_limit") return { kind: "page_limit" as const };
+  if (pdf.kind === "error") return { kind: "parse_error" as const };
+  const text = pdf.quality.readable ? pdf.pages.map(({ pageNumber, text }) => `[Page ${pageNumber}]\n${text}`).join("\n\n") : "";
+  return {
+    kind: "text" as const,
+    text: text.slice(0, maxText),
+    missingPages: !pdf.truncated && pdf.pages.length < pdf.pageCount,
+    truncated: pdf.truncated || text.length > maxText,
+  };
 }
 
 function decodeXmlEntities(value: string) {

@@ -116,34 +116,6 @@ describe("Student Photo Upload & Controls", () => {
     expect(mockSave).not.toHaveBeenCalled();
   });
 
-  it("StudentPhotoPanel renders upload controls and does NOT show unavailable notice when uploadAvailable=true", () => {
-    render(
-      <StudentPhotoPanel
-        name="John Doe"
-        uploadAvailable={true}
-        previewUrl={null}
-        onPhotoChange={vi.fn()}
-        onRemovePhoto={vi.fn()}
-      />,
-    );
-
-    expect(screen.queryByText(/Photo upload unavailable/i)).toBeNull();
-    expect(screen.getByText("Upload Photo")).toBeDefined();
-  });
-
-  it("StudentPhotoPanel shows unavailable notice when uploadAvailable=false", () => {
-    render(
-      <StudentPhotoPanel
-        name="John Doe"
-        uploadAvailable={false}
-        previewUrl={null}
-        onPhotoChange={vi.fn()}
-        onRemovePhoto={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText(/Photo upload unavailable/i)).toBeDefined();
-  });
 
   it("persisted photos without local source file do NOT show clear/remove trash button", () => {
     render(

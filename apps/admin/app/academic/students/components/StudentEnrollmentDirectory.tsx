@@ -1,21 +1,22 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { usePaginatedQuery } from "convex/react";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { FunctionArgs } from "convex/server";
 import { ChevronRight, Search } from "lucide-react";
-import { workspaceInputClass } from "@school/ui";
+import { WorkspacePanel, workspaceInputClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import { LifecycleLoadMore } from "@/components/lifecycle/LifecycleHistory";
 import { personInitials } from "./studentEditorStyles";
 import type { ClassSummary } from "./types";
+import { useStudentListValue } from "../student-list-state";
 
 type Status = FunctionArgs<
   typeof api.functions.academic.studentEnrollment.listStudentEnrollmentDirectory
 >["status"];
 
-const STATUS_OPTIONS: Array<{ value: Status; label: string }> = [
+export const STATUS_OPTIONS: Array<{ value: Status; label: string }> = [
   { value: "active", label: "Active" },
   { value: "suspended", label: "Suspended" },
   { value: "withdrawn", label: "Withdrawn" },
@@ -43,7 +44,7 @@ export function StudentEnrollmentDirectory({
   /** The class and session the editor was opened from, when known. */
   context?: string;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useStudentListValue("directory-search");
   const directory = usePaginatedQuery(
     api.functions.academic.studentEnrollment.listStudentEnrollmentDirectory,
     { schoolId, status },
@@ -57,13 +58,8 @@ export function StudentEnrollmentDirectory({
   const classNames = new Map(classes?.map(item => [item._id, item.name]));
 
   return (
-    <section aria-label="Student directory" className="min-w-0 overflow-hidden rounded-xl border border-ui-border bg-ui-surface">
+    <WorkspacePanel title="Student directory" description={context} action={action} compact stackActionOnMobile>
       <div className="space-y-3 p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-extrabold leading-tight tracking-[-.04em] text-ui-fg">Student directory</h2>
-          {action}
-        </div>
-        {context && <p className="text-xs font-semibold text-ui-fg-muted">{context}</p>}
         <label className="block space-y-1">
           <span className="block text-xs font-extrabold text-ui-fg">Find a student</span>
           <div className="relative">
@@ -151,6 +147,6 @@ export function StudentEnrollmentDirectory({
           />
         </div>
       )}
-    </section>
+    </WorkspacePanel>
   );
 }

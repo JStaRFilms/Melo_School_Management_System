@@ -1,6 +1,6 @@
 import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import { query } from "../../_generated/server";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { v } from "convex/values";
 import { ConvexError } from "convex/values";
 import {
@@ -184,7 +184,7 @@ export const getTeacherAssignableSubjectsByClass = query({
       ]);
 
       const subjects = await Promise.all(
-        classOfferings.map((offering: any) => ctx.db.get(offering.subjectId))
+        (classOfferings as Doc<"classSubjects">[]).filter(offering => !offering.inactive).map(offering => ctx.db.get(offering.subjectId))
       );
 
       return subjects

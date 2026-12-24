@@ -3,7 +3,7 @@
 import { useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { ConnectionIndicator, PageHeader, StandaloneRoleWorkspace, WorkspacePriority, workspacePrimaryClass } from "@school/ui";
+import { ConnectionIndicator, PageHeader, StandaloneRoleWorkspace, workspacePrimaryClass } from "@school/ui";
 import { deriveSchoolTheme, getWorkspaceCapabilityDenial, getWorkspaceModuleDenial, MELO_BRAND_PALETTE } from "@school/shared";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -45,9 +45,8 @@ function AuthorizedOps() {
 function PurchaseLog({ schoolId }: { schoolId: Id<"schools"> }) {
   const [logging, setLogging] = useState(false);
   return <div className="grid min-w-0 gap-3">
-    <PageHeader tone="first-bell" eyebrow="Operations" title="Purchases" />
-    <WorkspacePriority compact title="Record what was bought" description="Check the supplier, prices and receipt reference before submitting."
-      action={<button type="button" aria-haspopup="dialog" className={workspacePrimaryClass} onClick={() => setLogging(true)}>Log purchase</button>} />
+    <PageHeader tone="first-bell" eyebrow="Operations" title="Purchase log" description="Record purchases and send them for review."
+      actions={<button type="button" aria-haspopup="dialog" className={workspacePrimaryClass} onClick={() => setLogging(true)}>Log a purchase</button>} />
     <PurchaseList schoolId={schoolId} />
     {logging && <LogPurchase schoolId={schoolId} onClose={() => setLogging(false)} />}
   </div>;

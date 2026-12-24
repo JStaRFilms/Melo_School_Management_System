@@ -15,6 +15,7 @@ import {
   type DocumentMetadata,
 } from "@school/convex/functions/admissions/refs";
 import { admissionsAdminErrorMessage } from "../admissions-errors";
+import { applicationStatus } from "../admissions-model";
 import { admissionsPath, validatedWaitlistReturn } from "../capacity/navigation";
 import { DecisionWorkflowSection } from "./DecisionWorkflowSection";
 export { admissionsAdminErrorMessage } from "../admissions-errors";
@@ -37,17 +38,6 @@ function reserveDocumentWindow() {
   const openedWindow = window.open("about:blank", "_blank");
   if (openedWindow) openedWindow.opener = null;
   return openedWindow;
-}
-
-function detailStateTone(state: string) {
-  switch (state) {
-    case "accepted": return "success";
-    case "rejected": return "error";
-    case "under_review":
-    case "changes_requested": return "warning";
-    case "waitlisted": return "info";
-    default: return "neutral";
-  }
 }
 
 export function ApplicationDetail({ publicId, returnTo }: { publicId: string; returnTo?: string }) {
@@ -78,7 +68,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   const admissionNumbering = useQuery(getAdmissionNumberPolicyRef, schoolId && selectedConversionClass ? { schoolId, level: selectedConversionClass.level } : "skip");
   const reveal = useMutation(revealSensitiveApplicationDetailRef), requestChanges = useMutation(requestChangesRef), convert = useMutation(executeAcceptedConversionRef);
   const [sensitive, setSensitive] = useState<{ answers: Array<{ fieldKey: string; valueType: string; serializedValue: string; dataClass: string }>; documents: DocumentMetadata[] } | null>(null);
-  const [feedback, setFeedback] = useState("Sensitive details are hidden by default.");
+  const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedFields, setSelectedFields] = useState<string[]>([]), [selectedRequirements, setSelectedRequirements] = useState<Id<"admissionsDocumentRequirements">[]>([]);
   const [correctionReason, setCorrectionReason] = useState(""), [correctionMessage, setCorrectionMessage] = useState("");
@@ -108,27 +98,36 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   const manualNumberingReady = Boolean(admissionNumber.trim()) && (!numberingPolicyConfigured || (canOverrideNumber && overrideReason.trim().length >= 8 && overrideConfirmed && keepCounterConfirmed));
   const automaticNumberingReady = numberingPolicyConfigured && !admissionNumber.trim() && Boolean(admissionNumbering?.preview && admissionNumbering.formatVersion && admissionNumbering.counter && admissionNumbering.activeSessionId && admissionNumbering.resetPeriod);
   const conversionNumberingReady = admissionNumbering !== undefined && (manualNumberingReady || automaticNumberingReady);
-  if (resolved === null) return <main className="p-6"><PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" title="Application unavailable" description="The reference was not found or is outside this school." /><Link className={secondaryButtonClass} href={backToWaitlist ?? admissionsPath}>{backToWaitlist ? "Back to waitlist" : "Return to admissions"}</Link></main>;
-  if (!detail || !workflow || !decisionWorkflow || !resolved || !schoolId) return <main className="p-6"><p role="status">Loading application…</p></main>;
+  const returnLink = <Link className={secondaryButtonClass} href={backToWaitlist ?? admissionsPath}>
+    {backToWaitlist ? "Back to waitlist" : "Back to application queue"}
+  </Link>;
+  if (resolved === null) return <main className={workspaceContentClass}><PageHeader tone="first-bell" title="Application unavailable" description="The reference was not found or is outside this school." actions={returnLink} /></main>;
+  if (!detail || !workflow || !decisionWorkflow || !resolved || !schoolId) return <main className={workspaceContentClass}><p role="status" className="text-sm text-ui-fg-muted">Loading application…</p></main>;
   const documents = [...detail.documents, ...(sensitive?.documents ?? [])];
+  const applicantName = [detail.profile.firstName, detail.profile.middleName, detail.profile.lastName].filter(Boolean).join(" ");
   return <main className={workspaceContentClass}>
-    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Admissions / Applications" title={`Application ${detail.context.publicId}`} description={`Submitted version ${detail.context.currentRevision}`} actions={<Link className={secondaryButtonClass} href={backToWaitlist ?? admissionsPath}>{backToWaitlist ? "Back to waitlist" : "Queue"}</Link>} />
-    <div role="status" aria-live="polite" className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3.5 py-2.5 text-sm font-medium text-ui-fg shadow-sm">
+    <PageHeader tone="first-bell" className="[&_h1]:break-words [&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Admissions / Applications" title={applicantName || "Application"} description={ready?.branch.name} actions={<>
+      {returnLink}
+      {canManage && <Link className={secondaryButtonClass} href={`${admissionsPath}?view=campaigns`}>Campaigns and forms</Link>}
+    </>} />
+    <p role="status" className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3.5 py-2.5 text-sm font-medium text-ui-fg empty:sr-only">
       {feedback}
-    </div>
+    </p>
     <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
-        <WorkspacePanel compact title="Submitted application"
-          action={<StatusBadge label={statusLabel(detail.context.state)} tone={detailStateTone(detail.context.state)} borderStyle={detail.context.state === "waitlisted" ? "dashed" : "solid"} className="capitalize" />}>
+        <WorkspacePanel compact title="Submitted application" action={<StatusBadge {...applicationStatus(detail.context.state)} />}>
           <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
+          <div>
+            <p className="break-words text-sm font-bold text-ui-fg">{detail.context.publicId}{detail.requestedEntryLabel ? ` · ${detail.requestedEntryLabel}` : ""}</p>
+            <p className="mt-1 text-sm text-ui-fg-muted">Version {detail.context.currentRevision} · Submitted {new Date(detail.context.submittedAt).toLocaleString()}</p>
+          </div>
           <p className="text-sm text-ui-fg-muted">
-            Submitted {new Date(detail.context.submittedAt).toLocaleString()} by {detail.context.signerName} ({detail.context.signerRelationship}). Declaration accepted {new Date(detail.context.declarationAcceptedAt).toLocaleString()}.
+            Submitted by {detail.context.signerName} ({detail.context.signerRelationship}). Declaration accepted {new Date(detail.context.declarationAcceptedAt).toLocaleString()}.
           </p>
           <dl className="grid gap-3 sm:grid-cols-2">
-            <Fact label="Applicant" value={`${detail.profile.firstName} ${detail.profile.middleName ?? ""} ${detail.profile.lastName}`.replace(/\s+/g, " ")} />
             <Fact label="Date of birth" value={new Date(detail.profile.dateOfBirth).toLocaleDateString(undefined, { timeZone: "UTC" })} />
             <Fact label="Primary contact" value={`${detail.primaryContact.fullName} · ${detail.primaryContact.relationship}`} />
-            <Fact label="Requested entry" value={detail.requestedEntryLabel ?? "Not supplied"} />
+            {!detail.requestedEntryLabel && <Fact label="Requested entry" value="Not supplied" />}
           </dl>
           <div className="border-t border-ui-border pt-3">
             <AnswerList title="Application answers" answers={detail.answers} />
@@ -168,14 +167,14 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
         {canReviewDocuments && ["submitted", "under_review"].includes(detail.context.state) ? <WorkspacePanel compact title="Request corrections">
           <div className="border-t border-ui-border p-3 sm:p-4">
           <form className="space-y-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); void run("Correction request", () => requestChanges({ schoolId, applicationId: resolved.applicationId, fieldKeys: selectedFields, requirementIds: selectedRequirements, reasonCode: correctionReason, guardianMessage: correctionMessage })); }}>
-            <p className="text-xs text-ui-fg-muted">Select fields or documents requiring correction, specify the reason, and provide an explanatory message.</p>
+            <p className="text-xs text-ui-fg-muted">Choose what needs correcting and explain the changes to the parent or guardian.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {workflow.fieldKeys.map((key) => <Check key={key} label={`Field: ${key}`} checked={selectedFields.includes(key)} onChange={(checked) => setSelectedFields((current) => checked ? [...current, key] : current.filter((item) => item !== key))} />)}
               {workflow.requirements.map((item) => <Check key={item.requirementId} label={`Document: ${item.label}`} checked={selectedRequirements.includes(item.requirementId)} onChange={(checked) => setSelectedRequirements((current) => checked ? [...current, item.requirementId] : current.filter((id) => id !== item.requirementId))} />)}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-ui-fg">Reason code<input required maxLength={100} className={`${inputClass} mt-1`} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label>
-              <label className="block text-xs font-semibold text-ui-fg">Guardian-safe message<textarea required maxLength={1000} className={`${inputClass} mt-1 min-h-20`} value={correctionMessage} onChange={(event) => setCorrectionMessage(event.target.value)} /></label>
+              <label className="block text-xs font-semibold text-ui-fg">Reason<input required maxLength={100} className={`${inputClass} mt-1`} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label>
+              <label className="block text-xs font-semibold text-ui-fg">Message to parent or guardian<textarea required maxLength={1000} className={`${inputClass} mt-1 min-h-20`} value={correctionMessage} onChange={(event) => setCorrectionMessage(event.target.value)} /></label>
             </div>
             <button className={buttonClass} disabled={busy || (!selectedFields.length && !selectedRequirements.length)}>Request corrections</button>
           </form>

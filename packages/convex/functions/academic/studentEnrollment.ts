@@ -160,8 +160,9 @@ async function findStudentsByAdmissionNumber(
 ) {
   return await ctx.db
     .query("students")
-    .withIndex("by_school", (q: any) => q.eq("schoolId", schoolId))
-    .filter((q: any) => q.eq(q.field("admissionNumber"), admissionNumber))
+    .withIndex("by_school_and_admission_number", (q) =>
+      q.eq("schoolId", schoolId).eq("admissionNumber", admissionNumber),
+    )
     .collect();
 }
 
@@ -1252,7 +1253,7 @@ async function reconcileActiveSessionSubjectSelections(
 
   const targetSubjectIds = new Set(
     targetOfferings
-      .filter((offering) => offering.schoolId === args.schoolId)
+      .filter((offering) => offering.schoolId === args.schoolId && !offering.inactive)
       .map((offering) => String(offering.subjectId)),
   );
   const now = Date.now();
@@ -1641,7 +1642,7 @@ export const getStudentRecordSubjects = query({
     const offerings = own.length === 0 && currentClass === selectedClass
       ? await ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", selectedClass)).take(201) : [];
     if (offerings.length > 200) throw new ConvexError("Too many class subjects to display.");
-    const subjects = await Promise.all([...new Set((own.length ? own : offerings.filter(row => row.schoolId === schoolId)).map(row => row.subjectId))]
+    const subjects = await Promise.all([...new Set((own.length ? own : offerings.filter(row => row.schoolId === schoolId && !row.inactive)).map(row => row.subjectId))]
       .map(id => ctx.db.get("subjects", id)));
     return {
       subjects: subjects.flatMap(subject => subject?.schoolId === schoolId && !subject.isArchived
@@ -2366,6 +2367,7 @@ async function listActiveSubjectIdsForClass(
   const seen = new Set<string>();
 
   for (const offering of offerings) {
+    if (offering.inactive) continue;
     const subject = await ctx.db.get(offering.subjectId);
     const subjectKey = String(offering.subjectId);
     if (
@@ -2944,8 +2946,9 @@ export const setStudentSubjectSelections = mutation({
       .collect();
 
     const offeredSubjectIds = new Set(
-      classOfferings.map((o) => String(o.subjectId)),
+      classOfferings.filter(offering => !offering.inactive).map(offering => String(offering.subjectId)),
     );
+    const inactiveSubjectIds = new Set(classOfferings.filter(offering => offering.inactive).map(offering => offering.subjectId));
 
     const [existingSelections, aggregations, existingOptOuts] =
       await Promise.all([
@@ -3001,9 +3004,9 @@ export const setStudentSubjectSelections = mutation({
       subjectIdsToSave.push(subjectId);
     }
 
-    // Remove existing selections for this student/class/session
+    // Preserve historical selections for offerings hidden from the active grid.
     for (const selection of existingSelections) {
-      await ctx.db.delete(selection._id);
+      if (!inactiveSubjectIds.has(selection.subjectId)) await ctx.db.delete(selection._id);
     }
 
     const selectedSubjectIdSet = new Set(
@@ -3223,7 +3226,7 @@ export const getClassStudentSubjectMatrix = query({
       .collect();
 
     const subjects = (await Promise.all(
-      [...new Set(offerings.map(offering => offering.subjectId))].map(id => ctx.db.get(id)),
+      [...new Set(offerings.filter(offering => !offering.inactive).map(offering => offering.subjectId))].map(id => ctx.db.get(id)),
     )).flatMap(subject => subject?.schoolId === schoolId && !subject.isArchived ? [{
       _id: subject._id, name: normalizeHumanName(subject.name), code: subject.code,
     }] : []);

@@ -35,10 +35,10 @@ export default function AuditPage() {
       ? (workspaceAccess.branch.schoolId as Id<"schools">)
       : undefined;
 
-  const allowed = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "audit.branch.view" } : "skip",
-  );
+  const allowed =
+    workspaceAccess?.state === "ready"
+      ? hasEffectiveCapability(workspaceAccess, "audit.branch.view")
+      : undefined;
   return (
     <main className={workspaceContentClass}>
       <PageHeader tone="first-bell" eyebrow="Operations / Audit" title="Audit explorer" description="Search recorded events and review changes and leadership alerts." />

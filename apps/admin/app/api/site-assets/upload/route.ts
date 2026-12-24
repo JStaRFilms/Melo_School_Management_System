@@ -4,6 +4,7 @@ import { encodeSiteUploadMetadata, readSiteUploadMetadata } from "@school/shared
 export const runtime = "nodejs";
 const kinds = new Set(["logo", "favicon", "hero", "gallery", "staff", "facility", "social_share"]);
 const types = new Set(["image/png", "image/jpeg"]);
+const MAX_UPLOAD_BYTES = 5_000_000;
 const denied = (status: number) => Response.json({ error: "Upload unavailable" }, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
@@ -18,16 +19,45 @@ export async function POST(request: Request) {
   const metadata = readSiteUploadMetadata(request.headers);
   const type = request.headers.get("content-type") ?? "";
   const length = Number(request.headers.get("content-length"));
-  if (!/^[a-zA-Z0-9_-]{8,100}$/.test(schoolId) || !kinds.has(kind) || !types.has(type) || !metadata || !Number.isSafeInteger(length) || length < 12 || length > 5_000_000) return denied(400);
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength !== length) return denied(400);
+  if (!/^[a-zA-Z0-9_-]{8,100}$/.test(schoolId) || !kinds.has(kind) || !types.has(type) || !metadata || !Number.isSafeInteger(length) || length < 12 || length > MAX_UPLOAD_BYTES) return denied(400);
+  if (!request.body) return denied(400);
+  let streamedBytes = 0;
+  const boundedBody = request.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        streamedBytes += chunk.byteLength;
+        if (streamedBytes > length || streamedBytes > MAX_UPLOAD_BYTES) {
+          controller.error(new Error("Upload byte limit exceeded"));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+      flush(controller) {
+        if (streamedBytes !== length) {
+          controller.error(new Error("Upload byte length mismatch"));
+        }
+      },
+    }),
+  );
   try {
-    const encoded = encodeSiteUploadMetadata(metadata.fileName,metadata.altText);
-    const upstream = await fetch(`${site}/sites/asset-upload`, {
-      method: "POST", cache: "no-store", signal: AbortSignal.timeout(20_000),
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": type, "Content-Length": String(length), "X-Site-School": schoolId, "X-Site-Kind": kind, ...encoded, "X-Site-Decorative": request.headers.get("x-site-decorative") === "true" ? "true" : "false" },
-      body: bytes,
-    });
+    const encoded = encodeSiteUploadMetadata(metadata.fileName, metadata.altText);
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": type,
+        "Content-Length": String(length),
+        "X-Site-School": schoolId,
+        "X-Site-Kind": kind,
+        ...encoded,
+        "X-Site-Decorative": request.headers.get("x-site-decorative") === "true" ? "true" : "false",
+      },
+      body: boundedBody,
+      duplex: "half",
+    };
+    const upstream = await fetch(`${site}/sites/asset-upload`, init);
     if (!upstream.ok) return denied(upstream.status >= 500 ? 502 : upstream.status);
     const result: unknown = await upstream.json();
     if (!result || typeof result !== "object" || !("assetId" in result) || typeof result.assetId !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(result.assetId)) return denied(502);

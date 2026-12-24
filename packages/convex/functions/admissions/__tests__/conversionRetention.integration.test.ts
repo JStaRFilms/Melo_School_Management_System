@@ -629,7 +629,7 @@ it("advances a persisted retention cursor fairly across equally-timestamped bloc
   expect(job?.cursor).toContain("creationTime");
 });
 
-it("continues retention work immediately until all due documents in the batch are inspected", async () => {
+it("batches up to 25 due documents per job invocation and continues immediately when more remain", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-13T03:00:00.000Z"));
   const f = await fixture();
@@ -638,9 +638,18 @@ it("continues retention work immediately until all due documents in the batch ar
   await f.t.run((ctx) => ctx.db.patch(f.applicationId, { state: "rejected", terminalOutcomeAt: terminalAt, retentionPolicyId: policy.policyId, currentDecisionId: undefined }));
   const first = await addRetentionDocument(f, { key: "continued-one" });
   const second = await addRetentionDocument(f, { key: "continued-two" });
-  expect(await f.t.mutation(processRetentionCleanupRef, { limit: 25 })).toMatchObject({ inspected: 1, archived: 1 });
+  expect(await f.t.mutation(processRetentionCleanupRef, { limit: 1 })).toMatchObject({ inspected: 1, archived: 1 });
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.t.run(async (ctx) => Promise.all([ctx.db.get(first.documentId), ctx.db.get(second.documentId)]))).toMatchObject([{ state: "archived" }, { state: "archived" }]);
+
+  const third = await addRetentionDocument(f, { key: "batched-one" });
+  const fourth = await addRetentionDocument(f, { key: "batched-two" });
+  await f.t.run(async (ctx) => {
+    const job = await ctx.db.query("admissionsRetentionJobs").withIndex("by_school_and_policy_key", (q) => q.eq("schoolId", f.schoolId).eq("policyKey", "document_cleanup")).order("desc").first();
+    if (job) await ctx.db.patch(job._id, { scheduledAt: Date.now(), cursor: JSON.stringify({ stateIndex: 0, updatedAt: 0 }) });
+  });
+  expect(await f.t.mutation(processRetentionCleanupRef, { limit: 25 })).toMatchObject({ archived: 2 });
+  expect(await f.t.run(async (ctx) => Promise.all([ctx.db.get(third.documentId), ctx.db.get(fourth.documentId)]))).toMatchObject([{ state: "archived" }, { state: "archived" }]);
   vi.useRealTimers();
 });
 

@@ -78,17 +78,17 @@ Each run writes a unique folder under `.qa/runs/<run-id>/` with `result.json`, `
 
 Use `qa:evidence` for reviewed synthetic PNGs and GIFs that can be public. It uploads to the `melo-pr-evidence` Cloudflare R2 bucket served at `files.jstarstudios.com`—avoiding Git repository bloat while working from any machine. Anyone with an image URL can view it, even on a private PR; never upload copied-data Preview or production captures.
 
-1. Run the changed user flow in isolated QA from a clean checkout matching the PR's full head SHA. Review `index.html`, every screenshot, and every GIF for real school data, credentials, or unintended records.
-2. Copy only the reviewed PNGs/GIFs into `.qa/runs/<run-id>/approved/` keeping their original filenames. Never stage traces, raw `.webm` recordings, logs, or session data.
-3. Inspect the local upload plan first, then publish (add `--comment` to upsert an idempotent `<!-- melo-qa-evidence -->` PR comment via `gh`):
+1. Review `index.html`, every screenshot, and every GIF for real school data, credentials, or unintended records.
+2. Commit, push and open the PR, then publish:
 
    ```sh
-   pnpm qa:evidence --run <run-id> --pr <number> --head <full-pr-head-sha> \
-     --gif admin.gif --image admin-desktop.png
-
-   pnpm qa:evidence --run <run-id> --pr <number> --head <full-pr-head-sha> \
-     --gif admin.gif --image admin-desktop.png --publish-reviewed --comment
+   pnpm qa:evidence           # print the upload plan
+   pnpm qa:evidence --publish # upload, comment and set the melo-qa check
    ```
+
+   If the latest run was made before your last commit, `--publish` reruns that run's command on the committed PR head first, so the evidence always matches the PR. It refuses if you have uncommitted changes or unpushed commits. By default it takes the latest run, the current branch's PR and head SHA, and every PNG and GIF the run listed. To leave a capture out, name the ones to keep with `--image <name>.png` or `--gif <name>.gif`. `--run`, `--pr` and `--head` override the defaults. Only listed PNGs and GIFs are uploaded. Traces, raw `.webm` recordings, logs, and session data never are.
+
+Failed and blocked runs can be published too. The comment then opens with `QA FAILED` or `QA BLOCKED` and lists every check that didn't pass, by name. A passing run needs at least one image; a failed or blocked run can be reported without any. `--publish` upserts one `<!-- melo-qa-evidence -->` comment per PR and sets the `melo-qa` commit status on the head SHA (`success`, `failure` or `error`), linked to the comment. A push gives the PR a new head SHA with no `melo-qa` status until QA runs again.
 
 Publication verifies byte-for-byte public URL integrity before returning Markdown or posting a comment. Cloudflare rejects overwrites atomically (`If-None-Match: *`); identical retries reuse the object, while changed files require a fresh run ID.
 
@@ -96,7 +96,7 @@ Publication verifies byte-for-byte public URL integrity before returning Markdow
 
 - **Cloudflare:** create an R2 token with **Object Read & Write** scoped only to `melo-pr-evidence`. Store `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in Infisical **Development (`dev`) → `/qa`**.
 - **Infisical:** use the QA identity from [Setup](#setup). The evidence uploader also accepts the existing `.env.qa.local` bootstrap fields.
-- Requires `curl` 7.75+ with AWS SigV4 support (`--comment` also uses authenticated `gh` CLI).
+- Requires `curl` 7.75+ with AWS SigV4 support (`--publish` also uses authenticated `gh` CLI).
 
 #### Private Tailnet copy (optional)
 

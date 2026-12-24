@@ -4,7 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../../_generated/server";
 import {
   CANCEL_DELIVERY_BUDGET, campaignDeliveries, cancelScheduledBatch, COMMS_BATCH_SIZE, drainCampaignDeliveries,
-  getResendUsage, nextUtcQuotaResume, remainingDailyQuota, scheduleCommsBatch, utcDateOf,
+  getResendUsage, nextUtcQuotaResume, remainingDailyQuota, runChunked, scheduleCommsBatch, utcDateOf,
 } from "./commsQueue";
 import { extractCalendarEventStartsAt, extractResultReminderContext, matchesBillingNoticeMessage } from "./commsTemplates";
 import { normalizeDeliverableEmail, resolveConfiguredEmailSender } from "./emailSender";
@@ -59,16 +59,16 @@ async function pauseCampaign(ctx: MutationCtx, campaign: Doc<"commsCampaigns">, 
 }) {
   const inFlight = args.inFlight ?? [];
   if (campaign.status === "cancelled") {
-    for (const { _id } of inFlight) {
-      await ctx.db.patch(_id, { state: "cancelled", lastErrorCode: args.code, updatedAt: args.now });
-    }
+    await runChunked(inFlight, ({ _id }) =>
+      ctx.db.patch(_id, { state: "cancelled", lastErrorCode: args.code, updatedAt: args.now }),
+    );
     await ctx.db.patch(campaign._id, { dispatchUtcDate: undefined, updatedAt: args.now });
     return 0;
   }
   const rows = [...inFlight, ...await campaignDeliveries(ctx, campaign._id, "pending")];
-  for (const { _id } of rows) {
-    await ctx.db.patch(_id, { state: "paused_quota", nextAttemptAt: args.resumeAt, lastErrorCode: args.code, updatedAt: args.now });
-  }
+  await runChunked(rows, ({ _id }) =>
+    ctx.db.patch(_id, { state: "paused_quota", nextAttemptAt: args.resumeAt, lastErrorCode: args.code, updatedAt: args.now }),
+  );
   await cancelScheduledBatch(ctx, campaign);
   const scheduledJobId = await scheduleCommsBatch(ctx, campaign._id, args.resumeAt);
   await ctx.db.patch(campaign._id, {
@@ -157,9 +157,9 @@ export const claimCommsBatch = internalMutation({
 
     if (paused.length) {
       // A due automatic resume releases this campaign's whole pause, not just the first batch.
-      for (const { _id } of await campaignDeliveries(ctx, campaignId, "paused_quota")) {
-        await ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, updatedAt: now });
-      }
+      await runChunked(await campaignDeliveries(ctx, campaignId, "paused_quota"), ({ _id }) =>
+        ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, updatedAt: now }),
+      );
     }
     const candidates = (paused.length ? await campaignDeliveries(ctx, campaignId, "pending", COMMS_BATCH_SIZE) : pending)
       .slice(0, Math.min(available, COMMS_BATCH_SIZE));
@@ -179,13 +179,15 @@ export const claimCommsBatch = internalMutation({
       });
       return null;
     }
-    for (const row of deliveries) {
-      await ctx.db.patch(row._id, { state: "sending", attemptCount: row.attemptCount + 1,
-        nextAttemptAt: now + BATCH_LEASE_MS, lastErrorCode: undefined, updatedAt: now });
-    }
-    await ctx.db.patch(usage._id, { reservedCount: (usage.reservedCount ?? 0) + deliveries.length, updatedAt: now });
-    await ctx.db.patch(campaignId, { status: "sending", dispatchUtcDate: usage.utcDate, pausedCount: 0,
-      pauseResumeAt: undefined, scheduledJobId: undefined, updatedAt: now });
+    await runChunked(deliveries, (row) =>
+      ctx.db.patch(row._id, { state: "sending", attemptCount: row.attemptCount + 1,
+        nextAttemptAt: now + BATCH_LEASE_MS, lastErrorCode: undefined, updatedAt: now }),
+    );
+    await Promise.all([
+      ctx.db.patch(usage._id, { reservedCount: (usage.reservedCount ?? 0) + deliveries.length, updatedAt: now }),
+      ctx.db.patch(campaignId, { status: "sending", dispatchUtcDate: usage.utcDate, pausedCount: 0,
+        pauseResumeAt: undefined, scheduledJobId: undefined, updatedAt: now }),
+    ]);
     return { campaign, deliveries, batchKey: batchKey(deliveries[0], deliveries[0].attemptCount + 1) };
   },
 });
@@ -198,9 +200,9 @@ async function filterUnopenedReminderDeliveries(
 ) {
   if (!candidates.length) return [];
   const skipUnverified = async () => {
-    for (const { _id } of candidates) {
-      await ctx.db.patch(_id, { state: "skipped", lastErrorCode: "reminder_context_unavailable", updatedAt: now });
-    }
+    await runChunked(candidates, ({ _id }) =>
+      ctx.db.patch(_id, { state: "skipped", lastErrorCode: "reminder_context_unavailable", updatedAt: now }),
+    );
     return [];
   };
   const reminderContext = extractResultReminderContext(campaign.templateDataJson);
@@ -239,15 +241,24 @@ async function filterUnopenedReminderDeliveries(
       }
     }
     const parentIds = new Set<Id<"users">>();
-    for (const familyId of familyIds) {
-      const family = await ctx.db.get(familyId);
-      if (family?.schoolId !== campaign.schoolId) continue;
-      const links = await ctx.db
-        .query("familyMembers")
-        .withIndex("by_family", (q) => q.eq("familyId", familyId))
-        .take(30);
-      for (const link of links) {
-        if (link.schoolId === campaign.schoolId) parentIds.add(link.parentUserId);
+    const familyIdList = [...familyIds];
+    const FAMILY_CHUNK_SIZE = 50;
+    for (let i = 0; i < familyIdList.length; i += FAMILY_CHUNK_SIZE) {
+      const chunk = familyIdList.slice(i, i + FAMILY_CHUNK_SIZE);
+      const familyDocs = await Promise.all(chunk.map((familyId) => ctx.db.get(familyId)));
+      const validIds = chunk.filter((_, idx) => familyDocs[idx]?.schoolId === campaign.schoolId);
+      const linkBatches = await Promise.all(
+        validIds.map((familyId) =>
+          ctx.db
+            .query("familyMembers")
+            .withIndex("by_family", (q) => q.eq("familyId", familyId))
+            .take(30),
+        ),
+      );
+      for (const links of linkBatches) {
+        for (const link of links) {
+          if (link.schoolId === campaign.schoolId) parentIds.add(link.parentUserId);
+        }
       }
     }
     for (const parent of await Promise.all([...parentIds].map((id) => ctx.db.get(id)))) {
@@ -259,20 +270,27 @@ async function filterUnopenedReminderDeliveries(
   }
 
   const remaining: Doc<"commsDeliveries">[] = [];
+  const toSkip: { id: Id<"commsDeliveries">; lastErrorCode: string }[] = [];
   for (const row of candidates) {
     const email = normalizeDeliverableEmail(row.recipientEmail);
     if (!email || !unopenedParentEmails.has(email)) {
       // A linked guardian's ID explains the skip; only a current email can authorize delivery.
       const stillLinked = row.recipientUserId && unopenedParentUserIds.has(row.recipientUserId);
-      await ctx.db.patch(row._id, {
-        state: "skipped",
+      toSkip.push({
+        id: row._id,
         lastErrorCode: stillLinked ? "recipient_no_longer_eligible" : "already_opened",
-        updatedAt: now,
       });
       continue;
     }
     remaining.push(row);
   }
+  await runChunked(toSkip, ({ id, lastErrorCode }) =>
+    ctx.db.patch(id, {
+      state: "skipped",
+      lastErrorCode,
+      updatedAt: now,
+    }),
+  );
   return remaining;
 }
 
@@ -300,11 +318,11 @@ async function recordBatch(ctx: MutationCtx, campaign: Doc<"commsCampaigns">, de
   const failedCount = campaign.failedCount + (sent ? 0 : deliveries.length);
   const sentCount = campaign.sentCount + (sent ? deliveries.length : 0);
   const unconfirmed = !sent && outcome.code === "provider_unconfirmed";
-  for (const [i, row] of deliveries.entries()) {
-    await ctx.db.patch(row._id, sent
+  await runChunked(deliveries, (row, i) =>
+    ctx.db.patch(row._id, sent
       ? { state: "sent", providerMessageId: outcome.providerMessageIds[i], sentAt: now, updatedAt: now }
-      : { state: "failed", lastErrorCode: outcome.code, updatedAt: now });
-  }
+      : { state: "failed", lastErrorCode: outcome.code, updatedAt: now }),
+  );
   await ctx.db.patch(usage._id, sent
     ? { reservedCount, sentCount: usage.sentCount + deliveries.length, lastSuccessAt: now, updatedAt: now }
     : { reservedCount, failedCount: usage.failedCount + deliveries.length,
