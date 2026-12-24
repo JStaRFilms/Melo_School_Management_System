@@ -21,6 +21,7 @@ interface TemplateListPanelProps {
   onSearchQueryChange: (value: string) => void;
   onOutputTypeChange: (outputType: InstructionTemplateOutputType) => void;
   onBrowseTemplates: () => void;
+  onImportTemplate: () => void;
   onDuplicateTemplate: (template: InstructionTemplateListItem) => void;
 }
 
@@ -35,6 +36,7 @@ export function TemplateListPanel({
   onSearchQueryChange,
   onOutputTypeChange,
   onBrowseTemplates,
+  onImportTemplate,
   onDuplicateTemplate,
 }: TemplateListPanelProps) {
   return (
@@ -70,7 +72,15 @@ export function TemplateListPanel({
           />
         </div>
 
-        <button type="button" onClick={onBrowseTemplates} className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-left text-xs font-bold text-ui-fg">Choose Starter / Template Gallery</button>
+        <div role="group" aria-label="Template options" className="flex flex-wrap gap-2">
+          {[
+            { label: "Use Melo Template", onClick: onBrowseTemplates },
+            { label: "Start From Scratch", onClick: onCreateTemplate },
+            { label: "Import Existing Format", onClick: onImportTemplate },
+          ].map(({ label, onClick }) => (
+            <button type="button" key={label} onClick={onClick} className="min-h-11 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle">{label}</button>
+          ))}
+        </div>
         <div className="flex gap-1 rounded-xl bg-ui-surface-subtle p-1">
           {instructionTemplateOutputTypeOptions.map((option) => (
             <button

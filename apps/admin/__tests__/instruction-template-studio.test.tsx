@@ -4,10 +4,11 @@ import { InstructionTemplateStudioScreen } from "../app/academic/knowledge/templ
 import type { InstructionTemplateListItem } from "../app/academic/knowledge/templates/types";
 
 vi.mock("@school/shared/drafts", () => ({ useDirtyForm: vi.fn() }));
+const onImportTemplate = vi.fn();
 
 it("reviews each recommended default as an unsaved draft before the next", async () => {
   const save = vi.fn(async () => "saved-id");
-  render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} />);
+  render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} onImportTemplate={onImportTemplate} />);
   fireEvent.click(screen.getAllByRole("button", { name: "Set up Melo defaults" })[0]);
   expect(screen.getAllByDisplayValue("Melo Standard Lesson Plan").length).toBeGreaterThan(0);
   expect(save).not.toHaveBeenCalled();
@@ -19,13 +20,13 @@ it("reviews each recommended default as an unsaved draft before the next", async
 
 it("returns from the gallery to an unsaved editor and clears the draft on confirmed mobile Back", () => {
   const save = vi.fn(async () => "saved-id");
-  render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} />);
+  render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} onImportTemplate={onImportTemplate} />);
   fireEvent.click(screen.getAllByRole("button", { name: "Use Template" })[0]);
   fireEvent.change(screen.getAllByDisplayValue("Melo Standard Lesson Plan")[0], { target: { value: "Unsaved title" } });
-  fireEvent.click(screen.getByRole("button", { name: "Choose Starter / Template Gallery" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use Melo Template" }));
   fireEvent.click(screen.getAllByRole("button", { name: "Return to editor" })[0]);
   expect(screen.getAllByDisplayValue("Unsaved title").length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole("button", { name: "Choose Starter / Template Gallery" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use Melo Template" }));
   fireEvent.click(screen.getByRole("button", { name: /^Back$/ }));
   expect(screen.getAllByDisplayValue("Unsaved title").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: /^Back$/ }));
@@ -38,7 +39,7 @@ it("returns from the gallery to an unsaved editor and clears the draft on confir
 
 it("preserves edits made after save while the saved catalog row arrives", async () => {
   const save = vi.fn(async () => "saved-template-id");
-  const props = { subjects: [], levelOptions: [], outputType: "lesson_plan" as const, searchQuery: "", onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: save };
+  const props = { subjects: [], levelOptions: [], outputType: "lesson_plan" as const, searchQuery: "", onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: save, onImportTemplate };
   const view = render(<InstructionTemplateStudioScreen {...props} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} />);
   fireEvent.click(screen.getAllByRole("button", { name: "Use Template" })[0]);
   expect(save).not.toHaveBeenCalled();
@@ -75,7 +76,7 @@ it("uses a saved snapshot while an edited template is hidden by search", async (
     sectionCount: 1, requiredSectionCount: 1, applicabilityLabel: "School default", templateKeyLabel: "School default", resolutionRank: 4,
   };
   const save = vi.fn(async () => "hidden-template");
-  const props = { subjects: [], levelOptions: [], outputType: "lesson_plan" as const, onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: save };
+  const props = { subjects: [], levelOptions: [], outputType: "lesson_plan" as const, onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: save, onImportTemplate };
   const view = render(<InstructionTemplateStudioScreen {...props} templates={[item]} summary={{ total: 1, active: 1, defaultCount: 1, inactive: 0 }} searchQuery="" />);
   fireEvent.change(screen.getAllByDisplayValue("Original title")[0], { target: { value: "Saved hidden edit" } });
   view.rerender(<InstructionTemplateStudioScreen {...props} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} searchQuery="hidden" />);
@@ -99,7 +100,7 @@ it("keeps a filtered selected draft and allows saving an inactive duplicate", as
     searchText: "School template", isActive: true, createdAt: 1, updatedAt: 1, createdBy: "user", updatedBy: "user",
     sectionCount: 1, requiredSectionCount: 1, applicabilityLabel: "School default", templateKeyLabel: "School default", resolutionRank: 4,
   };
-  const base = { subjects: [], levelOptions: [], summary: { total: 1, active: 1, defaultCount: 1, inactive: 0 }, outputType: "lesson_plan" as const, onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: vi.fn(async () => "school-template") };
+  const base = { subjects: [], levelOptions: [], summary: { total: 1, active: 1, defaultCount: 1, inactive: 0 }, outputType: "lesson_plan" as const, onOutputTypeChange: vi.fn(), onSearchQueryChange: vi.fn(), onSaveTemplate: vi.fn(async () => "school-template"), onImportTemplate };
   const view = render(<InstructionTemplateStudioScreen {...base} templates={[item]} searchQuery="" />);
   fireEvent.change(screen.getAllByDisplayValue("School template")[0], { target: { value: "Edited, not saved" } });
   view.rerender(<InstructionTemplateStudioScreen {...base} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} searchQuery="no matches" />);

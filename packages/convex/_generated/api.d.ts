@@ -85,6 +85,10 @@ import type * as functions_academic_identityMigration from "../functions/academi
 import type * as functions_academic_identityResolver from "../functions/academic/identityResolver.js";
 import type * as functions_academic_institutionalEmail from "../functions/academic/institutionalEmail.js";
 import type * as functions_academic_instructionGenerationRules from "../functions/academic/instructionGenerationRules.js";
+import type * as functions_academic_instructionTemplateImport from "../functions/academic/instructionTemplateImport.js";
+import type * as functions_academic_instructionTemplateImportActions from "../functions/academic/instructionTemplateImportActions.js";
+import type * as functions_academic_instructionTemplateImportContract from "../functions/academic/instructionTemplateImportContract.js";
+import type * as functions_academic_instructionTemplateImportProposal from "../functions/academic/instructionTemplateImportProposal.js";
 import type * as functions_academic_invitations from "../functions/academic/invitations.js";
 import type * as functions_academic_issuedReportRevisions from "../functions/academic/issuedReportRevisions.js";
 import type * as functions_academic_judgeCurriculumSeed from "../functions/academic/judgeCurriculumSeed.js";
@@ -403,6 +407,10 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/identityResolver": typeof functions_academic_identityResolver;
   "functions/academic/institutionalEmail": typeof functions_academic_institutionalEmail;
   "functions/academic/instructionGenerationRules": typeof functions_academic_instructionGenerationRules;
+  "functions/academic/instructionTemplateImport": typeof functions_academic_instructionTemplateImport;
+  "functions/academic/instructionTemplateImportActions": typeof functions_academic_instructionTemplateImportActions;
+  "functions/academic/instructionTemplateImportContract": typeof functions_academic_instructionTemplateImportContract;
+  "functions/academic/instructionTemplateImportProposal": typeof functions_academic_instructionTemplateImportProposal;
   "functions/academic/invitations": typeof functions_academic_invitations;
   "functions/academic/issuedReportRevisions": typeof functions_academic_issuedReportRevisions;
   "functions/academic/judgeCurriculumSeed": typeof functions_academic_judgeCurriculumSeed;
