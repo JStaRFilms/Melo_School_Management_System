@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { encodeSiteUploadMetadata } from "@school/shared/site-upload-metadata";
 import { appToast } from "@school/shared/toast";
 
@@ -105,9 +105,10 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
           <select className={input} value={selected?.kind === "asset_ref" ? selected.assetId : ""} onChange={e => { const id = e.target.value; setContent(old => ({...old,fields:[...old.fields.filter(item => item.fieldId !== f.fieldId), ...(id ? [{fieldId:f.fieldId,value:{kind:"asset_ref" as const,assetId:id}}] : [])]})); setDirty(true); setValidation(null); }}><option value="">{f.fieldId === "site_favicon" ? "Use published school logo" : "No image"}</option>{view.assets.filter(a => a.kind === f.assetKind && a.status !== "retired").map(a => <option key={a.id} value={a.id}>{a.fileName} ({a.rightsStatus})</option>)}</select></label>; })}
         <h3 className="font-semibold">Search appearance</h3>{manifest.routes.map(route => { const seo = content.routeSeo.find(s => s.routeId === route.routeId); return <div key={route.routeId}><p>{route.path}</p>{(["title", "description"] as const).map(key => <label key={key} className="block">{pageLabels.get(route.routeId) ?? route.path} search {key}<input className={input} maxLength={key === "title" ? 120 : 300} value={seo?.[key] ?? ""} onChange={e => { const value = e.target.value; setContent(old => ({...old, routeSeo: [...old.routeSeo.filter(s => s.routeId !== route.routeId), {routeId:route.routeId,...seo,[key]:value || undefined}]})); setDirty(true); }} /></label>)}</div>; })}
         <button className={button} disabled={busy} onClick={() => run(async () => { validateSiteContent(content,manifest); const result = await save({schoolId,content:content as Parameters<typeof save>[0]["content"],expectedDraftVersion:version}); setVersion(result.draftVersion); setDirty(false); appToast.success("Draft saved. The public website has not changed. Changed facts may need fresh approval."); })}>Save draft</button>
+        <p className="text-xs text-ui-fg-muted">Saving does not publish or change the domain.</p>
         </>}
         {!view.canEdit && view.draft && <div aria-label="Saved draft content"><p>Read-only saved draft, version {version}. Your grants do not allow content editing.</p>{content.fields.map(f => <p key={f.fieldId}>{editorialFieldLabel(f.fieldId)}: {f.value.kind === "text" ? f.value.value : f.value.kind === "asset_ref" ? f.value.assetId : "Typed value"}</p>)}</div>}
-        {view.canPreview && <button className={button} disabled={busy} onClick={() => run(async () => { const result = await preview({schoolId}); setDraftPreview(result); }, false)}>Preview authorized draft</button>}
+        {view.canPreview && <button className={button} disabled={busy} onClick={() => run(async () => { const result = await preview({schoolId}); setDraftPreview(result); }, false)}>Preview saved draft</button>}
         {(view.canPublish || view.canPreview) && <button className={button} disabled={busy} onClick={() => run(async () => { const result = await validate({schoolId}); setValidation(result.valid); }, false)}>Check publication gates</button>}
         {validation !== null && <p role="status">{validation ? "Evidence check passed for this draft at check time. Publish rechecks it." : "Blocked. Check identity reviewer, image rights, child applicability/consent, expiry and publisher independence."}</p>}
         {view.canPublish && needsSensitive && !view.canPublishSensitive && <p role="alert">This draft needs a separate site.publish.sensitive grant. Standard publication alone cannot publish these facts or images.</p>}
@@ -116,7 +117,7 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
       {(view.canPreview || draftPreview) && <WorkspacePanel compact title="Private preview">
         <div className="space-y-2 border-t border-ui-border p-3.5 text-sm">
           {draftPreview ? <div className="space-y-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3">
-            <h3 className="font-extrabold">{draftPreview.watermark}</h3>
+            <StatusBadge tone="neutral" label="Private draft · Not published" />
             <p className="text-ui-fg-muted">Only authorized staff can see this preview. It has no public link.</p>
             {draftPreview.fields.map(f => <p key={f.fieldId}>{editorialFieldLabel(f.fieldId)}: {f.value.kind === "text" ? f.value.value : f.value.kind === "asset_placeholder" ? f.value.message : "Private value"}</p>)}
           </div> : <p className="text-ui-fg-muted">Open a preview to see the last saved draft. Unsaved changes won’t appear.</p>}

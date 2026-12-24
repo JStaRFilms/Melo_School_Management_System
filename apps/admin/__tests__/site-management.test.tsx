@@ -43,7 +43,7 @@ it("lets a reviewer record truthful until-revoked approval without editor or pub
   fireEvent.click(screen.getByRole("checkbox",{name:/I record the owner's authorization/}));
   fireEvent.click(screen.getByRole("button",{name:"Record independent approval"}));
   await waitFor(() => expect(mocks.approve).toHaveBeenCalledWith(expect.objectContaining({validity:"until_revoked",sourceKind:"owner_attestation",expiresAt:undefined,confirmed:true,candidate:{kind:"field",fieldId:"school_name",expectedDigest:"a".repeat(64)}})));
-  for (const name of ["Save draft","Publish saved draft","Preview authorized draft","Upload privately","Clone as draft","Copy Admin logo privately","Request hostname"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
+  for (const name of ["Save draft","Publish saved draft","Preview saved draft","Upload privately","Clone as draft","Copy Admin logo privately","Request hostname"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
 });
 it("lets a publisher check and publish the saved draft without editing or review", async () => {
   mocks.read.mockResolvedValue({...view,canEdit:false,canReview:false,canPreview:false,canRevert:false,canRequestDomain:false});
@@ -57,7 +57,7 @@ it("lets a publisher check and publish the saved draft without editing or review
     fireEvent.click(screen.getByRole("button",{name:"Publish saved draft"}));
     await waitFor(() => expect(mocks.publish).toHaveBeenCalledWith({schoolId:"schoolSynthetic01",expectedDraftVersion:1}));
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    for (const name of ["Save draft","Review school name","Preview authorized draft","Clone as draft","Upload privately"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
+    for (const name of ["Save draft","Review school name","Preview saved draft","Clone as draft","Upload privately"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
   } finally {confirm.mockRestore();}
 });
 it("does not fetch an Admin logo on view or copy a different school's branding", async () => {

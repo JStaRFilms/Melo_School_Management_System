@@ -26,7 +26,7 @@ export function PurchaseList({ schoolId, review }: {
     { schoolId, ...(review ? { approvalStatus: "pending" } : {}) }, { initialNumItems: 20 });
   const [detail, setDetail] = useState<Purchase | null>(null);
   const selected = detail && results.find(row => row._id === detail._id);
-  return <WorkspacePanel compact title={review ? "Submitted purchases" : "Purchase log"}
+  return <WorkspacePanel compact title={review ? "Submitted purchases" : "Recent purchases"}
     description={review ? "Approval does not send money." : "Newest first"}>
     {status === "LoadingFirstPage" ? <p role="status" className="p-3 text-sm text-ui-fg-muted">Loading purchases…</p>
       : !results.length ? <p className="p-3 text-sm text-ui-fg-muted">{review ? "No purchases awaiting review." : "No purchases logged yet."}</p>
