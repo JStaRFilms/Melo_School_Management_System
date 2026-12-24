@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
 import { getUserFacingErrorMessage, useDebouncedValue } from "@school/shared";
 
 import type { SubjectRecord } from "@/types";
@@ -101,6 +102,7 @@ export default function InstructionTemplateStudioPage() {
   ) as InstructionTemplateListResponse | undefined;
 
   const saveTemplate = useMutation("functions/academic/lessonKnowledgeTemplates:saveInstructionTemplate" as never);
+  const importTemplate = useAction(api.functions.academic.instructionTemplateImportActions.analyze);
 
   const [hasLoadedCatalog, setHasLoadedCatalog] = useState(false);
   useEffect(() => { if (data) setHasLoadedCatalog(true); }, [data]);
@@ -164,6 +166,7 @@ export default function InstructionTemplateStudioPage() {
       onOutputTypeChange={setOutputType}
       onSearchQueryChange={setSearchQuery}
       onSaveTemplate={handleSaveTemplate}
+      onImportTemplate={importTemplate}
     />
   );
 }
