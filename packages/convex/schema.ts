@@ -16,6 +16,7 @@ import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentControl } from "./schema/v2AgentControl";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2ReportRelease } from "./schema/v2ReportRelease";
 import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
@@ -283,6 +284,7 @@ export default defineSchema({
   ...v2AgentCover,
   ...v2AgentControl,
   ...v2BulkCertification,
+  ...v2ReportRelease,
   ...v2TeacherSignatures,
   ...v2MidtermReports,
   ...v2Observability,
@@ -2376,6 +2378,8 @@ export default defineSchema({
     revocationReason: v.optional(v.string()),
     emailCampaignId: v.optional(v.id("commsCampaigns")),
     notifyParentsOnRelease: v.optional(v.boolean()),
+    // Absent on full class releases. Partial releases publish reviewed waves.
+    releaseMode: v.optional(v.literal("partial")),
   }).index("by_school_and_session_and_term_and_class", ["schoolId", "sessionId", "termId", "classId"])
     .index("by_school_and_session_and_term_and_class_and_status", ["schoolId", "sessionId", "termId", "classId", "status"])
     .index("by_school", ["schoolId"])
@@ -2522,6 +2526,7 @@ export default defineSchema({
       reason: v.string(),
       notifyFamily: v.boolean(),
     })),
+    releaseWaveId: v.optional(v.id("classResultReleaseWaves")),
   }).index("by_publication_and_student", ["publicationId", "studentId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school_and_student_and_released_at", ["schoolId", "studentId", "releasedAt"])

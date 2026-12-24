@@ -6927,7 +6927,7 @@
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
-    "reason": "School-scoped child of a class publication linking one student to a frozen report. Individual releases also reference the original exclusion and approving user. These links do not confer ownership.",
+    "reason": "School-scoped child of a class publication linking one student to a frozen report. Individual releases also reference the original exclusion and approving user. Partial-release waves also reference their wave record. These links do not confer ownership.",
     "references": [
       {
         "path": "classId",
@@ -6960,6 +6960,11 @@
         "optional": false
       },
       {
+        "path": "releaseWaveId",
+        "target": "classResultReleaseWaves",
+        "optional": true
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -6982,7 +6987,61 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1235:3117a5f7:99cf1ba7"
+    "shape": "1333:f593f748:80885fc6"
+  },
+  "classResultReleaseWaves": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned immutable history and replay receipt for one partial class release wave, purged with school academic records.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "publicationId",
+        "target": "classResultPublications",
+        "optional": false
+      },
+      {
+        "path": "releasedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "releasedByMembershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "releasedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentIds[]",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "shape": "1291:e63ada5f:2bc38bf3",
+    "storage": {}
   },
   "classResultPublications": {
     "ownership": "direct-indexed",
@@ -7051,7 +7110,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3279:5bb792aa:97138404"
+    "shape": "3360:d2329e2f:6de77711"
   },
   "commsCampaigns": {
     "ownership": "direct-indexed",

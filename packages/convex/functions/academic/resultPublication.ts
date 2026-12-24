@@ -26,7 +26,7 @@ import { DEFAULT_SCHOOL_TIMEZONE, DEFAULT_RELEASE_TIME } from "./emailSender";
 
 // Deliberately smaller than the transaction limit: a release must freeze every row
 // in one transaction. Oversized or uncertain rosters need reviewed reconciliation.
-const MAX_ROSTER = 80;
+export const MAX_ROSTER = 80;
 const MAX_EVIDENCE = 512;
 // Subject-level rows are not students. Keep an independent transaction budget
 // while checking the unique roster across the complete indexed evidence range.
@@ -125,7 +125,7 @@ export function isReleasedPublication(publication: Doc<"classResultPublications"
   return publication !== null && (publication.status === undefined || publication.status === "released");
 }
 
-async function activePublicationFor(ctx: Ctx, tuple: Tuple) {
+export async function activePublicationFor(ctx: Ctx, tuple: Tuple) {
   const byStatus = await Promise.all(([undefined, "released", "scheduled"] as const)
     .map(status => publicationsByStatus(ctx, tuple, status).take(5)));
   if (byStatus.some(rows => rows.length === 5)) throw new ConvexError("Conflicting releases require reconciliation");
@@ -162,7 +162,7 @@ export function isRevokedPolicyExclusion(exclusion: Doc<"classResultExclusions">
 
 // Call with the class read budget. Keep malformed policy rows visible to the
 // existing reconciliation checks, but don't count a revoked release's valid history.
-async function readTupleExclusions(ctx: QueryCtx, tuple: Tuple) {
+export async function readTupleExclusions(ctx: QueryCtx, tuple: Tuple) {
   const rows: Doc<"classResultExclusions">[] = [];
   const publications = new Map<Id<"classResultPublications">, Doc<"classResultPublications"> | null>();
   const query = ctx.db.query("classResultExclusions").withIndex("by_school_and_session_and_term_and_class", q =>
@@ -412,7 +412,7 @@ async function readDeparturePolicy(ctx: QueryCtx, tuple: Tuple, student: Doc<"st
     departureEventId: event._id, termStartDate: term.startDate };
 }
 
-async function buildReadiness(ctx: QueryCtx, tuple: Tuple, proposedArchiveStudentId?: Id<"students">) {
+export async function buildReadiness(ctx: QueryCtx, tuple: Tuple, proposedArchiveStudentId?: Id<"students">) {
   const { school, session, term, klass } = await assertTuple(ctx, tuple);
   // Legacy rows have no authoritative historical denominator. A zero-evidence
   // former student cannot be discovered from assessments or promotions alone.
@@ -1113,13 +1113,17 @@ export const getClassReadiness = query({
       ]);
       bounded(included, MAX_ROSTER);
       const excluded = bounded(allExclusions.filter(isActiveExclusion), MAX_ROSTER);
+      const isPartial = released.releaseMode === "partial";
+      // Partial releases have no all-class inclusion set. Their reviewed waves are shown as released rows.
       const originalInclusions = included.filter(i => !i.individualRelease);
       const exclusionsByStudent = new Map(excluded.map(e => [e.studentId, e]));
       const ids = [...originalInclusions, ...excluded].map(row => row.studentId);
+      const validWaves = await Promise.all(originalInclusions.map(i => !i.releaseWaveId || validPublicationInclusion(reader, released, i)));
       if (new Set(ids).size !== ids.length || new Set(included.map(i => i.studentId)).size !== included.length ||
+          validWaves.includes(false) || originalInclusions.some(i => isPartial !== Boolean(i.releaseWaveId)) ||
           included.some(i => !tupleMatches(i, released) || (i.individualRelease
             ? !matchesIndividualRelease(i, released, exclusionsByStudent.get(i.studentId))
-            : i.releasedAt !== released.releasedAt)) || excluded.some(e => !exclusionFrozenFor(e, released)))
+            : !isPartial && i.releasedAt !== released.releasedAt)) || excluded.some(e => !exclusionFrozenFor(e, released)))
         throw new ConvexError("Frozen roster requires reconciliation");
       const frozenRows: Array<Pick<Row, "studentId" | "status" | "reason" | "reasonCode" | "canExclude" |
         "canRestore" | "activeExclusionId" | "approvedBy" | "exclusionSource" | "archivedAt" | "termStartDate" |
@@ -1137,7 +1141,8 @@ export const getClassReadiness = query({
           departureStatus: e.source === "departed_before_term" ? e.departureStatus : null,
           termStartDate: isPolicyExclusion(e) ? e.termStartDate : null })),
       ];
-      if (originalInclusions.length !== released.eligibleCount || originalInclusions.length !== released.certifiedCount ||
+      if ((isPartial ? originalInclusions.length < released.certifiedCount
+        : originalInclusions.length !== released.eligibleCount || originalInclusions.length !== released.certifiedCount) ||
           excluded.length !== released.excludedCount)
         throw new ConvexError("Frozen roster requires reconciliation");
       const releasedByName = await staffDisplayName(reader, schoolId, released.releasedBy);
@@ -1397,19 +1402,22 @@ function assertFreezable(readiness: Readiness, reviewedKey: string) {
   }
 }
 
+// Policy exclusions belong to the publication that first freezes the roster.
+export function insertFrozenPolicyExclusions(ctx: MutationCtx, tuple: Tuple, publicationId: Id<"classResultPublications">,
+  rows: Readiness["rows"], releasedAt: number) {
+  return Promise.all(rows.flatMap(row => row.policy ? [ctx.db.insert("classResultExclusions", {
+    ...tuple, studentId: row.studentId,
+    reason: row.policy.source === "departed_before_term" ? departureReason(row.policy.departureStatus) : ARCHIVE_POLICY_REASON,
+    policyVersion: 1 as const, publicationId, frozenAt: releasedAt, ...row.policy,
+  })] : []));
+}
+
 async function freezeClassRelease(ctx: MutationCtx, tuple: Tuple, publicationId: Id<"classResultPublications">,
   readiness: Readiness, releasedAt: number, releasedBy: Id<"users">, notifyParents: boolean) {
   const studentIds: Id<"students">[] = [];
   const { releaseKind: _releaseKind, ...period } = tuple;
-  const inserts: Promise<unknown>[] = [];
+  const inserts: Promise<unknown>[] = [insertFrozenPolicyExclusions(ctx, tuple, publicationId, readiness.rows, releasedAt)];
   for (const row of readiness.rows) {
-    if (row.policy) {
-      inserts.push(ctx.db.insert("classResultExclusions", {
-        ...tuple, studentId: row.studentId,
-        reason: row.policy.source === "departed_before_term" ? departureReason(row.policy.departureStatus) : ARCHIVE_POLICY_REASON,
-        policyVersion: 1 as const, publicationId, frozenAt: releasedAt, ...row.policy,
-      }));
-    }
     if (row.status === "certified" && row.issuedReportCardId) {
       inserts.push(ctx.db.insert("classResultPublicationStudents", {
         ...period, publicationId, studentId: row.studentId, releasedAt, issuedReportCardId: row.issuedReportCardId,
@@ -1417,9 +1425,7 @@ async function freezeClassRelease(ctx: MutationCtx, tuple: Tuple, publicationId:
       studentIds.push(row.studentId);
     }
   }
-  if (inserts.length > 0) {
-    await Promise.all(inserts);
-  }
+  await Promise.all(inserts);
   const emailCampaignId = notifyParents ? await enqueueParentCampaignHelper(ctx, {
     schoolId: tuple.schoolId, createdBy: releasedBy, triggerKind: "result_release",
     sourceType: "classResultPublications", sourceId: String(publicationId), studentIds, scheduledFor: releasedAt,
@@ -1624,9 +1630,17 @@ export const recoverScheduledClassReleases = internalMutation({
   },
 });
 
-async function validPublicationInclusion(ctx: Ctx, publication: Doc<"classResultPublications">, inclusion: Doc<"classResultPublicationStudents">) {
+export async function validPublicationInclusion(ctx: Ctx, publication: Doc<"classResultPublications">, inclusion: Doc<"classResultPublicationStudents">) {
   if (!tupleMatches(publication, inclusion)) return false;
-  if (!inclusion.individualRelease) return publication.releasedAt === inclusion.releasedAt;
+  if (inclusion.releaseWaveId) {
+    if (publication.releaseMode !== "partial" || inclusion.individualRelease) return false;
+    if (publication.status === "revoked") return true;
+    const wave = await ctx.db.get(inclusion.releaseWaveId);
+    return isReleasedPublication(publication) && wave !== null && wave.publicationId === publication._id &&
+      wave.releasedAt === inclusion.releasedAt && inclusion.releasedAt >= publication.releasedAt &&
+      wave.studentIds.includes(inclusion.studentId);
+  }
+  if (!inclusion.individualRelease) return publication.releaseMode !== "partial" && publication.releasedAt === inclusion.releasedAt;
   // Revoked pins prove no current access. The old exclusion may since have been restored.
   if (publication.status === "revoked") return true;
   return isReleasedPublication(publication) && matchesIndividualRelease(inclusion, publication,

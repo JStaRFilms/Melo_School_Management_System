@@ -9,6 +9,7 @@ import { requiredText } from "../admissionsOpsSupport";
 import { requireSchoolModule } from "../foundation/moduleAccess";
 import { getAuthenticatedSchoolMembership } from "./auth";
 import { requireCapability } from "./rbac";
+import { recordAuditEventHelper } from "./audit";
 import { buildStudentReportCardWithSignature, insertInitialCertification } from "./reportCards";
 import type { ReportImageUrlCache } from "./assetStorageBoundary";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
@@ -195,8 +196,13 @@ export const certifyClassReports = mutation({
         outcomes.push({ studentId, status: "certified", issuedAt });
       }
     }
-    await ctx.db.insert("reportCardCertificationBatches", { schoolId: tuple.schoolId, actorUserId: scope.viewer.userId,
+    const batchId = await ctx.db.insert("reportCardCertificationBatches", { schoolId: tuple.schoolId, actorUserId: scope.viewer.userId,
       idempotencyKey: key, intentDigest, outcomes });
+    const certified = outcomes.filter(({ status }) => status === "certified").length;
+    await recordAuditEventHelper(ctx, { schoolId: tuple.schoolId, actorKind: "user", actorPersonId: scope.authority.personId,
+      actorMembershipId: scope.authority.membershipId, actorEmailSnapshot: scope.viewer.role, module: "academic",
+      action: "report_card.certify_batch", targetType: "reportCardCertificationBatches", targetId: batchId, outcome: "success",
+      safeSummary: `Bulk certification: ${certified} of ${outcomes.length} selected reports certified. Nothing was published to families.` });
     return { replayed: false, outcomes };
   },
 });
