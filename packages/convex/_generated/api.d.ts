@@ -83,6 +83,10 @@ import type * as functions_academic_gradingBands from "../functions/academic/gra
 import type * as functions_academic_groupDefaultsResolver from "../functions/academic/groupDefaultsResolver.js";
 import type * as functions_academic_groupOverview from "../functions/academic/groupOverview.js";
 import type * as functions_academic_groupSettings from "../functions/academic/groupSettings.js";
+import type * as functions_academic_historicalRecovery from "../functions/academic/historicalRecovery.js";
+import type * as functions_academic_historicalRecoveryEvidence from "../functions/academic/historicalRecoveryEvidence.js";
+import type * as functions_academic_historicalRecoveryReview from "../functions/academic/historicalRecoveryReview.js";
+import type * as functions_academic_historicalRecoveryWrites from "../functions/academic/historicalRecoveryWrites.js";
 import type * as functions_academic_groups from "../functions/academic/groups.js";
 import type * as functions_academic_historicalTermTotals from "../functions/academic/historicalTermTotals.js";
 import type * as functions_academic_identityMigration from "../functions/academic/identityMigration.js";
@@ -411,6 +415,10 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/groupDefaultsResolver": typeof functions_academic_groupDefaultsResolver;
   "functions/academic/groupOverview": typeof functions_academic_groupOverview;
   "functions/academic/groupSettings": typeof functions_academic_groupSettings;
+  "functions/academic/historicalRecovery": typeof functions_academic_historicalRecovery;
+  "functions/academic/historicalRecoveryEvidence": typeof functions_academic_historicalRecoveryEvidence;
+  "functions/academic/historicalRecoveryReview": typeof functions_academic_historicalRecoveryReview;
+  "functions/academic/historicalRecoveryWrites": typeof functions_academic_historicalRecoveryWrites;
   "functions/academic/groups": typeof functions_academic_groups;
   "functions/academic/historicalTermTotals": typeof functions_academic_historicalTermTotals;
   "functions/academic/identityMigration": typeof functions_academic_identityMigration;

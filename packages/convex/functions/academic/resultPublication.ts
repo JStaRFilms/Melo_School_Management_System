@@ -1424,20 +1424,23 @@ export function insertFrozenPolicyExclusions(ctx: MutationCtx, tuple: Tuple, pub
   })] : []));
 }
 
+export function pinClassReleaseReports(ctx: MutationCtx, tuple: Tuple, publicationId: Id<"classResultPublications">,
+  releasedAt: number, rows: Array<{ studentId: Id<"students">; issuedReportCardId: Id<"issuedReportCards"> }>) {
+  const { releaseKind: _releaseKind, ...period } = tuple;
+  return Promise.all(rows.map(({ studentId, issuedReportCardId }) => ctx.db.insert("classResultPublicationStudents", {
+    ...period, publicationId, studentId, releasedAt, issuedReportCardId,
+  })));
+}
+
 async function freezeClassRelease(ctx: MutationCtx, tuple: Tuple, publicationId: Id<"classResultPublications">,
   readiness: Readiness, releasedAt: number, releasedBy: Id<"users">, notifyParents: boolean) {
-  const studentIds: Id<"students">[] = [];
-  const { releaseKind: _releaseKind, ...period } = tuple;
-  const inserts: Promise<unknown>[] = [insertFrozenPolicyExclusions(ctx, tuple, publicationId, readiness.rows, releasedAt)];
-  for (const row of readiness.rows) {
-    if (row.status === "certified" && row.issuedReportCardId) {
-      inserts.push(ctx.db.insert("classResultPublicationStudents", {
-        ...period, publicationId, studentId: row.studentId, releasedAt, issuedReportCardId: row.issuedReportCardId,
-      }));
-      studentIds.push(row.studentId);
-    }
-  }
-  await Promise.all(inserts);
+  const reports = readiness.rows.flatMap(row => row.status === "certified" && row.issuedReportCardId
+    ? [{ studentId: row.studentId, issuedReportCardId: row.issuedReportCardId }] : []);
+  await Promise.all([
+    insertFrozenPolicyExclusions(ctx, tuple, publicationId, readiness.rows, releasedAt),
+    pinClassReleaseReports(ctx, tuple, publicationId, releasedAt, reports),
+  ]);
+  const studentIds = reports.map(row => row.studentId);
   const emailCampaignId = notifyParents ? await enqueueParentCampaignHelper(ctx, {
     schoolId: tuple.schoolId, createdBy: releasedBy, triggerKind: "result_release",
     sourceType: "classResultPublications", sourceId: String(publicationId), studentIds, scheduledFor: releasedAt,

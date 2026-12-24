@@ -93,7 +93,7 @@ async function assertClassReportCardAccess(
   return classDoc;
 }
 
-async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
+export async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
   userId: Id<"users">; schoolId: Id<"schools">; role: string;
   isSchoolAdmin?: boolean; scopedStaff?: boolean; classId: Id<"classes">;
 }) {
@@ -779,10 +779,14 @@ export async function insertInitialCertification(ctx: MutationCtx, args: {
   schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes">;
   userId: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships">;
   sectionId?: Id<"classSections">;
+  historicalRecovery?: true;
   student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>; classTeacherSignatureStorageId?: Id<"_storage">;
 }) {
   const { schoolId, userId, role, student, report, sessionId, termId, classId } = args;
-  if (usesGradingBands(report) && report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
+  const requiredPolicy = args.historicalRecovery ? "snapshot" : "current";
+  if (usesGradingBands(report) && report.gradingPolicy?.source !== requiredPolicy) {
+    throw new ConvexError("A saved grading policy is required for certification");
+  }
   const now = Date.now();
   const school = await ctx.db.get("schools", schoolId);
   await retainClassTeacherSignature(ctx, schoolId, args.classTeacherSignatureStorageId);
