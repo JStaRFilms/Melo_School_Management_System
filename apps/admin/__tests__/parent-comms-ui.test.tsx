@@ -132,8 +132,9 @@ describe("Parent Comms & Scheduled Release UI", () => {
     await waitFor(() => expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ releaseKind: "full_term", acknowledgeIncompleteExams: true, reviewedKey: "full_term" })));
     view.rerender(<ClassReleasePanel key="midterm" schoolId={schoolId} selection={selection} context={context} releaseKind="midterm_ca" />);
     expect(screen.queryByText(/Mathematics:/)).toBeNull();
-    expect(screen.getByText(/Midterm \/ CA Progress Report/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    // First Bell (#405) shows the lane label in the release review dialog instead of a panel header.
+    expect(screen.getByText(/Midterm \/ CA Progress Report \(Excludes Final Exam\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
     await waitFor(() => expect(mocks.release).toHaveBeenLastCalledWith(expect.objectContaining({ releaseKind: "midterm_ca", reviewedKey: "midterm_ca" })));
