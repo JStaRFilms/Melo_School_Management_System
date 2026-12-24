@@ -621,7 +621,7 @@ function SchoolsListPageWithConvex() {
   const [statusModalSchool, setStatusModalSchool] = useState<SchoolItem | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "pending" | "suspended">("all");
   const [siteSchool, setSiteSchool] = useState<SchoolItem | null>(null);
   const siteTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -710,7 +710,10 @@ function SchoolsListPageWithConvex() {
 
         <label className="grid min-w-0 gap-1 text-sm font-bold">
           Tenant status
-          <select className={`${workspaceInputClass} max-sm:text-base`} value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+          <select className={`${workspaceInputClass} max-sm:text-base`} value={statusFilter} onChange={event => {
+            const value = event.target.value;
+            if (value === "all" || value === "active" || value === "pending" || value === "suspended") setStatusFilter(value);
+          }}>
             <option value="all">All schools</option>
             <option value="active">Active</option>
             <option value="pending">Pending</option>

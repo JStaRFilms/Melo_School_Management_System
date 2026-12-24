@@ -59,7 +59,7 @@ export function SiteOperations({ schoolId, drawer }: { schoolId: Id<"schools">; 
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
-  const [canonical, setCanonical] = useState("");
+  const [canonicalByDomain, setCanonicalByDomain] = useState<Record<string, string>>({});
   const [guidance, setGuidance] = useState<Awaited<ReturnType<typeof fetchInstructions>> | null>(null);
   useEffect(() => {
     let alive = true;
@@ -157,15 +157,15 @@ export function SiteOperations({ schoolId, drawer }: { schoolId: Id<"schools">; 
                   <summary className={summaryClass}>Public traffic</summary>
                   <div className="space-y-2 pb-3">
                     {d.canonicalIntent === "redirect" && <label className="grid gap-1 font-bold">Canonical hostname for alias activation
-                      <select className={workspaceInputClass} value={canonical} onChange={e => setCanonical(e.target.value)}>
+                      <select className={workspaceInputClass} value={canonicalByDomain[d.id] ?? ""} onChange={e => setCanonicalByDomain(prev => ({ ...prev, [d.id]: e.target.value }))}>
                         <option value="">Choose an active canonical hostname</option>
                         {view.domains.filter(domain => domain.canonicalIntent === "canonical" && domain.status === "active").map(domain => <option value={domain.id} key={domain.id}>{domain.hostname}</option>)}
                       </select>
                     </label>}
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" className={workspaceControlClass} disabled={busy || !!d.providerOperation || !view.profile?.published || !d.observationFresh || (d.canonicalIntent === "redirect" && !canonical)} onClick={() => run(async () => {
+                      <button type="button" className={workspaceControlClass} disabled={busy || !!d.providerOperation || !view.profile?.published || !d.observationFresh || (d.canonicalIntent === "redirect" && !(canonicalByDomain[d.id] ?? ""))} onClick={() => run(async () => {
                         if (!window.confirm(`Activate ${d.hostname} for public traffic? Confirm school owner, current evidence and DNS cutover independently.`)) return;
-                        await activate({ domainId: d.id, ...(d.canonicalIntent === "redirect" ? { canonicalDomainId: canonical as Id<"schoolDomains"> } : {}) }); setResult("Activation committed; public ingress still depends on live configuration and fresh checks.");
+                        await activate({ domainId: d.id, ...(d.canonicalIntent === "redirect" ? { canonicalDomainId: canonicalByDomain[d.id] as Id<"schoolDomains"> } : {}) }); setResult("Activation committed; public ingress still depends on live configuration and fresh checks.");
                       })}>Activate host</button>
                       <button type="button" className={workspaceDangerTextClass} disabled={busy || !!d.providerOperation || d.status !== "active"} onClick={() => run(async () => {
                         if (window.confirm(`Suspend ${d.hostname} immediately?`)) await suspend({ domainId: d.id });
