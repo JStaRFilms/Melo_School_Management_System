@@ -46,7 +46,7 @@ function quota(value: string | undefined, fallback: number) {
   return Number.isSafeInteger(limit) ? limit : fallback;
 }
 
-function portalBaseUrl(value: string | undefined) {
+export function portalBaseUrl(value: string | undefined) {
   if (!value) return undefined;
   try {
     const url = new URL(value);

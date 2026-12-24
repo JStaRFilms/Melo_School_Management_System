@@ -205,6 +205,7 @@ export const TENANT_SCHOOL_TABLES = [
   "schoolEvents",
   "schoolGroupBranches",
   "schoolInvitations",
+  "parentOnboardingBatches",
   "schoolPaymentProviderSecrets",
   "schoolPaymentProviders",
   "schoolReceivablesPeriodAggregates",
