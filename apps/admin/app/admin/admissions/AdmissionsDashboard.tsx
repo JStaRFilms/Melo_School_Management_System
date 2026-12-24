@@ -8,13 +8,14 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
-import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { PageHeader, StatusBadge, WorkspacePanel, WorkspaceQueueRow, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   approveCampaignPriceTermsRef, approveCampaignPublicationRequirementsRef, closeCampaignRef, createCampaignDraftRef, createReplacementDraftRef, editCampaignDraftRef, listCampaignsRef, listQueuePageRef, publishCampaignRef,
   type CampaignBundle, type CampaignFieldInput, type CampaignInput, type CampaignRequirementInput,
 } from "@school/convex/functions/admissions/refs";
-import { createCampaignEditorValues, fieldChoiceOptions, nextCampaignDefinitionKey, parseDefinitions, slugifyCampaignValue, validateCampaign, withCleanChoiceOptions, type CampaignEditorValues } from "./admissions-model";
+import { applicationQueueStatuses, applicationStatus, createCampaignEditorValues, fieldChoiceOptions, nextCampaignDefinitionKey, parseDefinitions, slugifyCampaignValue, validateCampaign, withCleanChoiceOptions, type CampaignEditorValues } from "./admissions-model";
+import { admissionsPath } from "./capacity/navigation";
 
 const fieldClass = workspaceInputClass;
 const buttonClass = workspacePrimaryClass;
@@ -26,7 +27,10 @@ function localDate(value: number) { const offset = new Date(value).getTimezoneOf
 function editorFrom(bundle: CampaignBundle): CampaignEditorValues { return { programmeSlug: bundle.programmeSlug, programmeName: bundle.programmeName, programmeDescription: bundle.programmeDescription ?? "", intakeSlug: bundle.intakeSlug, intakeName: bundle.intakeName, cycleLabel: bundle.cycleLabel, opensAt: localDate(bundle.opensAt), closesAt: localDate(bundle.closesAt), schemaVersion: bundle.schemaVersion, declarationTitle: bundle.declarationTitle, declarationBody: bundle.declarationBody, declarationPurpose: bundle.declarationPurpose, productSlug: bundle.productSlug, productName: bundle.productName, amount: String(bundle.amountMinor / 100), currency: bundle.currency, refundPolicyKey: bundle.refundPolicyKey, feeDisclosure: bundle.feeDisclosure, priceApprovalEvidenceId: bundle.priceApprovalEvidenceId ? String(bundle.priceApprovalEvidenceId) : "", priceApprovalSubjectKey: bundle.priceApprovalSubjectKey, fieldsJson: JSON.stringify(bundle.fields, null, 2), requirementsJson: JSON.stringify(bundle.requirements, null, 2) }; }
 function errorText(error: unknown) { return error instanceof Error ? error.message : "The operation could not be completed."; }
 function approvalEvidenceId(value: string) { const normalized = value.trim(); return normalized ? normalized as Id<"schoolApprovalEvidence"> : undefined; }
-function statusLabel(value: string) { return value.replaceAll("_", " "); }
+const campaignAvailability = {
+  open: "Applications open", upcoming: "Applications not yet open", paused: "Applications paused",
+  closed: "Applications closed", unavailable: "Applications unavailable",
+} as const;
 
 /** Scroll an element into view using only the workspace scroll container — never
  * the document body, or the pinned app header gets pushed out on mobile. */
@@ -46,17 +50,6 @@ function scrollInnerIntoView(element: HTMLElement, center = false) {
   }
 }
 const MAX_TIMEOUT_MS = 2_147_483_647;
-
-function queueTone(state: string) {
-  switch (state) {
-    case "accepted": return "success";
-    case "rejected": return "error";
-    case "under_review":
-    case "changes_requested": return "warning";
-    case "waitlisted": return "info";
-    default: return "neutral";
-  }
-}
 
 function applicationLinkForAdmin(canonicalHref: string) {
   const configuredOrigin = process.env.NEXT_PUBLIC_APPLY_ORIGIN?.trim();
@@ -106,9 +99,15 @@ export function AdmissionsDashboard() {
     const timer = window.setTimeout(() => setOfferingNow(Date.now()), delay);
     return () => window.clearTimeout(timer);
   }, [campaigns, offeringNow]);
-  const [queueState, setQueueState] = useState<"submitted" | "under_review" | "changes_requested" | "waitlisted" | "accepted" | "rejected">("submitted");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const campaignView = canManage && (!canList || searchParams.has("edit") || searchParams.get("view") === "campaigns");
+  const [queueState, setQueueState] = useState<keyof typeof applicationQueueStatuses>("submitted");
   const [cursor, setCursor] = useState<string | null>(null);
-  const queue = useQuery(listQueuePageRef, schoolId && canList ? { schoolId, state: queueState, paginationOpts: { numItems: 20, cursor } } : "skip");
+  const [reference, setReference] = useState("");
+  const queue = useQuery(listQueuePageRef, schoolId && canList && !campaignView ? { schoolId, state: queueState, paginationOpts: { numItems: 20, cursor } } : "skip");
+  const matchingApplications = queue?.page.filter(item => item.publicId.toLowerCase().includes(reference.trim().toLowerCase()));
   const createCampaign = useMutation(createCampaignDraftRef), editCampaign = useMutation(editCampaignDraftRef), replaceCampaign = useMutation(createReplacementDraftRef), approvePriceTerms = useMutation(approveCampaignPriceTermsRef), approvePublicationRequirements = useMutation(approveCampaignPublicationRequirementsRef), publishCampaign = useMutation(publishCampaignRef), closeCampaign = useMutation(closeCampaignRef);
   const [values, setValues] = useState<CampaignEditorValues>(() => createCampaignEditorValues());
   const [customSlugs, setCustomSlugs] = useState({ programme: false, intake: false, product: false });
@@ -116,7 +115,7 @@ export function AdmissionsDashboard() {
   const [expectedDraftRevision, setExpectedDraftRevision] = useState<string | null>(null);
   const [replacement, setReplacement] = useState(false);
   const selected = openDraftId && openDraftId !== "new" ? campaigns?.find((campaign) => String(campaign.formVersionId) === openDraftId) ?? null : null;
-  const [feedback, setFeedback] = useState("No unsaved campaign changes.");
+  const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ action: "publish" | "close"; campaign: CampaignBundle } | null>(null);
   const errors = validateCampaign(values);
@@ -180,11 +179,8 @@ export function AdmissionsDashboard() {
     });
     setFeedback("Campaign changes are not saved.");
   }
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   function syncEditParam(value: string | null) {
-    router.replace(value ? `${pathname}?edit=${encodeURIComponent(value)}` : pathname);
+    router.replace(value ? `${pathname}?edit=${encodeURIComponent(value)}` : `${pathname}?view=campaigns`, { scroll: false });
   }
   function begin(bundle?: CampaignBundle, asReplacement = false) {
     const draftId = bundle ? String(bundle.formVersionId) : "new";
@@ -249,8 +245,9 @@ export function AdmissionsDashboard() {
     return (!needs.price || canApproveFinance) && (!needs.documents || canApproveDocuments) && (!needs.fields || canApproveSensitiveFields);
   }
   async function confirmedAction() {
-    if (!confirm || !schoolId) return;
+    if (!confirm || !schoolId || busy) return;
     const item = confirm.campaign; setBusy(true);
+    setFeedback(confirm.action === "publish" ? "Publishing campaign…" : "Closing campaign…");
     try {
       if (confirm.action === "publish") {
         const approvalNeeds = publicationApprovalNeeds(item);
@@ -261,7 +258,7 @@ export function AdmissionsDashboard() {
         }
         await approvePublicationRequirements({ programmeId: item.programmeId, intakeId: item.intakeId, formVersionId: item.formVersionId, declarationVersionId: item.declarationVersionId, productId: item.productId, priceId: item.priceId, draftRevision: item.draftRevision });
         await publishCampaign({ programmeId: item.programmeId, intakeId: item.intakeId, formVersionId: item.formVersionId, declarationVersionId: item.declarationVersionId, productId: item.productId, priceId: item.priceId, draftRevision: item.draftRevision });
-        setFeedback("Campaign version published. Public pages now use this version.");
+        setFeedback("Campaign version published.");
         appToast.success("Campaign published");
       }
       else { await closeCampaign({ schoolId, intakeId: item.intakeId }); setFeedback("Campaign closed. New purchases are unavailable."); appToast.success("Campaign closed"); }
@@ -269,141 +266,103 @@ export function AdmissionsDashboard() {
   }
 
   return <main className={workspaceContentClass}>
-    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Admissions" title={openDraftId ? (selected?.intakeName ?? "New campaign") : "Applications"}
-      description={openDraftId ? "Set up the application form for this intake." : "Review applications and manage intake campaigns."}
-      actions={<>
-        {canList && canManage && !openDraftId && <a className={secondaryButtonClass} href="#campaigns-and-forms">Campaigns and forms</a>}
-        <Link className={secondaryButtonClass} href="/admin/admissions/retention">Retention</Link>
-      </>} />
-    <div role="status" aria-live="polite" className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-sm font-medium text-ui-fg">
-      {feedback}
-    </div>
-    <div className={`grid items-start gap-3 ${canList && canManage && !openDraftId ? "xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : ""}`}>
-      {canList && !openDraftId ? <WorkspacePanel compact title="Application queue" description="Open an application to review the submitted details.">
-        <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <label className="block text-xs font-semibold text-ui-fg sm:text-sm">
-            State
-            <select className={`${fieldClass} mt-1 sm:w-56`} value={queueState} onChange={(event) => { setQueueState(event.target.value as typeof queueState); setCursor(null); }}>
-              {[
-                ["submitted", "Submitted"],
-                ["under_review", "Under Review"],
-                ["changes_requested", "Changes Requested"],
-                ["waitlisted", "Waitlisted"],
-                ["accepted", "Accepted"],
-                ["rejected", "Rejected"],
-              ].map(([val, label]) => <option key={val} value={val}>{label}</option>)}
-            </select>
-          </label>
+    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Admissions" title={openDraftId ? (selected?.intakeName ?? "New campaign") : "Admissions"}
+      description={openDraftId ? "Set up the application form for this intake." : ready?.branch.name}
+      actions={<Link className={secondaryButtonClass} href="/admin/admissions/retention">Retention</Link>} />
+    {canList && canManage && !openDraftId && <nav aria-label="Admissions views" className="flex flex-wrap gap-2">
+      <Link href={admissionsPath} scroll={false} aria-current={!campaignView ? "page" : undefined}
+        className={!campaignView ? buttonClass : secondaryButtonClass}>Application queue</Link>
+      <Link href={`${admissionsPath}?view=campaigns`} scroll={false} aria-current={campaignView ? "page" : undefined}
+        className={campaignView ? buttonClass : secondaryButtonClass}>Campaigns and forms</Link>
+    </nav>}
+    {canList && !campaignView && !openDraftId && <WorkspacePanel compact title="Application queue">
+      <div className="grid gap-3 border-t border-ui-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)] sm:p-4">
+        <div>
+          <label htmlFor="application-search" className="block text-sm font-semibold text-ui-fg">Find applications</label>
+          <input id="application-search" type="search" className={`${fieldClass} mt-1`} placeholder="Application reference"
+            aria-describedby="application-search-scope" value={reference} onChange={(event) => setReference(event.target.value)} />
+          <p id="application-search-scope" className="mt-1 text-xs text-ui-fg-muted">Search by reference on this page.</p>
         </div>
-        {queue === undefined && <p role="status" className="text-sm text-ui-fg-muted">Loading applications…</p>}
-        {/* Mobile: card list (app feel, no sideways scroll, reference wraps safely) */}
-        <div className="grid gap-2 md:hidden">
-          {queue?.page.map((item) => (
-            <Link key={item.applicationId} href={`/admin/admissions/${encodeURIComponent(item.publicId)}`} className="block rounded-2xl border border-ui-border bg-ui-surface p-3.5 shadow-sm transition active:scale-[0.99]">
-              <div className="flex items-start justify-between gap-2">
-                <p className="min-w-0 break-all font-mono text-xs font-semibold leading-relaxed text-status-info-fg">{item.publicId}</p>
-                <StatusBadge label={statusLabel(item.state)} tone={queueTone(item.state)} borderStyle={item.state === "waitlisted" ? "dashed" : "solid"} className="shrink-0 capitalize" />
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2 text-[11px] font-medium text-ui-fg-muted">
-                <span>r{item.currentRevision}</span>
-                <span className="truncate">{new Date(item.updatedAt).toLocaleString()}</span>
-              </div>
-            </Link>
+        <label className="block text-sm font-semibold text-ui-fg">
+          Application status
+          <select className={`${fieldClass} mt-1`} value={queueState} onChange={(event) => { setQueueState(event.target.value as keyof typeof applicationQueueStatuses); setCursor(null); }}>
+            {Object.entries(applicationQueueStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {queue === undefined ? <p role="status" className="border-t border-ui-border p-4 text-sm text-ui-fg-muted">Loading applications…</p>
+        : matchingApplications?.length ? <ul>
+          {matchingApplications.map((item) => (
+            <WorkspaceQueueRow key={item.applicationId}
+              title={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="break-all">{item.publicId}</span>
+                <StatusBadge {...applicationStatus(item.state)} />
+              </span>}
+              detail={`Version ${item.currentRevision} · Updated ${new Date(item.updatedAt).toLocaleString()}`}
+              status={null}
+              action={<Link className={secondaryButtonClass} aria-label={`Open application ${item.publicId}`} href={`${admissionsPath}/${encodeURIComponent(item.publicId)}`}>Open application</Link>} />
           ))}
-          {queue && queue.page.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-ui-border px-3.5 py-8 text-center text-sm text-ui-fg-muted">
-              No applications found in this state.
-            </p>
-          ) : null}
-        </div>
-        {/* Desktop: table */}
-        <div className="hidden overflow-x-auto rounded-lg border border-ui-border md:block">
-          <table className="min-w-full divide-y divide-ui-border text-left text-sm">
-            <thead className="bg-ui-surface-subtle">
-              <tr>
-                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">Reference</th>
-                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">State</th>
-                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">Revision</th>
-                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">Updated</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ui-border bg-ui-surface">
-              {queue?.page.map((item) => (
-                <tr key={item.applicationId} className="transition hover:bg-ui-surface-subtle">
-                  <td className="px-3.5 py-2.5 font-medium">
-                    <Link className="font-semibold text-status-info-fg hover:text-status-info-fg hover:underline" href={`/admin/admissions/${encodeURIComponent(item.publicId)}`}>
-                      {item.publicId}
-                    </Link>
-                  </td>
-                  <td className="px-3.5 py-2.5">
-                    <StatusBadge label={statusLabel(item.state)} tone={queueTone(item.state)} borderStyle={item.state === "waitlisted" ? "dashed" : "solid"} className="capitalize" />
-                  </td>
-                  <td className="px-3.5 py-2.5 text-ui-fg-muted">r{item.currentRevision}</td>
-                  <td className="px-3.5 py-2.5 text-ui-fg-muted">{new Date(item.updatedAt).toLocaleString()}</td>
-                </tr>
-              ))}
-              {queue && queue.page.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-3.5 py-8 text-center text-sm text-ui-fg-muted">
-                    No applications found in this state.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-        {queue && !queue.isDone ? <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => setCursor(queue.continueCursor)}>Next page</button> : null}
-        </div>
-      </WorkspacePanel> : null}
-      {canManage ? <div id="campaigns-and-forms" tabIndex={-1} className="min-w-0 scroll-mt-2">
+        </ul>
+        : <p role="status" className="border-t border-ui-border p-4 text-sm text-ui-fg-muted">
+          {queue.page.length ? "No references match on this page." : "No applications with this status."}
+        </p>}
+      {queue && !queue.isDone && <div className="border-t border-ui-border p-3 sm:p-4">
+        <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => setCursor(queue.continueCursor)}>Next page</button>
+      </div>}
+    </WorkspacePanel>}
+    {canManage && (campaignView || openDraftId) && <div className="min-w-0">
+        <p role="status" className="mb-3 rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-sm font-medium text-ui-fg empty:sr-only">{feedback}</p>
         <WorkspacePanel compact title={openDraftId ? "Application form" : "Campaigns and forms"}
-        action={!openDraftId && <button className={buttonClass} onClick={() => begin()}>New campaign</button>}>
-        <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
+        stackActionOnMobile action={!openDraftId && <button type="button" className={buttonClass} disabled={busy} onClick={() => begin()}>New campaign</button>}>
+        <div className={openDraftId ? "space-y-3 border-t border-ui-border p-3 sm:p-4" : ""}>
         {openDraftId ? <div ref={formTopRef} className="scroll-mt-2">
           <button type="button" aria-label="Back to campaigns" onClick={cancelEdit} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 py-2 text-sm font-semibold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg active:scale-[0.98]">
             <span aria-hidden="true">←</span> Back to campaigns
           </button>
         </div> : null}
 
-        {openDraftId ? null : <div className="grid gap-3">
-          {campaigns?.map((item) => (
-            <article key={`${item.formVersionId}:${item.lifecycle}`} className="rounded-lg border border-ui-border bg-ui-surface p-4 shadow-sm transition hover:border-ui-border">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="font-semibold text-ui-fg">{item.programmeName} — {item.intakeName}</h3>
+        {openDraftId ? null : <>
+          {campaigns?.map((item) => {
+            const draft = item.lifecycle === "draft";
+            const closed = item.applicationLink.availability === "closed";
+            return <article key={`${item.formVersionId}:${item.lifecycle}`} className="space-y-2 border-t border-ui-border p-3.5 sm:px-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="break-words font-bold text-ui-fg">{item.programmeName} · {item.intakeName}</h3>
+                  <p className="mt-0.5 text-sm text-ui-fg-muted">
+                    {draft ? requiresPublicationApproval(item) ? "Approval needed before publishing" : "Not published" : campaignAvailability[item.applicationLink.availability]}
+                  </p>
                   <p className="mt-0.5 text-xs text-ui-fg-muted">
-                    Form v{item.formVersion} · {item.cycleLabel} · {item.currency} {(item.amountMinor / 100).toLocaleString()}
+                    {item.cycleLabel} · Form version {item.formVersion} · {item.currency} {(item.amountMinor / 100).toLocaleString()}
                   </p>
                 </div>
-                <StatusBadge label={item.lifecycle} tone={item.lifecycle === "published" ? "success" : "warning"} borderStyle={item.lifecycle === "draft" ? "dashed" : "solid"} className="capitalize" />
+                <StatusBadge label={draft ? "Draft" : closed ? "Closed" : "Published"} tone={draft || closed ? "neutral" : "success"} borderStyle={draft ? "dashed" : "solid"} />
               </div>
-              <div className="mt-4 grid grid-cols-1 gap-2 border-t border-ui-border pt-3 sm:flex sm:flex-wrap">
+              <div className="flex flex-wrap gap-2">
                 {item.lifecycle === "draft" ? (
                   <>
-                    <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin(item)}>Edit</button>
-                    <button className={`${secondaryButtonClass} w-full sm:w-auto`} disabled={!canApproveForPublication(item)} title={!canApproveForPublication(item) ? "Additional approval permissions are required" : undefined} onClick={() => setConfirm({ action: "publish", campaign: item })}>{requiresPublicationApproval(item) ? canApproveForPublication(item) ? "Approve requirements & publish" : "Approval permissions required" : "Publish"}</button>
+                    <button className={secondaryButtonClass} disabled={busy} onClick={() => begin(item)}>Edit</button>
+                    <button className={buttonClass} disabled={busy || !canApproveForPublication(item)} title={!canApproveForPublication(item) ? "Additional approval permissions are required" : undefined} onClick={() => setConfirm({ action: "publish", campaign: item })}>{requiresPublicationApproval(item) ? canApproveForPublication(item) ? "Approve requirements & publish" : "Approval permissions required" : "Publish"}</button>
                   </>
                 ) : (
                   <>
-                    <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin(item, true)}>New version</button>
-                    <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => void navigator.clipboard.writeText(applicationLinkForAdmin(item.applicationLink.href)).then(() => setFeedback("Apply link copied."), () => setFeedback("The Apply link could not be copied. Open it and copy from the address bar."))}>Copy Apply link</button>
-                    <a className={`${secondaryButtonClass} w-full sm:w-auto`} href={applicationLinkForAdmin(item.applicationLink.href)} target="_blank" rel="noreferrer">Open Apply link</a>
-                    <button className={`${dangerButtonClass} w-full sm:w-auto`} onClick={() => setConfirm({ action: "close", campaign: item })}>Close</button>
+                    <button className={secondaryButtonClass} disabled={busy} onClick={() => begin(item, true)}>New version</button>
+                    <button className={secondaryButtonClass} onClick={() => void navigator.clipboard.writeText(applicationLinkForAdmin(item.applicationLink.href)).then(() => setFeedback("Apply link copied."), () => setFeedback("The Apply link could not be copied. Open it and copy from the address bar."))}>Copy Apply link</button>
+                    <a className={secondaryButtonClass} href={applicationLinkForAdmin(item.applicationLink.href)} target="_blank" rel="noreferrer">Open Apply link</a>
+                    <button className={dangerButtonClass} disabled={busy} onClick={() => setConfirm({ action: "close", campaign: item })}>Close</button>
                   </>
                 )}
               </div>
-            </article>
-          ))}
-          {campaigns === undefined && <p role="status" className="text-sm text-ui-fg-muted">Loading campaigns…</p>}
-          {campaigns?.length === 0 ? <p className="text-sm text-ui-fg-muted py-4">No campaigns yet.</p> : null}
-        </div>}
+            </article>;
+          })}
+          {campaigns === undefined && <p role="status" className="border-t border-ui-border p-4 text-sm text-ui-fg-muted">Loading campaigns…</p>}
+          {campaigns?.length === 0 && <p className="border-t border-ui-border p-4 text-sm text-ui-fg-muted">No campaigns yet.</p>}
+        </>}
         {openDraftId ? <CampaignForm values={values} update={update} errors={errors} busy={busy || (openDraftId !== "new" && !selected)} replacement={replacement} isNew={openDraftId === "new"} campaign={selected?.lifecycle === "draft" ? selected : null} canApproveFinance={canApproveFinance} customSlugs={customSlugs} onCustomizeSlug={(key) => setCustomSlugs((current) => ({ ...current, [key]: true }))} conflict={feedback.startsWith("This campaign changed")} onApprovePrice={() => void approveCurrentPrice()} onReload={reloadOpenDraft} onSave={() => void save()} onCancel={cancelEdit} /> : null}
         </div>
         </WorkspacePanel>
-      </div> : null}
-    </div>
-    <ConfirmDialog open={Boolean(confirm)} title={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve requirements and publish?" : "Publish campaign version?" : "Close campaign?"} description={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "This records your approval for the saved fee terms and controlled application requirements, then publishes the campaign." : "The public application route will begin using this immutable version when it is currently effective." : "New purchases will stop. Existing owned applications remain available."} confirmLabel={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve & publish" : "Publish" : "Close"} onConfirm={() => void confirmedAction()} onCancel={() => setConfirm(null)} />
+    </div>}
+    <ConfirmDialog open={Boolean(confirm) && !busy} title={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve requirements and publish?" : "Publish campaign version?" : "Close campaign?"} description={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "This records your approval for the saved fee terms and controlled application requirements, then publishes the campaign." : "The public application route will begin using this immutable version when it is currently effective." : "New purchases will stop. Existing owned applications remain available."} confirmLabel={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve & publish" : "Publish" : "Close"} onConfirm={() => void confirmedAction()} onCancel={() => setConfirm(null)} />
   </main>;
 }
 

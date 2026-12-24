@@ -28,7 +28,6 @@ import {
   Mail,
   Phone,
   MapPin,
-  Sparkles,
   Lock,
   Copy,
   Check,
@@ -88,6 +87,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   const [headTeacherName, setHeadTeacherName] = useState<string>();
   const [reportAuthorityTitle, setReportAuthorityTitle] = useState<string>();
   const [authorityTitleError, setAuthorityTitleError] = useState(false);
+  const [section, setSection] = useState<"profile" | "sign-off">("profile");
   const savedAuthorityTitle = branding?.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE;
   const authorityTitle = reportAuthorityTitle ?? savedAuthorityTitle;
   const updateAuthorityTitle = (title: string) => {
@@ -105,6 +105,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   // Logo upload state
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [isLogoRemovalOpen, setIsLogoRemovalOpen] = useState(false);
+  const [isRemovingLogo, setIsRemovingLogo] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
 
@@ -160,31 +161,34 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
     }
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent<HTMLFormElement>, sectionToSave: typeof section) => {
     e.preventDefault();
-    if (!branding || !canEditHeadTeacherName || isSaving) return;
-    const title = canManageBranding ? reportAuthorityTitle?.trim() : undefined;
+    if (!branding || !canEditHeadTeacherName || isSaving || isRemovingLogo) return;
+    const saveProfile = sectionToSave === "profile";
+    const saveDetails = saveProfile && canEditProfile;
+    const saveTheme = saveProfile && canManageBranding && !branding.groupId;
+    const saveReportBranding = !saveProfile && canManageBranding;
+    const title = saveReportBranding ? reportAuthorityTitle?.trim() : undefined;
     if (title && (title.length < REPORT_AUTHORITY_TITLE_MIN_LENGTH || title.length > REPORT_AUTHORITY_TITLE_MAX_LENGTH || /[\r\n]/.test(title))) {
       setAuthorityTitleError(true);
       return;
     }
-    if (canEditProfile && !name.trim()) {
-      appToast.warning("School name required", {
-        description: "Please enter your official school name.",
-      });
+    if (saveDetails && !name.trim()) {
+      appToast.warning("Enter the school name before saving.");
       return;
     }
-    if (!normalizedPrimary || !normalizedAccent) {
-      appToast.warning("Use a valid brand colour", {
-        description: "Enter a 3- or 6-digit hex colour for both Primary and Accent so a safe theme can be derived.",
-      });
+    const theme = saveTheme && normalizedPrimary && normalizedAccent
+      ? { primaryColor: normalizedPrimary, accentColor: normalizedAccent }
+      : undefined;
+    if (saveTheme && !theme) {
+      appToast.warning("Enter a valid primary and accent colour before saving.");
       return;
     }
 
     setIsSaving(true);
+    let logoSaved = false;
     try {
-      // 1. Upload logo if new file chosen
-      if (logoFile && canManageBranding) {
+      if (saveProfile && logoFile && canManageBranding) {
         if (!SCHOOL_IMAGE_TYPES.includes(logoFile.type)) {
           throw new Error("Use a valid PNG, JPEG, or WebP school crest.");
         }
@@ -199,37 +203,32 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
           logoContentType: logoFile.type,
         });
         setLogoFile(null);
+        logoSaved = true;
       }
 
-      // 2. Update profile details
       await updateProfile({
         schoolId,
-        name: canEditProfile ? name.trim() : branding.name,
-        motto: canEditProfile ? motto.trim() || undefined : branding.motto,
-        headTeacherName,
+        name: saveDetails ? name.trim() : branding.name,
+        motto: saveDetails ? motto.trim() || undefined : branding.motto,
+        ...(!saveProfile && headTeacherName !== undefined ? { headTeacherName } : {}),
         ...(title === undefined ? {} : { reportAuthorityTitle: title }),
-        reportCardTemplateId: canManageBranding ? reportCardTemplateId : undefined,
-        theme: canManageBranding
-          ? {
-              primaryColor: normalizedPrimary,
-              accentColor: normalizedAccent,
-            }
-          : undefined,
-        ...(canEditProfile && contactEmailDirty
-          ? { contactEmail: contactEmail.trim() }
-          : {}),
-        contactPhone: canEditProfile ? contactPhone.trim() || undefined : branding.contactPhone,
-        address: canEditProfile ? address.trim() || undefined : branding.address,
+        reportCardTemplateId: saveReportBranding ? reportCardTemplateId : undefined,
+        theme,
+        ...(saveDetails && contactEmailDirty ? { contactEmail: contactEmail.trim() } : {}),
+        contactPhone: saveDetails ? contactPhone.trim() || undefined : branding.contactPhone,
+        address: saveDetails ? address.trim() || undefined : branding.address,
       });
-      setHeadTeacherName(undefined);
-      setReportAuthorityTitle(undefined);
-      setReportCardTemplateId(undefined);
-      setContactEmailDirty(false);
-
-      appToast.success("Settings saved");
+      if (saveProfile) {
+        setContactEmailDirty(false);
+      } else {
+        setHeadTeacherName(undefined);
+        setReportAuthorityTitle(undefined);
+        setReportCardTemplateId(undefined);
+      }
+      appToast.success(saveProfile ? "School settings saved" : "Report sign-off settings saved");
     } catch (err) {
-      appToast.error("Failed to save settings", {
-        description: getErrorMessage(err, "Could not update school profile."),
+      appToast.error(logoSaved ? "Logo saved, but other settings could not be saved" : "Could not save settings", {
+        description: getErrorMessage(err, "Try again."),
       });
     } finally {
       setIsSaving(false);
@@ -237,7 +236,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   };
 
   const handleRemoveCurrentLogo = async () => {
-    setIsSaving(true);
+    setIsRemovingLogo(true);
     try {
       await removeSchoolLogo({ schoolId });
       setIsLogoRemovalOpen(false);
@@ -247,7 +246,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         description: getErrorMessage(err, "Could not delete logo."),
       });
     } finally {
-      setIsSaving(false);
+      setIsRemovingLogo(false);
     }
   };
 
@@ -261,9 +260,9 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
     );
   }
 
-  const saveButton = (
-    <button type="submit" form="school-settings-form" className={workspacePrimaryClass}
-      disabled={isSaving || (!canEditProfile && !canManageBranding) || (canManageBranding && !themeCanSave)}>
+  const savedTheme = deriveSchoolTheme(branding.theme?.primaryColor, branding.theme?.accentColor);
+  const saveButton = (disabled: boolean) => (
+    <button type="submit" className={`${workspacePrimaryClass} w-full sm:w-auto`} disabled={isSaving || disabled}>
       {isSaving ? <><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Saving…</>
         : <><Save aria-hidden="true" className="h-4 w-4" /> Save settings</>}
     </button>
@@ -271,22 +270,25 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   return (
     <div className={workspaceContentClass}>
       <PageHeader tone="first-bell" eyebrow="Operations / School settings" title="School profile and branding"
-        description="Manage school details, colours and the assets used on reports."
-        actions={<div className="hidden sm:block">{saveButton}</div>} />
+        description={branding.name} />
       <SettingsNavigationTabs />
+      <div role="group" aria-label="School profile sections" className="flex flex-wrap gap-2">
+        <button type="button" className={section === "profile" ? workspacePrimaryClass : workspaceControlClass}
+          aria-pressed={section === "profile"} aria-controls="school-details" disabled={isSaving} onClick={() => setSection("profile")}>School details</button>
+        <button type="button" className={section === "sign-off" ? workspacePrimaryClass : workspaceControlClass}
+          aria-pressed={section === "sign-off"} aria-controls="report-sign-off" disabled={isSaving} onClick={() => setSection("sign-off")}>Report card sign-off</button>
+      </div>
 
-      <form id="school-settings-form" aria-label="School profile and branding" onSubmit={handleSaveProfile} className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
+      <div id="school-details" hidden={section !== "profile"} className="space-y-3.5">
+      <form aria-label="School profile and branding" onSubmit={(event) => void handleSaveSettings(event, "profile")}>
+        <fieldset disabled={isSaving || isRemovingLogo} className="grid min-w-0 items-start gap-3.5 lg:grid-cols-2">
         <div className="min-w-0 space-y-3.5">
-        {/* Section 1: Official Identity */}
-        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
-          <h2 className="text-[17px] font-extrabold tracking-tight">School details</h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <WorkspacePanel compact title="School details">
+          <div className="grid gap-4 border-t border-ui-border p-3.5 sm:grid-cols-2 sm:p-5">
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
-                Official School Name *
-              </label>
+              <label htmlFor="school-name" className="block text-sm font-semibold text-ui-fg">School name</label>
               <input
+                id="school-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -300,10 +302,9 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
-                School Motto / Tagline
-              </label>
+              <label htmlFor="school-motto" className="block text-sm font-semibold text-ui-fg">School motto</label>
               <input
+                id="school-motto"
                 type="text"
                 value={motto}
                 onChange={(e) => setMotto(e.target.value)}
@@ -317,12 +318,13 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
+              <label htmlFor="school-url" className="block text-sm font-semibold text-ui-fg">
                 School URL identifier
               </label>
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
                   <input
+                    id="school-url"
                     type="text"
                     value={branding.slug}
                     readOnly
@@ -343,7 +345,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-ui-fg-muted" />
-                      Copy Slug
+                      Copy identifier
                     </>
                   )}
                 </button>
@@ -353,19 +355,17 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               </p>
             </div>
           </div>
-        </div>
+        </WorkspacePanel>
 
-        {/* Section 4: Contact & Letterhead Details */}
-        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
-          <h2 className="text-[17px] font-extrabold tracking-tight">Contact details</h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <WorkspacePanel compact title="Contact details">
+          <div className="grid gap-4 border-t border-ui-border p-3.5 sm:grid-cols-2 sm:p-5">
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted flex items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 text-ui-fg-muted" />
-                Official School Email
+              <label htmlFor="school-email" className="flex items-center gap-1.5 text-sm font-semibold text-ui-fg">
+                <Mail aria-hidden="true" className="h-3.5 w-3.5 text-ui-fg-muted" />
+                Contact email
               </label>
               <input
+                id="school-email"
                 type="email"
                 value={contactEmail}
                 onChange={(e) => {
@@ -379,12 +379,13 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted flex items-center gap-1.5">
-                <Phone className="h-3.5 w-3.5 text-ui-fg-muted" />
-                Official Contact Phone
+              <label htmlFor="school-phone" className="flex items-center gap-1.5 text-sm font-semibold text-ui-fg">
+                <Phone aria-hidden="true" className="h-3.5 w-3.5 text-ui-fg-muted" />
+                Contact phone
               </label>
               <input
-                type="text"
+                id="school-phone"
+                type="tel"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 disabled={!canEditProfile}
@@ -394,11 +395,12 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-ui-fg-muted" />
-                Physical Campus Address
+              <label htmlFor="school-address" className="flex items-center gap-1.5 text-sm font-semibold text-ui-fg">
+                <MapPin aria-hidden="true" className="h-3.5 w-3.5 text-ui-fg-muted" />
+                Campus address
               </label>
               <input
+                id="school-address"
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
@@ -411,19 +413,13 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               </p>
             </div>
           </div>
-        </div>
+        </WorkspacePanel>
         </div>
         <div className="min-w-0 space-y-3.5">
-        {/* Section 2: Crest & Logo */}
-        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
-          <div className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight text-ui-fg">
-            <Sparkles className="h-4 w-4 text-status-warning-fg" />
-            <span>School Crest & Logo</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+        <WorkspacePanel compact title="Branding">
+          <div className="grid items-center gap-4 border-t border-ui-border p-3.5 sm:grid-cols-[6rem_minmax(0,1fr)] sm:p-5">
             {/* Preview Box */}
-            <div className="relative aspect-[4/3] rounded-2xl bg-ui-surface-subtle border border-ui-border overflow-hidden flex items-center justify-center p-4">
+            <div className="relative grid size-24 place-items-center overflow-hidden rounded-xl border border-ui-border bg-ui-surface-subtle">
               {logoPreviewUrl ? (
                 <Image
                   src={logoPreviewUrl}
@@ -433,9 +429,8 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                   className="object-contain p-4"
                 />
               ) : (
-                <div className="text-center p-4">
-                  <div
-                    className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center font-bold text-lg shadow-sm mb-2"
+                  <div aria-hidden="true"
+                    className="grid size-14 place-items-center rounded-xl text-lg font-bold"
                     style={{ backgroundColor: previewTokens["--school-primary"], color: previewTokens["--school-primary-contrast"] }}
                   >
                     {name
@@ -445,17 +440,14 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                       .join("")
                       .toUpperCase() || "SCH"}
                   </div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
-                    No Crest Uploaded
-                  </p>
-                </div>
+
               )}
             </div>
 
             {/* Controls */}
-            <div className="md:col-span-2 space-y-3">
+            <div className="min-w-0 space-y-3">
               <div>
-                <h4 className="text-xs font-bold text-ui-fg">Choose a school logo</h4>
+                <h3 className="text-sm font-bold text-ui-fg">School logo</h3>
                 <p className="text-xs text-ui-fg-muted mt-0.5 leading-relaxed">
                   PNG, JPEG, or WebP up to 768 KB. The selected logo uploads when you choose Save settings.
                 </p>
@@ -470,7 +462,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                   }`}
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  <span>Choose Image</span>
+                  <span>Choose logo</span>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -526,57 +518,14 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               </div>
 
               {logoFile && (
-                <p className="text-xs text-status-success-fg font-semibold flex items-center gap-1.5">
-                  <Check className="h-3.5 w-3.5" />
-                  Ready to upload: {logoFile.name} (Click &quot;Save settings&quot; to confirm)
+                <p role="status" className="break-all text-xs font-semibold text-ui-fg-muted">
+                  {logoFile.name} selected. Save settings to upload it.
                 </p>
               )}
             </div>
           </div>
-        </div>
-
-        <WorkspacePanel compact title="Report card sign-off & stamp">
-          <div className="space-y-4 border-t border-ui-border p-3.5 min-[721px]:p-5">
-          <p className="text-sm text-ui-fg-muted">Changes do not affect already certified reports.</p>
-          <div className="grid gap-2">
-            <label htmlFor="report-authority-title" className="text-sm font-bold">School head title on reports</label>
-            <input id="report-authority-title" type="text" value={authorityTitle}
-              placeholder={DEFAULT_REPORT_AUTHORITY_TITLE} maxLength={REPORT_AUTHORITY_TITLE_MAX_LENGTH}
-              aria-invalid={authorityTitleError} aria-describedby={authorityTitleError ? "authority-title-help authority-title-error" : "authority-title-help"}
-              disabled={!canManageBranding || isSaving} onChange={(event) => updateAuthorityTitle(event.target.value)}
-              className={`${workspaceInputClass} max-w-md`} />
-            <p id="authority-title-help" className="text-xs text-ui-fg-muted">Use the title your school prints on reports. Clear the field to use {DEFAULT_REPORT_AUTHORITY_TITLE}.</p>
-            {authorityTitleError && <p id="authority-title-error" role="alert" className="text-sm text-status-error-fg">Use {REPORT_AUTHORITY_TITLE_MIN_LENGTH} to {REPORT_AUTHORITY_TITLE_MAX_LENGTH} characters on one line.</p>}
-            {canManageBranding && <div className="flex flex-wrap gap-2">
-              {AUTHORITY_TITLE_SUGGESTIONS.map(title => <button key={title} type="button" className={workspaceControlClass}
-                aria-pressed={(authorityTitle.trim() || DEFAULT_REPORT_AUTHORITY_TITLE) === title}
-                disabled={isSaving} onClick={() => updateAuthorityTitle(title === DEFAULT_REPORT_AUTHORITY_TITLE ? "" : title)}>{title}</button>)}
-            </div>}
-          </div>
-          <label className="block max-w-md space-y-1 text-sm font-medium text-ui-fg">
-            {savedAuthorityTitle} name
-            <input type="text" value={headTeacherName ?? branding.headTeacherName ?? ""}
-              onChange={(event) => setHeadTeacherName(event.target.value)}
-              disabled={!canEditHeadTeacherName || isSaving}
-              className="block w-full rounded-lg border border-ui-border px-3 py-2 disabled:bg-ui-surface-subtle" />
-          </label>
-          <p className="text-xs text-ui-fg-muted">Use Save settings for the title, name and template. Image uploads save immediately.</p>
-          <SchoolReportAssets schoolId={schoolId} images={branding} canManageBranding={canManageBranding} />
-          <div className="border-t border-ui-border pt-4">
-            <SchoolReportTemplatePicker
-              value={reportCardTemplateId ?? branding.reportCardTemplateId ?? "classic"}
-              onChange={setReportCardTemplateId}
-              primaryColor={previewTokens["--school-primary"]}
-              accentColor={previewTokens["--school-accent"]}
-              primaryContrast={previewTokens["--school-primary-contrast"]}
-              accentContrast={previewTokens["--school-accent-contrast"]}
-              disabled={!canManageBranding || isSaving}
-            />
-          </div>
-          </div>
         </WorkspacePanel>
 
-        {/* Section 3: Brand Colors */}
         {branding.groupId ? (
           <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs">
             <div className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight text-ui-fg">
@@ -599,18 +548,20 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
-                  Primary Brand Color
+                <label htmlFor="school-primary-colour" className="block text-sm font-semibold text-ui-fg">
+                  Primary colour
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
+                    aria-label="Pick primary colour"
                     value={normalizedPrimary ?? "#0f172a"}
                     disabled={!canManageBranding}
                     onChange={(e) => setPrimaryColor(e.target.value)}
-                    className="h-10 w-12 rounded-lg border border-ui-border cursor-pointer p-1 bg-ui-surface"
+                    className="h-11 w-12 shrink-0 cursor-pointer rounded-lg border border-ui-border bg-ui-surface p-1"
                   />
                   <input
+                    id="school-primary-colour"
                     type="text"
                     value={primaryColor}
                     disabled={!canManageBranding}
@@ -622,18 +573,20 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
-                  Accent Brand Color
+                <label htmlFor="school-accent-colour" className="block text-sm font-semibold text-ui-fg">
+                  Accent colour
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
+                    aria-label="Pick accent colour"
                     value={normalizedAccent ?? "#2563eb"}
                     disabled={!canManageBranding}
                     onChange={(e) => setAccentColor(e.target.value)}
-                    className="h-10 w-12 rounded-lg border border-ui-border cursor-pointer p-1 bg-ui-surface"
+                    className="h-11 w-12 shrink-0 cursor-pointer rounded-lg border border-ui-border bg-ui-surface p-1"
                   />
                   <input
+                    id="school-accent-colour"
                     type="text"
                     value={accentColor}
                     disabled={!canManageBranding}
@@ -645,13 +598,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               </div>
             </div>
 
-            <div
-              className="rounded-xl border border-ui-border p-4"
-              style={{
-                backgroundColor: previewTokens["--school-primary-surface"],
-                borderColor: previewTokens["--school-primary-border"],
-              }}
-            >
+            <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-xs font-bold text-ui-fg">Colour preview</p>
@@ -699,7 +646,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             {/* Presets */}
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted block mb-2">
-                Curated Preset Palettes
+                Colour presets
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {PRESET_PALETTES.map((preset) => (
@@ -738,7 +685,8 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         )}
 
         </div>
-        <div className="flex justify-end sm:hidden">{saveButton}</div>
+        <div className="flex justify-end lg:col-span-2">{saveButton(!canEditHeadTeacherName || (canManageBranding && !branding.groupId && !themeCanSave))}</div>
+        </fieldset>
       </form>
 
       {canViewCommsSettings && (
@@ -752,6 +700,59 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         />
       )}
 
+      </div>
+
+      <div id="report-sign-off" hidden={section !== "sign-off"}>
+        <div className="grid items-start gap-3.5 lg:grid-cols-2">
+          <WorkspacePanel compact title="Report sign-off">
+            <form aria-label="Report sign-off settings" onSubmit={(event) => void handleSaveSettings(event, "sign-off")}
+              className="space-y-4 border-t border-ui-border p-3.5 sm:p-5">
+              <p className="text-sm text-ui-fg-muted">Changes do not affect already certified reports.</p>
+              <div className="grid gap-2">
+                <label htmlFor="report-authority-title" className="text-sm font-bold">School head title on reports</label>
+                <input id="report-authority-title" type="text" value={authorityTitle}
+                  placeholder={DEFAULT_REPORT_AUTHORITY_TITLE} maxLength={REPORT_AUTHORITY_TITLE_MAX_LENGTH}
+                  aria-invalid={authorityTitleError} aria-describedby={authorityTitleError ? "authority-title-help authority-title-error" : "authority-title-help"}
+                  disabled={!canManageBranding || isSaving} onChange={(event) => updateAuthorityTitle(event.target.value)}
+                  className={`${workspaceInputClass} max-w-md`} />
+                <p id="authority-title-help" className="text-xs text-ui-fg-muted">Use the title your school prints on reports. Clear the field to use {DEFAULT_REPORT_AUTHORITY_TITLE}.</p>
+                {authorityTitleError && <p id="authority-title-error" role="alert" className="text-sm text-status-error-fg">Use {REPORT_AUTHORITY_TITLE_MIN_LENGTH} to {REPORT_AUTHORITY_TITLE_MAX_LENGTH} characters on one line.</p>}
+                {canManageBranding && <div className="flex flex-wrap gap-2">
+                  {AUTHORITY_TITLE_SUGGESTIONS.map(title => <button key={title} type="button" className={workspaceControlClass}
+                    aria-pressed={(authorityTitle.trim() || DEFAULT_REPORT_AUTHORITY_TITLE) === title}
+                    disabled={isSaving} onClick={() => updateAuthorityTitle(title === DEFAULT_REPORT_AUTHORITY_TITLE ? "" : title)}>{title}</button>)}
+                </div>}
+              </div>
+              <label className="block max-w-md space-y-1 text-sm font-medium text-ui-fg">
+                {savedAuthorityTitle} name
+                <input type="text" value={headTeacherName ?? branding.headTeacherName ?? ""}
+                  onChange={(event) => setHeadTeacherName(event.target.value)}
+                  disabled={!canEditHeadTeacherName || isSaving}
+                  className={workspaceInputClass} />
+              </label>
+              <div className="border-t border-ui-border pt-4">
+                <SchoolReportTemplatePicker
+                  value={reportCardTemplateId ?? branding.reportCardTemplateId ?? "classic"}
+                  onChange={setReportCardTemplateId}
+                  primaryColor={savedTheme["--school-primary"]}
+                  accentColor={savedTheme["--school-accent"]}
+                  primaryContrast={savedTheme["--school-primary-contrast"]}
+                  accentContrast={savedTheme["--school-accent-contrast"]}
+                  disabled={!canManageBranding || isSaving}
+                />
+              </div>
+              <p className="text-sm text-ui-fg-muted">Save settings applies to the title, name and template.</p>
+              {saveButton(!canEditHeadTeacherName)}
+            </form>
+          </WorkspacePanel>
+          <WorkspacePanel compact title="Report images">
+            <div className="space-y-4 border-t border-ui-border p-3.5 sm:p-5">
+              <SchoolReportAssets schoolId={schoolId} images={branding} canManageBranding={canManageBranding} />
+            </div>
+          </WorkspacePanel>
+        </div>
+      </div>
+
       <ConfirmationModal
         isOpen={isLogoRemovalOpen}
         onClose={() => setIsLogoRemovalOpen(false)}
@@ -760,7 +761,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         description="This removes the saved school logo. A selected replacement image will remain available until you save or discard it."
         confirmLabel="Remove current logo"
         confirmVariant="danger"
-        isLoading={isSaving}
+        isLoading={isRemovingLogo}
       />
     </div>
   );
