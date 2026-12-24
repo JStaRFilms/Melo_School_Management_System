@@ -82,6 +82,7 @@ export function UsageWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
     return () => window.clearTimeout(timer);
   }, [hasActiveCycle, hasAllowance, nextBoundaryAt]);
   return <div className="space-y-4">
+    {workspace && commercial && <EntitlementControls schoolId={schoolId} data={workspace} contracts={commercial.contracts} />}
     <p className="text-sm text-ui-fg-muted">Payment mode and school term apply to balances. Provider costs and allowances below have their own reporting periods.</p>
     <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
       <UsageCosts schoolId={schoolId} />
@@ -108,6 +109,5 @@ export function UsageWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
         </div>
       </WorkspacePanel>
     </div>
-    {workspace && commercial && <EntitlementControls schoolId={schoolId} data={workspace} contracts={commercial.contracts} />}
   </div>;
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useMemo } from "react";
-import { workspaceInputClass } from "@school/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PageHeader, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
 import {
@@ -35,6 +35,7 @@ import { StudentCountValue } from "./StudentCountValue";
 import { ChangeSchoolAdminEmailModal } from "./ChangeSchoolAdminEmailModal";
 import { BranchLabelSheet } from "./BranchLabelSheet";
 import { SchoolGovernanceModal } from "./SchoolGovernanceModal";
+import { SiteOperations } from "./SiteOperations";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { useAutoAnimate } from "@school/shared";
@@ -92,6 +93,14 @@ function formatDate(timestamp: number): string {
   });
 }
 
+type OpenSite = (school: SchoolItem, trigger: HTMLButtonElement) => void;
+
+function SchoolSiteButton({ school, onOpenSite }: { school: SchoolItem; onOpenSite: OpenSite }) {
+  return <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog"
+    aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}
+    onClick={event => onOpenSite(school, event.currentTarget)}>Site &amp; domains</button>;
+}
+
 function SchoolsTable({
   schools,
   onManageFeatures,
@@ -101,6 +110,7 @@ function SchoolsTable({
   onManageStorage,
   onToggleStatus,
   onEditBranchLabel,
+  onOpenSite,
 }: {
   schools: SchoolItem[];
   onManageGovernance: (school: SchoolItem) => void;
@@ -110,6 +120,7 @@ function SchoolsTable({
   onManageStorage: (school: SchoolItem) => void;
   onToggleStatus: (school: SchoolItem) => void;
   onEditBranchLabel: (school: SchoolItem) => void;
+  onOpenSite: OpenSite;
 }) {
   const [tableBodyRef] = useAutoAnimate<HTMLTableSectionElement>({
     duration: 200,
@@ -140,7 +151,10 @@ function SchoolsTable({
               <tr key={school._id} className="hover:bg-ui-surface-subtle transition-colors">
                 <td className="px-5 py-4">
                   <div className="break-words font-bold text-sm text-ui-fg leading-snug">{school.name}{school.branchLabel && ` — ${school.branchLabel}`}</div>
-                  <button type="button" className="min-h-8 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3">
+                    <SchoolSiteButton school={school} onOpenSite={onOpenSite} />
+                    <button type="button" className="min-h-8 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
+                  </div>
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
                   <span className="inline-block rounded-md bg-ui-surface-subtle px-2 py-0.5 text-xs font-mono font-medium text-ui-fg-muted border border-ui-border">
@@ -195,7 +209,6 @@ function SchoolsTable({
                       <SlidersHorizontal className="h-3.5 w-3.5" />
                       Features
                     </button>
-                    <Link href={`/schools/${school._id}/site`} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle" aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}>Site & domains</Link>
                     {isPending ? (
                       <Link
                         href={`/schools/${school._id}/assign-admin`}
@@ -283,6 +296,7 @@ function SchoolsCards({
   onManageStorage,
   onToggleStatus,
   onEditBranchLabel,
+  onOpenSite,
 }: {
   schools: SchoolItem[];
   onManageGovernance: (school: SchoolItem) => void;
@@ -292,6 +306,7 @@ function SchoolsCards({
   onManageStorage: (school: SchoolItem) => void;
   onToggleStatus: (school: SchoolItem) => void;
   onEditBranchLabel: (school: SchoolItem) => void;
+  onOpenSite: OpenSite;
 }) {
   const [cardsRef] = useAutoAnimate<HTMLDivElement>({
     duration: 200,
@@ -352,6 +367,8 @@ function SchoolsCards({
               </div>
             </div>
 
+            <SchoolSiteButton school={school} onOpenSite={onOpenSite} />
+
             {/* Admin Info & Modules Strip */}
             <div className="rounded-xl bg-ui-surface-subtle p-3.5 border border-ui-border space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -377,7 +394,6 @@ function SchoolsCards({
               </div>
             </div>
 
-            <Link href={`/schools/${school._id}/site`} className="inline-flex min-h-11 items-center text-sm font-semibold text-ui-fg underline decoration-ui-border underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg" aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}>Site & domains</Link>
             {/* Action Buttons Grid with Proper Spacing */}
             <div className="pt-2 border-t border-ui-border">
               {isPending ? (
@@ -605,7 +621,16 @@ function SchoolsListPageWithConvex() {
   const [statusModalSchool, setStatusModalSchool] = useState<SchoolItem | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "pending" | "suspended">("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [siteSchool, setSiteSchool] = useState<SchoolItem | null>(null);
+  const siteTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!siteSchool) siteTrigger.current?.focus();
+  }, [siteSchool]);
+  const openSite: OpenSite = (school, trigger) => {
+    siteTrigger.current = trigger;
+    setSiteSchool(school);
+  };
 
   const schools = useQuery(
     "functions/platform/index:listSchools" as never,
@@ -668,11 +693,8 @@ function SchoolsListPageWithConvex() {
 
   return (
     <>
-      <MetricStrip schools={schools} />
-
-      {/* Control Bar: Search, Status Filter & Create Action */}
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <label className="grid w-full min-w-0 max-w-md gap-1 text-xs font-bold sm:w-auto sm:flex-[1_1_15rem]">
+      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,1fr)]">
+        <label className="grid min-w-0 gap-1 text-sm font-bold">
           Search schools
           <span className="relative">
             <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ui-fg-muted" />
@@ -686,42 +708,23 @@ function SchoolsListPageWithConvex() {
           </span>
         </label>
 
-        <fieldset className="min-w-0 max-w-full">
-          <legend className="mb-1 text-xs font-bold">School status</legend>
-          <div className="flex flex-wrap gap-0.5 rounded-lg border border-ui-border bg-ui-surface-subtle p-0.5">
-            {([
-              ["all", "All schools", "text-ui-fg"],
-              ["active", "Active", "text-status-success-fg"],
-              ["pending", "Pending", "text-status-warning-fg"],
-              ["suspended", "Suspended", "text-status-error-fg"],
-            ] as const).map(([status, title, selectedColor]) => {
-              const count = status === "all" ? schools.length : schools.filter((school) => school.status === status).length;
-              if (status === "suspended" && count === 0 && statusFilter !== status) return null;
-              return <button key={status} type="button" aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}
-                className={`min-h-11 rounded-md px-3 text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg ${
-                  statusFilter === status ? `bg-ui-surface shadow-2xs ${selectedColor}` : "text-ui-fg-muted hover:text-ui-fg"
-                }`}>
-                {title} ({count})
-              </button>;
-            })}
-          </div>
-        </fieldset>
-
-        <Link
-          href="/schools/create"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-ui-accent px-3.5 py-2 text-xs font-bold text-ui-accent-contrast shadow-xs transition-all hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg"
-        >
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          Create School
-        </Link>
+        <label className="grid min-w-0 gap-1 text-sm font-bold">
+          Tenant status
+          <select className={`${workspaceInputClass} max-sm:text-base`} value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+            <option value="all">All schools</option>
+            <option value="active">Active</option>
+            <option value="pending">Pending</option>
+            <option value="suspended">Suspended</option>
+          </select>
+        </label>
       </div>
 
       {/* Empty States */}
       {filteredSchools.length === 0 ? (
         <div className="rounded-xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
           <Building2 className="mx-auto h-8 w-8 text-ui-fg-muted mb-2" />
-          <h3 className="text-sm font-bold text-ui-fg">No schools matching filter</h3>
-          <p className="text-xs text-ui-fg-muted mt-1">Try refining your search query or clear the filter.</p>
+          <h2 className="text-sm font-bold text-ui-fg">{schools.length ? "No schools match these filters" : "No schools on record"}</h2>
+          {schools.length > 0 && <p className="mt-1 text-xs text-ui-fg-muted">Try a different search or status.</p>}
         </div>
       ) : (
         <>
@@ -734,6 +737,7 @@ function SchoolsListPageWithConvex() {
             onManageStorage={(school) => setStorageModalSchool(school)}
             onToggleStatus={(school) => setStatusModalSchool(school)}
             onEditBranchLabel={setBranchLabelSchool}
+            onOpenSite={openSite}
           />
           <SchoolsCards
             schools={filteredSchools}
@@ -744,9 +748,17 @@ function SchoolsListPageWithConvex() {
             onManageStorage={(school) => setStorageModalSchool(school)}
             onToggleStatus={(school) => setStatusModalSchool(school)}
             onEditBranchLabel={setBranchLabelSchool}
+            onOpenSite={openSite}
           />
         </>
       )}
+
+      <div className="mt-6"><MetricStrip schools={schools} /></div>
+
+      {siteSchool && <SiteOperations key={siteSchool._id} schoolId={siteSchool._id} drawer={{
+        schoolName: siteSchool.branchLabel ? `${siteSchool.name} (${siteSchool.branchLabel})` : siteSchool.name,
+        onClose: () => setSiteSchool(null),
+      }} />}
 
       {/* Modals */}
       {governanceSchool && <SchoolGovernanceModal key={governanceSchool._id} school={governanceSchool}
@@ -792,25 +804,23 @@ function SchoolsListPageWithConvex() {
 function ConvexNotConfiguredNotice() {
   return (
     <div className="bg-ui-surface rounded-xl border border-status-warning-border p-8 text-center shadow-xs">
-      <h2 className="text-base font-bold text-ui-fg mb-1">Convex Not Configured</h2>
-      <p className="text-xs text-ui-fg-muted">
-        Set <code>NEXT_PUBLIC_CONVEX_URL</code> in <code>.env.local</code> to connect.
-      </p>
+      <h2 className="text-base font-bold text-ui-fg">Schools are unavailable</h2>
+      <p className="mt-1 text-sm text-ui-fg-muted">This workspace is not connected to the school directory.</p>
     </div>
   );
 }
 
 export default function SchoolsListPage() {
+  const configured = isConvexConfigured();
   return (
-    <div className="max-w-7xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-ui-fg">School Tenants</h1>
-        <p className="text-xs font-medium text-ui-fg-muted mt-0.5">
-          Manage tenant provisioning, administrator credentials, and modular workspace features.
-        </p>
-      </div>
+    <div className="mx-auto min-w-0 max-w-7xl">
+      <PageHeader className="mb-5" tone="first-bell" eyebrow="Platform / Schools" title="School tenants"
+        description="Find a school and open its site and domain settings."
+        actions={configured && <Link href="/schools/create" className={workspacePrimaryClass}>
+          <Plus aria-hidden="true" className="size-4" /> Create school
+        </Link>} />
 
-      {isConvexConfigured() ? (
+      {configured ? (
         <SchoolsListPageWithConvex />
       ) : (
         <ConvexNotConfiguredNotice />
