@@ -100,8 +100,8 @@ export default function UsagePage() {
         {m.meterType === "storage_bytes" && <p className="text-ui-fg-muted">Storage bytes: active: {m.activeStorageBytes?.toLocaleString() ?? "not recorded"}; trash: {m.trashStorageBytes?.toLocaleString() ?? "not recorded"}; temporary: {m.tempStorageBytes?.toLocaleString() ?? "not recorded"}. Trash still counts toward storage. Knowledge library usage may be incomplete.</p>}
       </li>)}</ul>
     </WorkspacePanel>}
-    {cycle && <WorkspacePanel compact title="Exceptions" description="A request does not increase the allowance. Approved exceptions are listed separately."
-      action={<button type="button" aria-haspopup="dialog" className={workspacePrimaryClass} onClick={() => { setExceptionError(""); setRequesting(true); }}>Request an exception</button>}>
+    {cycle && <WorkspacePanel compact title="Exceptions" description="A request does not increase the allowance. Recent requests are counted below."
+      action={<button type="button" aria-haspopup="dialog" className={workspacePrimaryClass} onClick={() => { setMessage(""); setExceptionError(""); setRequesting(true); }}>Request an exception</button>}>
       <div className="space-y-2 border-t border-ui-border p-3.5 text-sm">
         {message && <p role="status">{message}</p>}
         <p className="text-ui-fg-muted">{entitlement.requests.length} recent exception requests.</p>
@@ -117,7 +117,7 @@ export default function UsagePage() {
           setExceptionRequestKey(crypto.randomUUID());
           setRequesting(false);
           setMessage("Exception requested. No allowance was granted.");
-        } catch (error) { setExceptionError(error instanceof Error ? error.message : "Request failed; values retained."); }
+        } catch (error) { setMessage(""); setExceptionError(error instanceof Error ? error.message : "Request failed; values retained."); }
       }}>
         <label className="grid gap-1 text-sm font-bold">Meter<select className={workspaceInputClass} name="meterType">{entitlement.meters.map(m => <option key={m.meterType} value={m.meterType}>{meterLabels[m.meterType].name}</option>)}</select></label>
         <label className="grid gap-1 text-sm font-bold">Requested units<input className={workspaceInputClass} name="units" type="number" min={1} required /></label>
