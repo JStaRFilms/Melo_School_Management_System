@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -72,6 +72,8 @@ function released(data = workspace()): PortalWorkspaceData {
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.pathname = "/results";
   mocks.params = new URLSearchParams("studentId=child&sessionId=current&termId=current-term");
 });
@@ -135,7 +137,8 @@ describe("family graded publication states", () => {
     expect(screen.getAllByRole("button", { name: /Term \d/ })).toHaveLength(3);
 
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
-    expect(screen.getAllByRole("button", { name: /202\d · Term \d/ })).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Change child or term" }));
+    expect(within(screen.getByRole("combobox", { name: "Term" })).getAllByRole("option")).toHaveLength(6);
 
     view.rerender(<PortalWorkspaceContent mode="results" />);
     view.rerender(<PortalWorkspaceContent mode="notifications" />);
@@ -182,8 +185,9 @@ describe("family graded publication states", () => {
 
   it("does not render results or print controls for withheld or no-eligible states", () => {
     const view = show("report-cards");
+    expect(screen.getByRole("heading", { name: "Report not published" })).toBeInTheDocument();
     expect(screen.getByText("Results for this term have not been published.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /2025 · First term/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change selection" })).toBeInTheDocument();
     expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
     mocks.query.mockReturnValue(workspace({ selectedResultState: "no_eligible_record", history: [] }));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
@@ -217,7 +221,11 @@ describe("family graded publication states", () => {
 
   it("opens older issued results only after the URL and response select that term", () => {
     const view = show("report-cards");
-    fireEvent.click(screen.getByRole("button", { name: /2025 · First term/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change child or term" }));
+    const picker = within(screen.getByRole("dialog", { name: "Change child or term" }));
+    fireEvent.change(picker.getByRole("combobox", { name: "Term" }), { target: { value: "older:older-term" } });
+    fireEvent.click(picker.getByRole("button", { name: "Show report" }));
+    expect(mocks.replace).toHaveBeenCalledWith("/results?studentId=child&sessionId=older&termId=older-term&resultKind=end_of_term");
     expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
     mocks.params = new URLSearchParams("studentId=child&sessionId=older&termId=older-term");
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
