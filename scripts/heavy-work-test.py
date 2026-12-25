@@ -59,6 +59,10 @@ class HeavyWorkTest(unittest.TestCase):
     def test_admission_and_execution_timeouts(self):
         result = self.run_slot('--min-mib', '999999999', '--queue-timeout', '0', '--', 'false')
         self.assertEqual(result.returncode, 124)
+        self.assertIn('top rss (uid):', result.stderr)
+        status = self.run_slot('--status')
+        self.assertEqual(status.returncode, 0)
+        self.assertIn('top rss (uid):', status.stdout)
         result = self.run_slot('--run-timeout', '1', '--', 'sleep', '30')
         self.assertEqual(result.returncode, 124)
         self.assertEqual(self.run_slot('--', 'true').returncode, 0)

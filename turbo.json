@@ -45,9 +45,7 @@
       "cache": false,
       "persistent": true
     },
-    "lint": {
-      "dependsOn": ["^build"]
-    },
+    "lint": {},
     "typecheck:inputs": {
       "dependsOn": ["^typecheck:inputs"]
     },
@@ -56,9 +54,7 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*", "!.next/**", "!*.tsbuildinfo", "!next-env.d.ts"],
       "outputs": [".next/types/**", "tsconfig.tsbuildinfo", "next-env.d.ts"]
     },
-    "test": {
-      "dependsOn": ["^build"]
-    },
+    "test": {},
     "test:e2e": {
       "dependsOn": ["build"]
     }
