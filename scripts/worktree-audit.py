@@ -2,6 +2,7 @@
 """Inventory Git worktrees without pruning branches, files, or Git metadata."""
 
 import argparse
+from collections import Counter
 import csv
 from datetime import datetime, timezone
 import json
@@ -119,6 +120,7 @@ def main():
     parser.add_argument('--ref', action='append', default=[])
     parser.add_argument('--owners', type=Path, help='Private JSON map of absolute path to owner, thread, active')
     parser.add_argument('--sizes', action='store_true', help='Slow scan; hardlinks may be counted in separate worktrees')
+    parser.add_argument('--summary', action='store_true', help='Print compact classification counts instead of CSV rows')
     args = parser.parse_args()
     records = command('git', 'worktree', 'list', '--porcelain', '-z', cwd=args.repo)
     if records.returncode:
@@ -130,13 +132,34 @@ def main():
             refs[ref] = sha.stdout.decode().strip()
     ownership = json.loads(args.owners.read_text()) if args.owners else {}
     active = live_cwds()
-    writer = None
-    for record in inventory(records.stdout):
-        row = inspect(record, refs, active, ownership, args.sizes)
-        if writer is None:
-            writer = csv.DictWriter(sys.stdout, row.keys())
-            writer.writeheader()
-        writer.writerow(row)
+    try:
+        if args.summary:
+            counts = Counter()
+            total = dirty = untracked = total_kib = 0
+            for record in inventory(records.stdout):
+                row = inspect(record, refs, active, ownership, args.sizes)
+                total += 1
+                counts[row['classification']] += 1
+                if row['dirty'] is True:
+                    dirty += 1
+                if row['untracked'] is True:
+                    untracked += 1
+                if isinstance(row['kib'], int):
+                    total_kib += row['kib']
+            print(f'worktrees: total={total} dirty={dirty} untracked={untracked}'
+                  + (f' total_kib={total_kib}' if args.sizes else ''))
+            for label, count in counts.most_common():
+                print(f'  {count:4d}  {label}')
+            return
+        writer = None
+        for record in inventory(records.stdout):
+            row = inspect(record, refs, active, ownership, args.sizes)
+            if writer is None:
+                writer = csv.DictWriter(sys.stdout, row.keys())
+                writer.writeheader()
+            writer.writerow(row)
+    except BrokenPipeError:
+        sys.stderr.close()
 
 
 if __name__ == '__main__':

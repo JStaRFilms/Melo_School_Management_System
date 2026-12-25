@@ -7,6 +7,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "lint": "eslint . --ext .ts",
+    "schema:inspect": "node ../../scripts/inspect-schema-coverage.mjs",
     "convex:dev": "pnpm -C ../.. convex:dev",
     "convex:deploy": "pnpm -C ../.. convex:deploy",
     "convex:codegen": "pnpm -C ../.. convex:codegen"
