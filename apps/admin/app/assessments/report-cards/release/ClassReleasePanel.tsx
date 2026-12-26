@@ -27,6 +27,7 @@ import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { formatChangedArea } from "../components/certificationLabels";
 import { BulkCertification, certificationDisclosure } from "../components/BulkCertification";
+import { HistoricalRecoveryPanel, type RecoveryPermissions } from "./HistoricalRecoveryPanel";
 import { PublishWaveDialog, ReleaseWaveHistory, usePartialReleasePreview, waveStatuses, type PartialReleasePreview } from "./PartialRelease";
 import {
   formatDateTimeInTimezone,
@@ -197,11 +198,35 @@ export function ReviewDialog({
   );
 }
 
-export function ClassReleasePanel(props: ReviewProps) {
-  const readiness = useQuery(api.functions.academic.resultPublication.getClassReadiness, releaseArgs(props.schoolId, props.selection, props.releaseKind));
-  return props.context.canReviewWaves
-    ? <ActiveClassRelease {...props} readiness={readiness} />
-    : <ClassReleaseReview {...props} readiness={readiness} />;
+export function ClassReleasePanel({ historical, ...props }: ReviewProps & {
+  historical?: { published: boolean; permissions: RecoveryPermissions };
+}) {
+  const [recoveryRelease, setRecoveryRelease] = useState<{ count: number; observed: boolean } | null>(null);
+  const args = releaseArgs(props.schoolId, props.selection, props.releaseKind);
+  const closed = props.releaseKind !== "midterm_ca" ? historical : undefined;
+  const readiness = useQuery(api.functions.academic.resultPublication.getClassReadiness, closed && !closed.published ? "skip" : args);
+  if (closed?.published && recoveryRelease && !recoveryRelease.observed) {
+    setRecoveryRelease({ ...recoveryRelease, observed: true });
+  } else if (closed && !closed.published && recoveryRelease?.observed) {
+    setRecoveryRelease(null);
+  }
+  if (closed && !closed.published && (!recoveryRelease || recoveryRelease.observed)) {
+    const { schoolId, sessionId, termId, classId } = args;
+    return <HistoricalRecoveryPanel scope={{ schoolId, sessionId, termId, classId }} permissions={closed.permissions}
+      context={`${props.context.klass} · ${props.context.term} · ${props.context.session}`} releasesPaused={!!props.context.releasesPaused}
+      onReleased={count => setRecoveryRelease({ count, observed: false })} />;
+  }
+  return <>
+    {closed && recoveryRelease && <WorkspacePanel title="Class released" compact
+      action={<StatusBadge label="Released" tone="success" />}>
+      <p role="status" className="px-3 pb-3 text-sm text-ui-fg-muted">
+        {recoveryRelease.count} {recoveryRelease.count === 1 ? "report" : "reports"} released to families. No emails were sent.
+      </p>
+    </WorkspacePanel>}
+    {(!closed || closed.published) && (props.context.canReviewWaves
+      ? <ActiveClassRelease {...props} readiness={readiness} />
+      : <ClassReleaseReview {...props} readiness={readiness} />)}
+  </>;
 }
 
 const noSelectedStudents: Id<"students">[] = [];

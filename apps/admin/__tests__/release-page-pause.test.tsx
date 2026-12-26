@@ -110,10 +110,11 @@ describe("release page selectors", () => {
     expect(await screen.findByText("This class or term isn’t available in your branch.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Student reports" })).not.toBeInTheDocument();
   });
-  it("labels unpublished inactive periods as historical rather than offering release", async () => {
+  it("checks historical records instead of offering ordinary release for an inactive term", async () => {
     mocks.selected.mockReturnValue({ ...active, term: { ...active.term, isActive: false } });
     render(<ClassReleasePage />);
-    expect(await screen.findByText("New releases require an active session and term and a class that has not been archived. You can still review past releases.")).toBeInTheDocument();
+    expect(await screen.findByText("Checking historical records…")).toBeInTheDocument();
+    expect(mocks.readiness).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
   });
   it("follows same-route push, back and forward without retaining a stale release tuple", () => {
