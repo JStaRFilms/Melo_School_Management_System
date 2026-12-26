@@ -184,6 +184,8 @@ import type * as functions_academic_tenantPurgeAction from "../functions/academi
 import type * as functions_academic_tenantPurgeManifest from "../functions/academic/tenantPurgeManifest.js";
 import type * as functions_academic_transfers from "../functions/academic/transfers.js";
 import type * as functions_academic_usageEntitlements from "../functions/academic/usageEntitlements.js";
+import type * as functions_academic_v2QaFixtureSeed from "../functions/academic/v2QaFixtureSeed.js";
+import type * as functions_academic_v2QaFixtureSeedData from "../functions/academic/v2QaFixtureSeedData.js";
 import type * as functions_adminHome from "../functions/adminHome.js";
 import type * as functions_adminHomeActivity from "../functions/adminHomeActivity.js";
 import type * as functions_adminHomePulse from "../functions/adminHomePulse.js";
@@ -516,6 +518,8 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/tenantPurgeManifest": typeof functions_academic_tenantPurgeManifest;
   "functions/academic/transfers": typeof functions_academic_transfers;
   "functions/academic/usageEntitlements": typeof functions_academic_usageEntitlements;
+  "functions/academic/v2QaFixtureSeed": typeof functions_academic_v2QaFixtureSeed;
+  "functions/academic/v2QaFixtureSeedData": typeof functions_academic_v2QaFixtureSeedData;
   "functions/adminHome": typeof functions_adminHome;
   "functions/adminHomeActivity": typeof functions_adminHomeActivity;
   "functions/adminHomePulse": typeof functions_adminHomePulse;

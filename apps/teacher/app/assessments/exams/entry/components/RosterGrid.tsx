@@ -1,5 +1,7 @@
 "use client";
 
+import { gradeBadgeColors } from "@school/shared/theme";
+import { GradeBadge } from "@school/ui";
 import Link from "next/link";
 import { ScoreNumberInput } from "@school/shared/drafts";
 import type { ExamInputMode } from "@school/shared";
@@ -206,7 +208,7 @@ export function RosterGrid({
 
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-ui-fg-muted">
                 <span>Total /100: <strong className="text-ui-fg tabular-nums">{derived.total?.toFixed(2) ?? "--"}</strong></span>
-                <span>Grade: <strong style={{ color: derived.gradeColor }}>{derived.gradeLetter ?? "--"}</strong></span>
+                <span>Grade: <GradeBadge letter={derived.gradeLetter} colors={gradeBadgeColors(derived.gradeColor)} /></span>
                 {rowPolicy.examRawMax !== rowPolicy.examContributionMax && (
                   <span>Scaled exam /{rowPolicy.examContributionMax}: <strong className="text-ui-accent-fg tabular-nums">{derived.examScaledScore?.toFixed(2) ?? "--"}</strong></span>
                 )}

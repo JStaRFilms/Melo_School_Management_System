@@ -40,6 +40,11 @@ class WorktreeAuditTest(unittest.TestCase):
             self.assertGreater(int(rows[str(side)]['kib']), 0)
             self.assertEqual(git(side, 'rev-parse', 'HEAD'), first)
             self.assertEqual((side / 'untracked.txt').read_text(), 'preserve me')
+            summary = subprocess.check_output([sys.executable, AUDIT, '--repo', repo, '--ref', 'v2',
+                                               '--owners', ownership, '--summary'], text=True)
+            self.assertIn('worktrees: total=2 dirty=1 untracked=1', summary)
+            self.assertIn('uncommitted work', summary)
+            self.assertEqual((side / 'untracked.txt').read_text(), 'preserve me')
 
 
 if __name__ == '__main__':

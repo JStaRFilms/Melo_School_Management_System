@@ -17,6 +17,8 @@ ValidationErrors,
 import type { ExamInputMode } from "@school/shared";
 import { scoreRowPolicy, scoreRosterHasScaledColumn, type SessionScoringPolicy } from "@school/shared/exam-recording";
 import { buildReportCardExtrasHref,buildReportCardHref } from "@school/shared";
+import { gradeBadgeColors } from "@school/shared/theme";
+import { GradeBadge } from "@school/ui";
 import Link from "next/link";
 import { NotebookPen } from "lucide-react";
 import { ScoreNumberInput } from "@school/shared/drafts";
@@ -208,8 +210,7 @@ export function AdminRosterGrid({
                 <div className="shrink-0 text-right">
                   <div className="text-xs font-extrabold tabular-nums">{derived.total !== null ? `${derived.total.toFixed(2)}/100` : "—"}</div>
                   {derived.gradeLetter && <div className="inline-flex items-center gap-1 text-[10px] font-bold text-ui-fg-muted">
-                    <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: derived.gradeColor }} />
-                    Grade {derived.gradeLetter}
+                    Grade <GradeBadge letter={derived.gradeLetter} colors={gradeBadgeColors(derived.gradeColor)} />
                   </div>}
                 </div>
               </div>
