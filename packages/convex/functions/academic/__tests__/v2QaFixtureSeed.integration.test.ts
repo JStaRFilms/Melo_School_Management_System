@@ -7,7 +7,8 @@ import schema from "../../../schema";
 import "../../auth";
 import { CAPABILITY_CATALOG, FACTORY_ROLE_DEFINITIONS } from "../rbac";
 import { DEMO_SCHOOL_SLUG, DEMO_STUDENTS } from "../demoData";
-import { V2QA_ACCOUNTS, V2QA_NORTH_SLUG, V2QA_SOUTH_SLUG } from "../v2QaFixtureSeedData";
+import { isUnboundPlaceholderAuthId } from "../invitations";
+import { V2QA_ACCOUNTS, V2QA_DOMAIN, V2QA_NORTH_SLUG, V2QA_SOUTH_SLUG } from "../v2QaFixtureSeedData";
 
 type AuthUser = { id: string; email: string; name: string };
 type AuthAccount = { id: string; providerId: string; accountId: string; password: string };
@@ -150,6 +151,17 @@ describe("V2 QA fixture seed gate", () => {
     expect([...auth.users.keys()].sort()).toEqual(DEMO_ACCOUNT_IDS.map(([id]) => id).sort());
   });
 
+  test("refuses internal reconciliation on a different deployment", async () => {
+    stubGate({ CONVEX_CLOUD_URL: "https://expert-giraffe-253.convex.cloud" });
+    const t = createTestConvex();
+    const reconcile = internal.functions.academic.v2QaFixtureSeedData;
+    await expect(t.mutation(reconcile.reconcileV2QaFoundationInternal, {
+      authIssuer: issuer, authIds: { admin: "admin", gate: "gate", ops: "ops", teacher: "teacher", parent: "parent" }, portraitStorageIds: [],
+    })).rejects.toThrow("Exact isolated QA operator gate failed");
+    await expect(t.mutation(reconcile.reconcileV2QaRecordsInternal, {})).rejects.toThrow("Exact isolated QA operator gate failed");
+    expect(await t.run(ctx => ctx.db.query("schools").collect())).toEqual([]);
+  });
+
   test("refuses a fixture slug that is not owned by the fixture group", async () => {
     resetAuth();
     stubGate();
@@ -185,6 +197,65 @@ describe("V2 QA fixture seed", () => {
     const qaEmails = await t.run(async (ctx) => (await ctx.db.query("users").collect()).filter((user) => user.schoolId !== demoSchoolId).map((user) => user.email));
     expect(qaEmails.every((email) => email.endsWith("@v2qa.meloschool.test"))).toBe(true);
   }, 120_000);
+
+  test("provides a closed report recovery candidate and one uninvited North Campus guardian", async () => {
+    resetAuth();
+    stubGate();
+    const t = createTestConvex();
+    const { northSchoolId: schoolId, southSchoolId } = await t.action(seed, { ...gateArgs, fixturePassword: password });
+    const email = `qa-v2-uninvited${V2QA_DOMAIN}`;
+    const { tuple, tundeId, guardianId } = await t.run(async ctx => {
+      const sessions = await ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).collect();
+      const session = sessions.find(row => row.name === "2025/2026");
+      const current = sessions.find(row => row.name === "2026/2027");
+      const tunde = await ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
+        q.eq("schoolId", schoolId).eq("admissionNumber", "V2QA-N-004")).unique();
+      if (!session || !current || !tunde?.classId) throw new Error("Missing historical fixture rows");
+      const term = await ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", session._id)).unique();
+      if (!term) throw new Error("Missing historical fixture term");
+      expect(session).toMatchObject({ isActive: false });
+      expect(term).toMatchObject({ name: "Third Term", isActive: false, endDate: Date.parse("2026-07-24T09:00:00Z") });
+      expect(term.endDate).toBeLessThan(current.startDate);
+      expect((await ctx.db.get(tunde.classId))?.name).toBe("Primary 5 Blue");
+      const { classId } = tunde;
+      const tuple = { schoolId, sessionId: session._id, termId: term._id, classId };
+      const scores = await ctx.db.query("assessmentRecords").withIndex("by_sheet", q => q.eq("schoolId", schoolId)
+        .eq("sessionId", session._id).eq("termId", term._id).eq("classId", classId)).collect();
+      expect(scores.map(score => score.studentId)).toEqual([tunde._id, tunde._id]);
+      expect((await Promise.all(scores.map(async score => (await ctx.db.get(score.subjectId))?.code))).sort()).toEqual(["ENG", "MTH"]);
+      expect(await ctx.db.query("issuedReportCards").withIndex("by_class_and_session_and_term", q =>
+        q.eq("classId", classId).eq("sessionId", session._id).eq("termId", term._id)).collect()).toEqual([]);
+      expect(await ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", southSchoolId)).unique())
+        .toMatchObject({ name: "2026/2027" });
+
+      const guardian = await ctx.db.query("users").withIndex("by_email", q => q.eq("email", email)).unique();
+      if (!guardian) throw new Error("Missing uninvited guardian");
+      expect(guardian).toMatchObject({ schoolId, role: "parent", name: "Nneka Eze" });
+      expect(isUnboundPlaceholderAuthId(guardian.authId)).toBe(true);
+      expect(guardian.personId).toBeUndefined();
+      expect(guardian.authTokenIdentifier).toBeUndefined();
+      expect(guardian.portalAccount).toBeUndefined();
+      const chidi = await ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
+        q.eq("schoolId", schoolId).eq("admissionNumber", "V2QA-N-002")).unique();
+      if (!chidi?.familyId) throw new Error("Missing Chidi's family");
+      const { familyId } = chidi;
+      expect((await ctx.db.get(familyId))?.name).toBe("Eze Family");
+      expect(await ctx.db.query("familyMembers").withIndex("by_family", q => q.eq("familyId", familyId)).unique())
+        .toMatchObject({ schoolId, parentUserId: guardian._id });
+      return { tuple, tundeId: tunde._id, guardianId: guardian._id };
+    });
+    expect([...auth.users.values()].some(user => user.email === email)).toBe(false);
+
+    const admin = as(t, "admin");
+    const diagnostics = await admin.query(api.functions.academic.historicalRecovery.getHistoricalRecoveryDiagnostics, tuple);
+    expect(diagnostics.classBlockers).toContainEqual(expect.objectContaining({ code: "policy_missing" }));
+    expect(diagnostics.students).toMatchObject([{ studentId: tundeId }]);
+    expect(diagnostics.students[0]?.blockers).toContainEqual(expect.objectContaining({ code: "enrollment_missing" }));
+    const onboarding = await admin.query(api.functions.academic.parentOnboarding.previewParentOnboardingEmails, { schoolId, asOf: Date.now() });
+    expect(onboarding.eligibleCount).toBe(1);
+    expect(onboarding.recipients).toEqual([{ userId: guardianId, name: "Nneka Eze", email }]);
+    expect(onboarding.excluded.portal_active).toBe(1);
+  });
 
   test("grants isolated capabilities and renders Gate, Ops, release, portal and Agent Control data", async () => {
     resetAuth();
