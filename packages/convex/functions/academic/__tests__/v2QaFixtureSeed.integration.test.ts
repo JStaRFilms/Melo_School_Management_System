@@ -70,7 +70,7 @@ const TRACKED: TableNames[] = [
   "classResultPublicationStudents", "auditEvents", "academicSessions", "academicTerms",
 ];
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); });
 
 function stubGate(overrides: Record<string, string> = {}) {
   const env = {
@@ -107,14 +107,16 @@ async function withDemoAcademy() {
   return { t, demoSchoolId: schoolId };
 }
 
-const counts = (t: ReturnType<typeof convexTest>) => t.run(async (ctx) => {
+type TestConvex = ReturnType<typeof convexTest<typeof schema>>;
+
+const counts = (t: TestConvex) => t.run(async (ctx) => {
   const result: Record<string, number> = {};
   for (const table of TRACKED) result[table] = (await ctx.db.query(table).collect()).length;
   result.storage = (await ctx.db.system.query("_storage").collect()).length;
   return result;
 });
 
-const demoRows = (t: ReturnType<typeof convexTest>, schoolId: Id<"schools">) => t.run(async (ctx) => JSON.stringify({
+const demoRows = (t: TestConvex, schoolId: Id<"schools">) => t.run(async (ctx) => JSON.stringify({
   school: await ctx.db.get(schoolId),
   users: await ctx.db.query("users").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).collect(),
   memberships: await ctx.db.query("branchMemberships").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).collect(),
@@ -123,7 +125,7 @@ const demoRows = (t: ReturnType<typeof convexTest>, schoolId: Id<"schools">) => 
   issued: await ctx.db.query("issuedReportCards").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).collect(),
 }));
 
-const as = (t: ReturnType<typeof convexTest>, key: keyof typeof V2QA_ACCOUNTS, sessionId?: string) => {
+const as = (t: TestConvex, key: keyof typeof V2QA_ACCOUNTS, sessionId?: string) => {
   const subject = `auth-${V2QA_ACCOUNTS[key].email.split("@")[0]}`;
   return t.withIdentity({ subject, issuer, tokenIdentifier: `${issuer}|${subject}`, ...(sessionId ? { sessionId } : {}) });
 };
