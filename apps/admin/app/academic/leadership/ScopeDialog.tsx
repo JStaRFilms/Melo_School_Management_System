@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useConvex, useMutation, useQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -32,11 +32,12 @@ export function ScopeDialog({ kind, operation, row, schoolId, canGrantReports, o
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
 
-  const options = useQueries({
+  const requests = useMemo(() => ({
     candidates: { query: leadership.listLeadershipCandidates, args: { schoolId, kind } },
     ...(!archiving && (department ? { subjects: { query: setup.listSubjects, args: { schoolId } } }
       : { classes: { query: setup.listClassOptions, args: { schoolId } } })),
-  });
+  }), [schoolId, kind, archiving, department]);
+  const options = useQueries(requests);
   // useQueries erases per-key return types; validate by the pinned endpoint types after handling its error union.
   const { subjects, classes, candidates } = options as {
     subjects?: FunctionReturnType<typeof setup.listSubjects> | Error;

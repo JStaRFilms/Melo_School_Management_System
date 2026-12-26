@@ -1,11 +1,16 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import type { RequestForQueries } from "convex/react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import ClassReleasePage from "../app/assessments/report-cards/release/page";
+import { recovery, useRecoveryQuery, type RecoveryScope } from "../app/assessments/report-cards/release/historicalRecoveryUi";
 
 const mocks = vi.hoisted(() => ({
   url: "sessionId=session&termId=term&classId=class", active: false, canPublish: true, canManageRules: true,
+  requests: vi.fn<[RequestForQueries], void>(),
   liveQuery: vi.fn(), review: vi.fn(), recordRules: vi.fn(), confirmEvidence: vi.fn(), certify: vi.fn(), release: vi.fn(),
 }));
 const router = { push: vi.fn(), replace: vi.fn() };
@@ -19,8 +24,13 @@ vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ bulkCertifi
 const endpoint = (ref: FunctionReference<"query"> | FunctionReference<"mutation">) => getFunctionName(ref).split(":").at(-1);
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => args !== "skip" ? mocks.liveQuery(endpoint(ref), args) : undefined,
-  useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(
-    Object.entries(requests).map(([key, { query, args }]) => [key, mocks.liveQuery(endpoint(query), args)])),
+  useQueries(requests: RequestForQueries) {
+    // Convex updates subscription state during render when the request map changes.
+    const [previous, setPrevious] = useState(requests);
+    if (previous !== requests) setPrevious(requests);
+    mocks.requests(requests);
+    return Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => [key, mocks.liveQuery(endpoint(query), args)]));
+  },
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.review(endpoint(ref), args) }),
   useMutation: (ref: FunctionReference<"mutation">) => {
@@ -119,6 +129,27 @@ function reviewEnrollment(title: string, useSaved = false) {
 const enrollmentPreview = (scoreSubjectIds: string[]) => ({ reviewedDigest: digest, blockers: [], subjectIds: ["math", "science"],
   scoreSubjectIds, recordedGrades: scoreSubjectIds.length ? [{ subjectId: "math", total: 67, gradeLetter: "B", remark: "Very good" }] : [] });
 
+function lastRequest(name: string) {
+  return mocks.requests.mock.calls.findLast(([requests]) =>
+    Object.values(requests).some(({ query }) => endpoint(query) === name))?.[0];
+}
+
+it("keeps inline recovery arguments and arrays stable by value", () => {
+  const { rerender } = renderHook(({ student }: { student: string }) =>
+    useRecoveryQuery(recovery.previewHistoricalRelease, {
+      ...(scope as RecoveryScope), reviewedRoster: [student as Id<"students">],
+    }), { initialProps: { student: "ada" } });
+  const request = lastRequest("previewHistoricalRelease");
+  expect(request?.result.args).toEqual({ ...scope, reviewedRoster: ["ada"] });
+  mocks.requests.mockClear();
+  rerender({ student: "ada" });
+  expect(lastRequest("previewHistoricalRelease")).toBe(request);
+  rerender({ student: "simi" });
+  const updated = lastRequest("previewHistoricalRelease");
+  expect(updated).not.toBe(request);
+  expect(updated?.result.args).toEqual({ ...scope, reviewedRoster: ["simi"] });
+});
+
 describe("closed-term historical recovery in Class Release", () => {
   it("shows server candidates regardless of current enrollment, blocks conflicts and stale grades, and gates evidence controls", () => {
     rows = [...defaultRows,
@@ -135,6 +166,15 @@ describe("closed-term historical recovery in Class Release", () => {
     expect(button("Review release")).toBeDisabled();
     expect(mocks.liveQuery).toHaveBeenCalledWith("getHistoricalRecoveryDiagnostics", scope);
     expect(mocks.liveQuery).not.toHaveBeenCalledWith("getClassReadiness", expect.anything());
+    const diagnostics = lastRequest("getHistoricalRecoveryDiagnostics");
+    const identities = lastRequest("getStudentRecordSummary");
+    expect(Object.keys(identities ?? {})).toEqual(["ada", "simi", "mina"]);
+    expect(diagnostics?.result.args).toEqual(scope);
+    mocks.requests.mockClear();
+    rows = structuredClone(rows);
+    rerender(<ClassReleasePage />);
+    expect(lastRequest("getHistoricalRecoveryDiagnostics")).toBe(diagnostics);
+    expect(lastRequest("getStudentRecordSummary") === identities).toBe(true);
     mocks.canManageRules = false;
     mocks.canPublish = false;
     rerender(<ClassReleasePage />);
@@ -170,8 +210,13 @@ describe("closed-term historical recovery in Class Release", () => {
   it("shows the saved grade and remark in the enrollment review, then confirms the reviewed values", async () => {
     mocks.review.mockResolvedValue(enrollmentPreview(["math", "science"]));
     mocks.confirmEvidence.mockResolvedValue({ kind: "enrollment" });
-    render(<ClassReleasePage />);
+    const { rerender } = render(<ClassReleasePage />);
     fireEvent.click(button("Confirm evidence"));
+    const subjects = lastRequest("listSubjects");
+    expect(subjects?.result.args).toEqual({ schoolId: scope.schoolId });
+    mocks.requests.mockClear();
+    rerender(<ClassReleasePage />);
+    expect(lastRequest("listSubjects")).toBe(subjects);
     reviewEnrollment("Confirm enrollment and subjects", true);
     const preview = within(await screen.findByRole("dialog", { name: "Review enrollment evidence" }));
     expect(preview.getByText("Mathematics · 67% · B · Very good")).toBeVisible();
@@ -227,6 +272,11 @@ describe("closed-term historical recovery in Class Release", () => {
     const certification = dialog("Certify historical report");
     expect(certification.getByText(/Certification creates a private issued copy/)).toBeVisible();
     expect(certification.getByText("Total: 67% · Very good")).toBeVisible();
+    const certificationRequest = lastRequest("previewHistoricalCertification");
+    expect(certificationRequest?.result.args).toEqual({ ...scope, studentId: "ada" });
+    mocks.requests.mockClear();
+    rerender(<ClassReleasePage />);
+    expect(lastRequest("previewHistoricalCertification")).toBe(certificationRequest);
     fill(certification.getByRole("textbox", { name: /Reason for certifying/ }), "Original marks verified");
     expect(certification.getByRole("button", { name: "Certify report" })).toBeDisabled();
     fireEvent.click(certification.getByRole("checkbox", { name: "I confirm certification for this closed term." }));

@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import type { RequestForQueries } from "convex/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { getAccessibleWorkspaceSections, getAdminWorkspaceAccess, type WorkspaceAccessSummary } from "@school/shared";
 import AcademicLeadershipPage from "../app/academic/leadership/page";
 
-const mocks = vi.hoisted(() => ({ reads: vi.fn(), preview: vi.fn(), write: vi.fn(), access: vi.fn() }));
+const mocks = vi.hoisted(() => ({ reads: vi.fn(), requests: vi.fn<[RequestForQueries], void>(), preview: vi.fn(), write: vi.fn(), access: vi.fn() }));
 const endpoint = (ref: FunctionReference<"query"> | FunctionReference<"mutation">) => getFunctionName(ref).split(":").at(-1);
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(endpoint(ref), args) }),
@@ -14,8 +16,13 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) => ({
     results: args === "skip" ? [] : mocks.reads(endpoint(ref), args), status: "Exhausted", loadMore: vi.fn(),
   }),
-  useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(
-    Object.entries(requests).map(([key, { query, args }]) => [key, mocks.reads(endpoint(query), args)])),
+  useQueries(requests: RequestForQueries) {
+    // Convex updates subscription state during render when the request map changes.
+    const [previous, setPrevious] = useState(requests);
+    if (previous !== requests) setPrevious(requests);
+    mocks.requests(requests);
+    return Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => [key, mocks.reads(endpoint(query), args)]));
+  },
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: mocks.access() }) }));
 
@@ -23,7 +30,7 @@ const schoolId = "north";
 const head = { membershipId: "member-ada", displayName: "Ada Okafor", roleLabel: "Teacher", permissionManaged: true };
 const department = { _id: "department", name: "Science", code: "SCI", subjectIds: ["math"], hodMembershipIds: [head.membershipId], isArchived: false };
 const section = { _id: "section", name: "Junior section", classIds: ["jss1"], headMembershipIds: [], canCertifyReports: true, canPublishReports: true, isArchived: false };
-const argsForStudy = { schoolId, departmentId: "department", sessionId: "session", termId: "term", subjectId: "math", classId: undefined };
+const argsForStudy = { schoolId, departmentId: "department", sessionId: "session", termId: "term", subjectId: "math" };
 const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   state: "ready", branch: { schoolId, name: "North School", slug: "north", status: "active" },
   membership: { membershipId: "viewer", personId: "person", displayTitle: null, isProprietor: false }, displayTitle: "Teacher",
@@ -78,6 +85,20 @@ it("uses the canonical route for a managed HOD without granting management", () 
   expect(getAdminWorkspaceAccess("/academic/leadership", access, true)).toEqual({ state: "allowed" });
   expect(getAccessibleWorkspaceSections("admin", { access })).toContainEqual(expect.objectContaining({ href: "/academic/leadership", domain: "academics", task: "Leadership" }));
   expect(getAdminWorkspaceAccess("/academic/leadership", { ...access, effectiveCapabilities: [] }).state).toBe("forbidden");
+});
+
+it.each(["department", "section"])("keeps the New %s dialog subscribed while editing", (kind) => {
+  render(<AcademicLeadershipPage />);
+  if (kind === "section") fireEvent.click(screen.getByRole("tab", { name: "Class sections" }));
+  click(`New ${kind}`);
+  const request = mocks.requests.mock.lastCall?.[0];
+  expect(request).toHaveProperty(kind === "department" ? "subjects" : "classes");
+  mocks.requests.mockClear();
+
+  const name = within(screen.getByRole("dialog")).getByRole("textbox", { name: "Name" });
+  fireEvent.change(name, { target: { value: "Senior" } });
+  expect(name).toHaveValue("Senior");
+  expect(mocks.requests.mock.lastCall?.[0] === request).toBe(true);
 });
 
 it("reviews before saving and requires a separate reviewed archive", async () => {
@@ -176,7 +197,12 @@ it("shows both progress limits honestly and pages only a selected subject", () =
       className: more ? "JSS 2 A" : "JSS 1 A", subjectId: "math", subjectName: "Mathematics", status: "in_progress",
       recordedScoreCount: 6, expectedStudentCount: 8, individualScore: "PRIVATE_SCORE" }] } };
   });
-  render(<AcademicLeadershipPage />);
+  const { rerender } = render(<AcademicLeadershipPage />);
+  const request = mocks.requests.mock.lastCall?.[0];
+  expect(request?.["0"]?.args).toMatchObject({ schoolId, departmentId: department._id });
+  mocks.requests.mockClear();
+  rerender(<AcademicLeadershipPage />);
+  expect(mocks.requests.mock.lastCall?.[0] === request).toBe(true);
   expect(screen.getByText(/Some score counts exceed/)).toBeVisible();
   expect(screen.getByText(/Some lesson-plan counts exceed/)).toBeVisible();
   expect(screen.queryByText("Complete")).not.toBeInTheDocument();
