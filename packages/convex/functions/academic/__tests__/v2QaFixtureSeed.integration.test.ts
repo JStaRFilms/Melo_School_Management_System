@@ -90,9 +90,12 @@ function resetAuth() {
   }
 }
 
+const createTestConvex = () => convexTest(schema, modules);
+type TestConvex = ReturnType<typeof createTestConvex>;
+
 async function withDemoAcademy() {
   resetAuth();
-  const t = convexTest(schema, modules);
+  const t = createTestConvex();
   const assets = await t.run(async (ctx) => ({
     logoStorageId: await ctx.storage.store(new Blob(["logo"])),
     portraitStorageIds: await Promise.all(DEMO_STUDENTS.map(() => ctx.storage.store(new Blob(["portrait"])))),
@@ -106,9 +109,6 @@ async function withDemoAcademy() {
   const { schoolId } = await t.mutation(demo.populateDemoKnowledgeAndFinalizeInternal, { runId });
   return { t, demoSchoolId: schoolId };
 }
-
-const createTestConvex = () => convexTest(schema, modules);
-type TestConvex = ReturnType<typeof createTestConvex>;
 
 const counts = (t: TestConvex) => t.run(async (ctx) => {
   const result: Record<string, number> = {};
@@ -142,7 +142,7 @@ describe("V2 QA fixture seed gate", () => {
   ])("denies %s without writing anything", async (_label, env, args) => {
     resetAuth();
     stubGate(env);
-    const t = convexTest(schema, modules);
+    const t = createTestConvex();
     await expect(t.action(seed, { ...gateArgs, fixturePassword: password, ...args })).rejects.toThrow("Exact isolated QA operator gate failed");
     expect(await t.run((ctx) => ctx.db.query("schools").collect())).toEqual([]);
     expect(auth.hashed).toEqual([]);
@@ -152,7 +152,7 @@ describe("V2 QA fixture seed gate", () => {
   test("refuses a fixture slug that is not owned by the fixture group", async () => {
     resetAuth();
     stubGate();
-    const t = convexTest(schema, modules);
+    const t = createTestConvex();
     await t.run((ctx) => ctx.db.insert("schools", { name: "Someone else", slug: V2QA_NORTH_SLUG, status: "active", createdAt: 1, updatedAt: 1 }));
     await expect(t.action(seed, { ...gateArgs, fixturePassword: password })).rejects.toThrow("exists outside v2-qa-group");
     expect(auth.hashed).toEqual([]);
@@ -188,7 +188,7 @@ describe("V2 QA fixture seed", () => {
   test("grants isolated capabilities and renders Gate, Ops, release, portal and Agent Control data", async () => {
     resetAuth();
     stubGate();
-    const t = convexTest(schema, modules);
+    const t = createTestConvex();
     const { northSchoolId, southSchoolId } = await t.action(seed, { ...gateArgs, fixturePassword: password });
     const access = async (key: keyof typeof V2QA_ACCOUNTS, schoolId: Id<"schools">) => {
       const result = await as(t, key).query(api.functions.auth.getViewerAccess, { schoolId });
