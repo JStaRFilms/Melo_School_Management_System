@@ -837,6 +837,24 @@ it.each(["Yes", "No"])("keeps sensitive-dependent correction options behind the 
   const result = f.freshStaff.mutation(requestChangesRef, { ...request, requirementIds: [requirementId], revealAuditId });
   if (answer === "Yes") await expect(result).resolves.toBeNull();
   else await expect(result).rejects.toThrow("Correction requirement");
+
+  vi.useFakeTimers();
+  try {
+    const authenticatedAt = Date.now() - 299_000;
+    const reviewer = f.t.withIdentity({ tokenIdentifier: "test|admissions-staff", subject: "admissions-staff", issuer: "test", authenticatedAt });
+    const reveal = await reviewer.mutation(revealSensitiveApplicationDetailRef, { ...args, reason: "Check readiness" });
+    const reviewArgs = { ...args, revealAuditId: reveal.revealAuditId };
+    const lease = () => f.t.run(ctx => ctx.db.query("admissionsRevealLeases").withIndex("by_audit", q => q.eq("auditId", reveal.revealAuditId)).unique());
+    expect((await lease())?.expiresAt).toBe(authenticatedAt + 300_001);
+    expect((await reviewer.query(reviewStateRef, reviewArgs)).readiness).toEqual(readiness);
+    await vi.advanceTimersByTimeAsync(1_002);
+    await f.t.finishInProgressScheduledFunctions();
+    expect(await lease()).toBeNull();
+    expect((await reviewer.query(reviewStateRef, reviewArgs)).readiness).toEqual(hidden);
+    expect(await f.t.run(ctx => ctx.db.get(reveal.revealAuditId))).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("returns separate immutable basic and audited sensitive staff detail without storage IDs", async () => {

@@ -62,9 +62,10 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   const detail = useQuery(getApplicationDetailRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const basicWorkflow = useQuery(getApplicationWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const [revealed, setSensitive] = useState<Awaited<ReturnType<typeof reveal>> | null>(null);
-  const sensitive = canSensitive && revealed && revealed.context.snapshotId === detail?.context.snapshotId ? revealed : null;
+  const currentReveal = canSensitive && revealed && revealed.context.snapshotId === detail?.context.snapshotId ? revealed : null;
+  const decisionWorkflow = useQuery(getDecisionWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId, evaluationLimit: 20, revealAuditId: currentReveal?.revealAuditId } : "skip");
+  const sensitive = decisionWorkflow?.readiness.blockers.includes("SENSITIVE_REVIEW_REQUIRED") ? null : currentReveal;
   const workflow = sensitive?.workflow ?? basicWorkflow;
-  const decisionWorkflow = useQuery(getDecisionWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId, evaluationLimit: 20, revealAuditId: sensitive?.revealAuditId } : "skip");
   const canConvert = canManage && canDecide;
   const conversionWorkflow = useQuery(getConversionWorkflowRef, schoolId && resolved && canConvert ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const selectedConversionClass = conversionWorkflow?.classes.find((item) => item.classId === classId);

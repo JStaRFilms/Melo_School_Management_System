@@ -8,6 +8,7 @@ import { admissionsDecisionStateValidator, documentAccessResultValidator, docume
 import {
   admissionsError,
   documentStateAllowsAccess,
+  freshAuthenticationExpiry,
   hasFreshAuthentication,
   issueDocumentAccessGrant,
   normalizeRequiredText,
@@ -16,6 +17,7 @@ import {
   requireAdmissionsStaff,
   sha256Hex,
 } from "./shared";
+import { expireRevealRef } from "./refs";
 import { getCurrentRetentionPolicy } from "./retention";
 import { conditionMatches, parseCondition, isSensitiveDataClass, isSensitiveDocumentClass, validateAnswerForField } from "./validation";
 
@@ -242,6 +244,10 @@ function privateConditionChecker(fields: Doc<"admissionsFormFields">[], items: D
 }
 
 async function validReveal(ctx: QueryCtx, application: Doc<"admissionsApplications">, userId: Id<"users">, id: Id<"admissionsAuditEvents">) {
+  // Reading this lease makes scheduled deletion invalidate open Convex subscriptions.
+  const lease = await ctx.db.query("admissionsRevealLeases").withIndex("by_audit", q => q.eq("auditId", id)).unique();
+  if (!lease || lease.schoolId !== application.schoolId || lease.expiresAt <= Date.now() ||
+      lease.expiresAt !== await freshAuthenticationExpiry(ctx)) return false;
   const audit = await ctx.db.get(id);
   return audit?.schoolId === application.schoolId && audit.actorUserId === userId && audit.applicationId === application._id &&
     audit.action === "application.reveal_sensitive" && audit.outcome === "success" && Boolean(audit.metadataJson &&
@@ -348,15 +354,27 @@ export const getApplicationDetail = query({
   },
 });
 
+export const expireReveal = internalMutation({
+  args: { leaseId: v.id("admissionsRevealLeases") },
+  returns: v.null(),
+  handler: async (ctx, { leaseId }) => {
+    if (await ctx.db.get(leaseId)) await ctx.db.delete(leaseId);
+    return null;
+  },
+});
+
 export const revealSensitiveApplicationDetail = mutation({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), reason: v.string() },
   returns: v.object({ context: detailContextValidator, workflow: workflowValidator, revealAuditId: v.id("admissionsAuditEvents"), answers: v.array(immutableAnswerValidator), documents: v.array(documentMetadataValidator) }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
-    if (!await hasFreshAuthentication(ctx)) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to reveal sensitive application details");
+    const expiresAt = await freshAuthenticationExpiry(ctx);
+    if (expiresAt === null) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to reveal sensitive application details");
     const reason = normalizeRequiredText(args.reason, "Sensitive reveal reason", 120);
     const detail = await loadImmutableDetail(ctx, args.schoolId, args.applicationId);
     const revealAuditId = await recordAdmissionsAudit(ctx, { schoolId: args.schoolId, actorKind: "staff", actorUserId: actor.userId, action: "application.reveal_sensitive", entityType: "admissionsApplication", entityId: args.applicationId, applicationId: args.applicationId, reasonCode: reason, metadata: { revision: detail.context.currentRevision, answerCount: detail.sensitiveAnswers.length, documentCount: detail.sensitiveDocuments.length } });
+    const leaseId = await ctx.db.insert("admissionsRevealLeases", { schoolId: args.schoolId, auditId: revealAuditId, expiresAt });
+    await ctx.scheduler.runAt(expiresAt, expireRevealRef, { leaseId });
     return { context: detail.context, workflow: await correctionOptions(ctx, detail.application, true), revealAuditId, answers: detail.sensitiveAnswers, documents: detail.sensitiveDocuments };
   },
 });
@@ -437,7 +455,7 @@ async function computeDecisionReadiness(ctx: QueryCtx, application: Doc<"admissi
   const isPrivate = privateConditionChecker(fields, items);
   if (requirements.some(item => item.requiredMode === "conditional" && isPrivate(item.conditionJson))) {
     const hidden = { ready: false, acceptanceReady: false, blockers: ["SENSITIVE_REVIEW_REQUIRED"] };
-    if (!revealAuditId || !await hasFreshAuthentication(ctx)) return hidden;
+    if (!revealAuditId) return hidden;
     const reviewer = await requireAdmissionsStaff(ctx, application.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
     if (!await validReveal(ctx, application, reviewer.userId, revealAuditId)) return hidden;
   }

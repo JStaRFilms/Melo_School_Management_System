@@ -1218,6 +1218,25 @@
     "storage": {},
     "shape": "847:de48652b:1e995a85"
   },
+  "admissionsRevealLeases": {
+    "ownership": "direct-indexed",
+    "reason": "Short-lived per-school access to an audited sensitive revision; scheduled deletion invalidates subscriptions",
+    "references": [
+      {
+        "path": "auditId",
+        "target": "admissionsAuditEvents",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "257:62c5dd62:c232cb92"
+  },
   "admissionsReviewEvents": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",

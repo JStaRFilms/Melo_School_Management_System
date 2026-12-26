@@ -43,6 +43,7 @@ export const failHttpUploadRef = makeFunctionReference<
   null
 >("functions/admissions/documents:failHttpUpload");
 
+export const expireRevealRef = makeFunctionReference<"mutation", { leaseId: Id<"admissionsRevealLeases"> }, null>("functions/admissions/staff:expireReveal");
 export const processConversionRef = makeFunctionReference<
   "mutation",
   { conversionId: Id<"admissionsConversions"> },

@@ -1059,6 +1059,14 @@ export default defineSchema({
     .index("by_application_and_event_key", ["applicationId", "eventKey"])
     .index("by_school", ["schoolId"]),
 
+  admissionsRevealLeases: defineTable({
+    schoolId: v.id("schools"),
+    auditId: v.id("admissionsAuditEvents"),
+    expiresAt: v.number(),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_audit", ["auditId"]),
+
   admissionsAuditEvents: defineTable({
     schoolId: v.id("schools"),
     actorKind: v.union(v.literal("guardian"), v.literal("staff"), v.literal("system")),

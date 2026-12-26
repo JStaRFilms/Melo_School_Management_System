@@ -469,11 +469,16 @@ function numericClaim(identity: unknown, key: string): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export async function hasFreshAuthentication(ctx: AdmissionsContext, now = Date.now()) {
+export async function freshAuthenticationExpiry(ctx: AdmissionsContext, now = Date.now()) {
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return false;
+  if (!identity) return null;
   const seconds = numericClaim(identity, "auth_time");
   const milliseconds = numericClaim(identity, "authenticatedAt");
   const authenticatedAt = milliseconds ?? (seconds === null ? null : seconds * 1_000);
-  return authenticatedAt !== null && authenticatedAt <= now && now - authenticatedAt <= 5 * 60 * 1_000;
+  if (authenticatedAt === null || authenticatedAt > now || now - authenticatedAt > 5 * 60 * 1_000) return null;
+  return Math.floor(authenticatedAt + 5 * 60 * 1_000) + 1;
+}
+
+export async function hasFreshAuthentication(ctx: AdmissionsContext, now = Date.now()) {
+  return (await freshAuthenticationExpiry(ctx, now)) !== null;
 }
