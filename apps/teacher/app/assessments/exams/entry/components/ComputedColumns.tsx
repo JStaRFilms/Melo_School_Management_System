@@ -1,5 +1,7 @@
 "use client";
 
+import { gradeBadgeColors } from "@school/shared/theme";
+import { GradeBadge } from "@school/ui";
 import type { ExamInputMode } from "@school/shared";
 import type { SessionScoringPolicy } from "@school/shared/exam-recording";
 
@@ -50,13 +52,8 @@ export function ComputedColumns({
         {isComplete && total !== null ? total.toFixed(2) : "--"}
       </td>
 
-      {/* Keep the school grading-policy color separate from theme colors. */}
       <td>
-        <span
-          className="text-sm font-black italic lg:not-italic" style={{color: gradeColor}}
-        >
-          {gradeLetter ?? "--"}
-        </span>
+        <GradeBadge letter={gradeLetter} colors={gradeBadgeColors(gradeColor)} className="text-sm font-black italic lg:not-italic" />
       </td>
 
       {/* Remark - exact mockup: text-[9px] font-bold editorial-spacing text-obsidian-400 */}

@@ -4,10 +4,12 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { postLedgerEntry } from "../billingLedger";
 import { nairaToMinor } from "../billingShared";
+import { checkedContent, contentCanonical, sha256 } from "../sites/shared";
 import { auditMcp } from "../agentControlCredentials";
 import { recordAuditEventHelper } from "./audit";
 import { FACTORY_ROLE_DEFINITIONS } from "./rbac";
 import { buildStudentReportCardWithSignature, insertInitialCertification } from "./reportCards";
+import { loadReportCardClassPeriod, loadReportCardPeriod } from "./reportCardLiveContext";
 import { activePublicationFor, buildReadiness, insertFrozenPolicyExclusions } from "./resultPublication";
 import { withClassResultReadBudget } from "./resultReadBudget";
 import { adjustSchoolEnrollmentCount, initializeSchoolEnrollmentCount } from "./studentEnrollmentCounts";
@@ -248,6 +250,46 @@ async function ensureCalendar(ctx: MutationCtx, schoolId: Id<"schools">) {
   return { sessionId, termIds };
 }
 
+async function ensureSiteDraft(ctx: MutationCtx, schoolId: Id<"schools">, userId: Id<"users">) {
+  const grants = await ctx.db.query("schoolCapabilityGrants").withIndex("by_school_and_user", q =>
+    q.eq("schoolId", schoolId).eq("userId", userId)).take(100);
+  for (const capability of ["settings.view", "site.preview", "privacy.approve"] as const) {
+    // Do not re-grant an explicit revocation on a rerun.
+    if (!grants.some(grant => grant.capability === capability && grant.scope === "school")) {
+      await ctx.db.insert("schoolCapabilityGrants", {
+        schoolId, userId, capability, scope: "school", grantedByUserId: userId,
+        reason: "Synthetic V2 QA site review", isBreakGlass: false, createdAt: CREATED_AT,
+      });
+    }
+  }
+
+  const profile = await ctx.db.query("schoolSiteProfiles").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();
+  if (profile) return;
+  const rendererKey = "school-core-synthetic-v1";
+  const rendererSchemaVersion = "1";
+  const content: Doc<"schoolSiteRevisions">["content"] = {
+    fields: [
+      { fieldId: "school_name", value: { kind: "text", value: "V2 QA North Campus" } },
+      { fieldId: "intro", value: { kind: "text", value: "Welcome to our synthetic school website draft." } },
+    ],
+    routeSeo: [],
+  };
+  const draftRevisionId = await ctx.db.insert("schoolSiteRevisions", {
+    schoolId, revisionNumber: 0, state: "draft", rendererKey, rendererSchemaVersion, content,
+    contentDigest: await sha256(contentCanonical(content)), approvalEvidenceIds: [], expectedDraftVersion: 1, ...stamp,
+  });
+  const profileId = await ctx.db.insert("schoolSiteProfiles", {
+    schoolId, mode: "managed", status: "draft", rendererKey, rendererSchemaVersion, draftRevisionId, ...stamp,
+  });
+  const createdProfile = await ctx.db.get(profileId);
+  if (!createdProfile) throw new ConvexError("V2 QA site profile not found.");
+  checkedContent(createdProfile, content);
+  await ctx.db.insert("schoolSiteAuditEvents", {
+    schoolId, actorUserId: userId, eventType: "draft_saved", outcome: "success",
+    summary: "Seeded a private synthetic draft", revisionId: draftRevisionId, createdAt: CREATED_AT,
+  });
+}
+
 async function ensureClass(ctx: MutationCtx, schoolId: Id<"schools">, key: ClassKey, formTeacherId?: Id<"users">) {
   const { school: _school, ...fields } = CLASSES[key];
   const rows = (await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(20)).filter(row => row.name === fields.name);
@@ -317,6 +359,7 @@ export const reconcileV2QaFoundationInternal = internalMutation({
       isDefaultBranch: true, managed, displayTitle,
     });
     const admin = await member("admin", northSchoolId, "admin", "Proprietor");
+    await ensureSiteDraft(ctx, northSchoolId, admin.userId);
     // A second branch user carries no token, so token lookup stays unambiguous and the membership decides access.
     await ensureMember(ctx, {
       schoolId: southSchoolId, personId: persons.admin, account: V2QA_ACCOUNTS.admin, authId: `${args.authIds.admin}:${V2QA_SOUTH_SLUG}`,
@@ -406,16 +449,82 @@ async function northContext(ctx: QueryCtx) {
   const session = await one(ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(2), "session");
   const terms = await ctx.db.query("academicTerms").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(10);
   const term = terms.find(row => row.isActive && row.sessionId === session?._id);
+  const secondTerm = terms.find(row => row.name === "Second Term" && row.sessionId === session?._id);
   const classes = await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(20);
   const jss2Gold = classes.find(row => row.name === CLASSES.jss2Gold.name);
   const subjects = await ctx.db.query("subjects").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(20);
-  if (!session || !term || !jss2Gold) throw new ConvexError("Run the V2 QA foundation step first.");
+  if (!session || !term || !secondTerm || !jss2Gold) throw new ConvexError("Run the V2 QA foundation step first.");
   const student = async (admissionNumber: string) => {
     const row = await one(ctx.db.query("students").withIndex("by_school_and_admission_number", q => q.eq("schoolId", schoolId).eq("admissionNumber", admissionNumber)).take(2), "student");
     if (!row) throw new ConvexError("Run the V2 QA foundation step first.");
     return row;
   };
-  return { school, schoolId, admin, teacher, ops, session, term, jss2Gold, subjects, student };
+  return { school, schoolId, admin, teacher, ops, session, term, secondTerm, jss2Gold, subjects, student };
+}
+
+type NorthContext = Awaited<ReturnType<typeof northContext>>;
+type ClassPeriod = { schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes"> };
+
+async function ensureScores(ctx: MutationCtx, north: NorthContext, period: ClassPeriod, scoresByStudent: typeof SCORES) {
+  const { schoolId, admin, teacher } = north;
+  const grade = (total: number) => BANDS.find(band => total >= band.minScore && total <= band.maxScore) ?? BANDS[0];
+  for (const [admissionNumber, scores] of Object.entries(scoresByStudent)) {
+    const student = await north.student(admissionNumber);
+    for (const [code, [ca1, ca2, ca3, exam]] of Object.entries(scores)) {
+      const subject = north.subjects.find(row => row.code === code);
+      if (!subject) throw new ConvexError("V2 QA subject is missing.");
+      const existing = await ctx.db.query("assessmentRecords").withIndex("by_student_sheet", q => q.eq("schoolId", schoolId)
+        .eq("sessionId", period.sessionId).eq("termId", period.termId).eq("classId", period.classId).eq("subjectId", subject._id).eq("studentId", student._id)).first();
+      if (existing) continue;
+      const total = ca1 + ca2 + ca3 + exam;
+      const author = code === "MTH" ? teacher.user._id : admin.user._id;
+      await ctx.db.insert("assessmentRecords", {
+        ...period, subjectId: subject._id, studentId: student._id, ca1, ca2, ca3, examRawScore: exam, examScaledScore: exam, total,
+        gradeLetter: grade(total).gradeLetter, remark: grade(total).remark, examInputModeSnapshot: "raw40", examRawMaxSnapshot: 40,
+        status: "draft", enteredBy: author, updatedBy: author, ...stamp,
+      });
+    }
+  }
+
+}
+
+async function ensureSplitReceipt(ctx: MutationCtx, north: NorthContext, period: ClassPeriod) {
+  const { schoolId, admin } = north;
+  const invoiceNumber = "V2QA-N-2026-2-001";
+  const existing = await ctx.db.query("studentInvoices").withIndex("by_school_and_number", q =>
+    q.eq("schoolId", schoolId).eq("invoiceNumber", invoiceNumber)).unique();
+  if (existing) return;
+  const student = await north.student(RELEASED_STUDENT);
+  const amount = 35000;
+  const invoiceId = await ctx.db.insert("studentInvoices", {
+    ...period, origin: "adhoc", ledgerVersion: 0, studentId: student._id, invoiceNumber, feePlanNameSnapshot: "Second Term Fees",
+    currency: "NGN", lineItems: [{ id: "tuition", label: "Tuition", amount, category: "tuition", order: 0 }], installmentSchedule: [],
+    subtotal: 0, waiverAmount: 0, discountAmount: 0, totalAmount: 0, amountPaid: 0, balanceDue: 0, status: "issued",
+    dueDate: at("2027-02-05"), issuedAt: at("2027-01-11"), issuedBy: admin.user._id, notes: "Synthetic QA invoice.", ...stamp,
+  });
+  const invoice = await ctx.db.get(invoiceId);
+  if (!invoice) throw new ConvexError("V2 QA invoice not found.");
+  const actor = { userId: admin.user._id, role: "v2_qa_seed", personId: admin.personId, membershipId: admin.membership._id };
+  const amountMinor = nairaToMinor(amount);
+  await postLedgerEntry(ctx, {
+    kind: "charge", schoolId, invoice, actor, reason: "Synthetic QA Second Term invoice",
+    amountMinor, idempotencyKey: `v2qa:charge:${invoiceNumber}`, request: invoiceNumber,
+  });
+  const reference = "V2QA-SPLIT-SYNTHETIC-001";
+  const portalServiceFeeKobo = nairaToMinor(500);
+  await postLedgerEntry(ctx, {
+    kind: "payment", schoolId, invoice, actor, reason: "Synthetic QA online receipt; no gateway transaction.",
+    amountMinor, idempotencyKey: `v2qa:payment:${invoiceNumber}`, request: reference,
+    fundingSource: "family", provider: "paystack", providerMode: "test", externalSettlementRef: reference, allowUnapplied: false,
+    receipt: {
+      reference, paymentMethod: "online", reconciliationStatus: "reconciled", receivedAt: at("2027-01-15"),
+      payerName: V2QA_ACCOUNTS.parent.name, payerEmail: V2QA_ACCOUNTS.parent.email,
+      splitPaymentMetadata: {
+        routingMode: "mode_b_split", grossAmountKobo: amountMinor + portalServiceFeeKobo,
+        portalServiceFeeKobo, meloSaasFeeKobo: 0, meloConvenienceFeeKobo: portalServiceFeeKobo,
+      },
+    },
+  });
 }
 
 export const reconcileV2QaRecordsInternal = internalMutation({
@@ -431,24 +540,10 @@ export const reconcileV2QaRecordsInternal = internalMutation({
     if (!await ctx.db.query("gradingBands").withIndex("by_school", q => q.eq("schoolId", schoolId)).first()) {
       for (const band of BANDS) await ctx.db.insert("gradingBands", { schoolId, ...band, isActive: true, version: 1, ...stamp, updatedBy: admin.user._id });
     }
-    const grade = (total: number) => BANDS.find(band => total >= band.minScore && total <= band.maxScore) ?? BANDS[0];
-    for (const [admissionNumber, scores] of Object.entries(SCORES)) {
-      const student = await north.student(admissionNumber);
-      for (const [code, [ca1, ca2, ca3, exam]] of Object.entries(scores)) {
-        const subject = north.subjects.find(row => row.code === code);
-        if (!subject) throw new ConvexError("V2 QA subject is missing.");
-        const existing = await ctx.db.query("assessmentRecords").withIndex("by_student_sheet", q => q.eq("schoolId", schoolId)
-          .eq("sessionId", session._id).eq("termId", term._id).eq("classId", jss2Gold._id).eq("subjectId", subject._id).eq("studentId", student._id)).first();
-        if (existing) continue;
-        const total = ca1 + ca2 + ca3 + exam;
-        const author = code === "MTH" ? teacher.user._id : admin.user._id;
-        await ctx.db.insert("assessmentRecords", {
-          ...tuple, subjectId: subject._id, studentId: student._id, ca1, ca2, ca3, examRawScore: exam, examScaledScore: exam, total,
-          gradeLetter: grade(total).gradeLetter, remark: grade(total).remark, examInputModeSnapshot: "raw40", examRawMaxSnapshot: 40,
-          status: "draft", enteredBy: author, updatedBy: author, ...stamp,
-        });
-      }
-    }
+    await ensureScores(ctx, north, tuple, SCORES);
+    const secondPeriod = { ...tuple, termId: north.secondTerm._id };
+    await ensureScores(ctx, north, secondPeriod, { [RELEASED_STUDENT]: { MTH: [14, 16, 15, 30], ENG: [13, 15, 16, 29] } });
+    await ensureSplitReceipt(ctx, north, secondPeriod);
 
     if (!await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).first()) {
       await ctx.db.insert("schoolBillingSettings", { schoolId, invoicePrefix: "V2QA", defaultCurrency: "NGN", defaultDueDays: 30, preferredProvider: "manual", paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: false, ...stamp, updatedBy: admin.user._id });
@@ -554,57 +649,73 @@ export const reconcileV2QaRecordsInternal = internalMutation({
   },
 });
 
+async function ensureReports(ctx: MutationCtx, north: NorthContext, period: ClassPeriod, admissionNumbers: readonly string[]) {
+  const { schoolId, admin } = north;
+  const secondTerm = period.termId === north.secondTerm._id;
+  // Freeze the fixture's grading policy as if the second term had been certified while active.
+  const loadClassPeriod = secondTerm ? async () =>
+    loadReportCardClassPeriod(ctx, await loadReportCardPeriod(ctx, period), period.classId, { forceActiveGradingPolicy: true }) : undefined;
+  for (const admissionNumber of admissionNumbers) {
+    const student = await north.student(admissionNumber);
+    if (await ctx.db.query("issuedReportCards").withIndex("by_student_session_term", q => q.eq("studentId", student._id).eq("sessionId", period.sessionId).eq("termId", period.termId)).first()) continue;
+    const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(ctx, {
+      userId: admin.user._id, schoolId, role: "admin", isSchoolAdmin: true, studentId: student._id, sessionId: period.sessionId, termId: period.termId, preferredClassId: period.classId, loadClassPeriod,
+    });
+    if (report.summary.pendingSubjects > 0) throw new ConvexError("V2 QA certified fixture is missing scores.");
+    await insertInitialCertification(ctx, { ...period, userId: admin.user._id, role: "admin", personId: admin.personId, membershipId: admin.membership._id, student, report, classTeacherSignatureStorageId });
+  }
+
+  // Chidi stays certified and unpublished in First Term; Zainab stays blocked.
+  const released = await north.student(RELEASED_STUDENT);
+  const inclusions = await ctx.db.query("classResultPublicationStudents").withIndex("by_school_and_student_and_session_and_term", q =>
+    q.eq("schoolId", schoolId).eq("studentId", released._id).eq("sessionId", period.sessionId).eq("termId", period.termId)).take(1);
+  if (inclusions.length) return;
+  // Readiness only supports active terms. For the inactive synthetic term, use
+  // the known fixture roster and its certified report rather than changing the calendar.
+  const readiness = secondTerm ? null : await buildReadiness(withClassResultReadBudget(ctx), period);
+  const row = readiness?.rows.find(item => item.studentId === released._id);
+  const secondTermReport = secondTerm ? await ctx.db.query("issuedReportCards").withIndex("by_student_session_term", q =>
+    q.eq("studentId", released._id).eq("sessionId", period.sessionId).eq("termId", period.termId)).unique() : null;
+  const issuedReportCardId = secondTermReport?.schoolId === schoolId && secondTermReport.classId === period.classId
+    ? secondTermReport._id : row?.status === "certified" ? row.issuedReportCardId : undefined;
+  if (!issuedReportCardId) throw new ConvexError("V2 QA released fixture is not certified.");
+  const cohortCount = V2QA_STUDENTS.filter(student => student.classKey === "jss2Gold").length;
+  const active = await activePublicationFor(ctx, period);
+  if (active && (active.releaseMode !== "partial" || active.status !== "released")) throw new ConvexError("V2 QA class release requires review.");
+  const releasedAt = Date.now();
+  let publicationId = active?._id;
+  if (!publicationId) {
+    publicationId = await ctx.db.insert("classResultPublications", {
+      ...period, releaseMode: "partial", status: "released", releasedAt, releasedBy: admin.user._id, releasedByPersonId: admin.personId,
+      releasedByMembershipId: admin.membership._id, reviewKey: readiness?.reviewKey ?? "v2qa-second-term-fixture", eligibleCount: readiness?.eligibleCount ?? cohortCount, certifiedCount: 1,
+      excludedCount: readiness?.excludedCount ?? 0, notifyParentsOnRelease: false, examCoverageSummary: readiness?.examCoverageSummary ?? undefined,
+    });
+    if (readiness) await insertFrozenPolicyExclusions(ctx, period, publicationId, readiness.rows, releasedAt);
+  }
+  const waves = await ctx.db.query("classResultReleaseWaves").withIndex("by_publication_and_wave_number", q => q.eq("publicationId", publicationId)).take(100);
+  const remainPendingCount = readiness?.rows.filter(item => item.studentId !== released._id && item.status !== "excluded").length ?? cohortCount - 1;
+  const waveId = await ctx.db.insert("classResultReleaseWaves", {
+    ...period, publicationId, waveNumber: waves.length + 1, releasedAt, releasedBy: admin.user._id, releasedByPersonId: admin.personId,
+    releasedByMembershipId: admin.membership._id, idempotencyKey: `v2qa-fixture-release:${period.termId}:${released.admissionNumber}`, intentDigest: "v2qa-fixture",
+    studentIds: [released._id], remainPendingCount,
+  });
+  await ctx.db.insert("classResultPublicationStudents", { ...period, publicationId, studentId: released._id, releasedAt, issuedReportCardId, releaseWaveId: waveId });
+  await recordAuditEventHelper(ctx, {
+    schoolId, actorKind: "user", actorPersonId: admin.personId, actorMembershipId: admin.membership._id, actorEmailSnapshot: "admin",
+    module: "academic", action: "result_release.publish_wave", targetType: "classResultReleaseWaves", targetId: waveId, outcome: "success",
+    alertTier: "tier1_critical", safeSummary: `Published release wave ${waves.length + 1}: 1 report now visible to families, ${remainPendingCount} remaining unpublished`,
+  });
+}
+
 export const reconcileV2QaReportsInternal = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
     const north = await northContext(ctx);
-    const { schoolId, admin, session, term, jss2Gold } = north;
+    const { schoolId, session, term, jss2Gold } = north;
     const period = { schoolId, sessionId: session._id, termId: term._id, classId: jss2Gold._id };
-    for (const admissionNumber of CERTIFIED_STUDENTS) {
-      const student = await north.student(admissionNumber);
-      if (await ctx.db.query("issuedReportCards").withIndex("by_student_session_term", q => q.eq("studentId", student._id).eq("sessionId", session._id).eq("termId", term._id)).first()) continue;
-      const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(ctx, {
-        userId: admin.user._id, schoolId, role: "admin", isSchoolAdmin: true, studentId: student._id, sessionId: session._id, termId: term._id, preferredClassId: jss2Gold._id,
-      });
-      if (report.summary.pendingSubjects > 0) throw new ConvexError("V2 QA certified fixture is missing scores.");
-      await insertInitialCertification(ctx, { ...period, userId: admin.user._id, role: "admin", personId: admin.personId, membershipId: admin.membership._id, student, report, classTeacherSignatureStorageId });
-    }
-
-    // Mirrors publishReadyClassReports for one reviewed student. Chidi stays certified and unpublished; Zainab stays blocked.
-    const released = await north.student(RELEASED_STUDENT);
-    const inclusions = await ctx.db.query("classResultPublicationStudents").withIndex("by_school_and_student_and_session_and_term", q =>
-      q.eq("schoolId", schoolId).eq("studentId", released._id).eq("sessionId", session._id).eq("termId", term._id)).take(1);
-    if (inclusions.length) return null;
-    const readiness = await buildReadiness(withClassResultReadBudget(ctx), period);
-    const row = readiness.rows.find(item => item.studentId === released._id);
-    if (!row || row.status !== "certified" || !row.issuedReportCardId) throw new ConvexError("V2 QA released fixture is not certified.");
-    const active = await activePublicationFor(ctx, period);
-    if (active && (active.releaseMode !== "partial" || active.status !== "released")) throw new ConvexError("V2 QA class release requires review.");
-    const releasedAt = Date.now();
-    let publicationId = active?._id;
-    if (!publicationId) {
-      publicationId = await ctx.db.insert("classResultPublications", {
-        ...period, releaseMode: "partial", status: "released", releasedAt, releasedBy: admin.user._id, releasedByPersonId: admin.personId,
-        releasedByMembershipId: admin.membership._id, reviewKey: readiness.reviewKey, eligibleCount: readiness.eligibleCount, certifiedCount: 1,
-        excludedCount: readiness.excludedCount, notifyParentsOnRelease: false, examCoverageSummary: readiness.examCoverageSummary ?? undefined,
-      });
-      await insertFrozenPolicyExclusions(ctx, period, publicationId, readiness.rows, releasedAt);
-    }
-    const waves = await ctx.db.query("classResultReleaseWaves").withIndex("by_publication_and_wave_number", q => q.eq("publicationId", publicationId)).take(100);
-    const remainPendingCount = readiness.rows.filter(item => item.studentId !== released._id && item.status !== "excluded").length;
-    const waveId = await ctx.db.insert("classResultReleaseWaves", {
-      ...period, publicationId, waveNumber: waves.length + 1, releasedAt, releasedBy: admin.user._id, releasedByPersonId: admin.personId,
-      releasedByMembershipId: admin.membership._id, idempotencyKey: `v2qa-fixture-release:${released.admissionNumber}`, intentDigest: "v2qa-fixture",
-      studentIds: [released._id], remainPendingCount,
-    });
-    const { schoolId: _schoolId, ...tuple } = period;
-    await ctx.db.insert("classResultPublicationStudents", { schoolId, ...tuple, publicationId, studentId: released._id, releasedAt, issuedReportCardId: row.issuedReportCardId, releaseWaveId: waveId });
-    await recordAuditEventHelper(ctx, {
-      schoolId, actorKind: "user", actorPersonId: admin.personId, actorMembershipId: admin.membership._id, actorEmailSnapshot: "admin",
-      module: "academic", action: "result_release.publish_wave", targetType: "classResultReleaseWaves", targetId: waveId, outcome: "success",
-      alertTier: "tier1_critical", safeSummary: `Published release wave ${waves.length + 1}: 1 report now visible to families, ${remainPendingCount} remaining unpublished`,
-    });
+    await ensureReports(ctx, north, period, CERTIFIED_STUDENTS);
+    await ensureReports(ctx, north, { ...period, termId: north.secondTerm._id }, [RELEASED_STUDENT]);
     return null;
   },
 });
