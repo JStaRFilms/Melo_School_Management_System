@@ -60,6 +60,7 @@ export const TENANT_SCHOOL_TABLES = [
   "admissionsApplicationAnswers",
   "admissionsApplicationContacts",
   "admissionsApplications",
+  "admissionsRevealLeases",
   "admissionsAuditEvents",
   "admissionsCommunicationOutbox",
   "admissionsConversionAttempts",

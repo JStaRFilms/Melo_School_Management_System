@@ -5,8 +5,8 @@ import { normalizeStructuredPersonName } from "@school/shared/name-format";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAction, useConvexAuth, useConvexConnectionState, useMutation, useQuery } from "convex/react";
-import { ConnectionIndicator } from "@school/ui";
+import { useAction, useConvex, useConvexAuth, useConvexConnectionState, useMutation, useQuery } from "convex/react";
+import { ConnectionIndicator, useThemePreference } from "@school/ui";
 import { useRouter } from "next/navigation";
 import { SchoolThemeProvider } from "@school/shared/theme";
 import { appToast } from "@school/shared/toast";
@@ -25,6 +25,7 @@ export function guardianFacingErrorMessage(error: unknown) {
   if (/VERIFICATION_REQUIRED|verify your email/i.test(raw)) return "Verify your email before continuing. Use the link in the verification message, then retry.";
   if (/OFFERING_UNAVAILABLE/i.test(raw)) return "Online payment is not available for this school yet. Ask the school to finish its payment setup.";
   if (/Storage entitlement is not active/i.test(raw)) return "Document uploads are temporarily unavailable because the school has not finished its storage setup. Contact the school before submitting.";
+  if (/Primary contact email is invalid/i.test(raw)) return "Check the guardian’s email address.";
   if (/APPLICATION_INCOMPLETE/i.test(raw)) return "Complete every required question and document before submitting.";
   if (/Document requirement file limit reached/i.test(raw)) return "This document requirement already has the maximum number of files.";
   if (/Document does not satisfy the published type and size requirement/i.test(raw)) return "Choose a file that matches the displayed type and size limits.";
@@ -114,9 +115,10 @@ function useApplySignOut() {
   }, [applySession, warmQueryCache]);
 }
 
-function Frame({ schoolSlug, children }: { schoolSlug: string; children: React.ReactNode }) {
+function Frame({ schoolSlug, children, guided = false }: { schoolSlug: string; children: React.ReactNode; guided?: boolean }) {
+  const theme = useThemePreference(guided);
   const school = useQuery(getPublicSchoolHeaderRef, { schoolSlug });
-  return <SchoolThemeProvider primaryColor={school?.primaryColor} accentColor={school?.accentColor} className="apply-theme"><div className="apply-shell"><header className="apply-header"><Link href={`/s/${encodeURIComponent(schoolSlug)}`}>{school?.name ?? "School applications"}</Link><div className="apply-header-actions"><ApplyConnection /><Link href={`/s/${encodeURIComponent(schoolSlug)}/account`}>My applications</Link></div></header>{children}</div></SchoolThemeProvider>;
+  return <SchoolThemeProvider primaryColor={school?.primaryColor} accentColor={school?.accentColor} className={guided ? `guided melo-first-bell ${theme.mode}` : "apply-theme"}><div className="apply-shell"><header className="apply-header"><Link href={`/s/${encodeURIComponent(schoolSlug)}`}>{school?.name ?? "School applications"}</Link><div className="apply-header-actions"><ApplyConnection /><Link href={`/s/${encodeURIComponent(schoolSlug)}/account`}>My applications</Link>{guided && <button onClick={()=>theme.onChange(theme.mode==="dark"?"light":"dark")}>{theme.mode==="dark"?"Light":"Dark"} view</button>}</div></header>{children}</div></SchoolThemeProvider>;
 }
 
 export function AuthPanel({ schoolSlug }: { schoolSlug: string }) {
@@ -281,98 +283,339 @@ export function GuardianApplication({ schoolSlug, publicId }: { schoolSlug: stri
   if (guardian.error) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><h1>Identity verification required</h1><p role="alert">{guardian.error}</p><VerificationRecovery email={guardian.session.user.email} retry={guardian.retry} /></section></Frame>;
   if (owned === null) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><h1>Application unavailable</h1><p>This application is not linked to your account.</p></section></Frame>;
   if (!owned || !draft) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><p role="status">Loading your private application…</p></section></Frame>;
-  return <ApplicationForm schoolSlug={schoolSlug} applicationId={owned.applicationId} draft={draft} financialHold={owned.financialHold} safeMessages={owned.safeMessages} conversion={owned.conversion} />;
+  return <ApplicationForm key={`${owned.applicationId}:${draft.currentRevision}:${draft.state}`} publicId={publicId} schoolSlug={schoolSlug} applicationId={owned.applicationId} draft={draft} financialHold={owned.financialHold} safeMessages={owned.safeMessages} conversion={owned.conversion} />;
 }
 
 type Draft = NonNullable<ReturnType<typeof useQuery<typeof getDraftRef>>>;
 type ContactDraft = PersonNameValue & { relationship: string; email: string; phone: string; address: string; addressMode: "residential" | "different" };
 
-export function ApplicationForm({ schoolSlug, applicationId, draft, financialHold, safeMessages, conversion }: { schoolSlug: string; applicationId: Id<"admissionsApplications">; draft: Draft; financialHold: boolean; safeMessages: string[]; conversion: { state: "processing" | "completed" | "needs_attention"; message: string; admissionNumber: string | null } | null }) {
-  const saveMutation = useMutation(saveDraftRef), submitMutation = useMutation(submitApplicationRef), requestIntent = useMutation(requestUploadIntentRef), finalize = useMutation(finalizeUploadRef), getOwnAccess = useMutation(getOwnDocumentAccessRef);
-  const initialized = useRef(false); const [version, setVersion] = useState(draft.draftVersion), [status, setStatus] = useState(""), [conflict, setConflict] = useState(false), [saving, setSaving] = useState(false);
-  const [profile, setProfile] = useState({ firstName: "", middleName: "", lastName: "", dateOfBirth: "", gender: "", preferredName: "", nationality: "", countryOfBirth: "", address: "" }), [contact, setContact] = useState<ContactDraft>({ ...emptyPersonName, relationship: "", email: "", phone: "", address: "", addressMode: "residential" }), [entry, setEntry] = useState(""), [answers, setAnswers] = useState<Record<string, string>>({}), [signerName, setSignerName] = useState(""), [signerRelationship, setSignerRelationship] = useState(""), [accepted, setAccepted] = useState(false);
-  const [upload, setUpload] = useState<{ progress: number; status: string; intentId?: Id<"admissionsDocumentUploadIntents"> }>({ progress: 0, status: "No upload in progress." });
+export function ApplicationForm({
+  publicId,
+  schoolSlug,
+  applicationId,
+  draft,
+  financialHold,
+  safeMessages,
+  conversion,
+}: {
+  publicId?: string;
+  schoolSlug: string;
+  applicationId: Id<"admissionsApplications">;
+  draft: Draft;
+  financialHold: boolean;
+  safeMessages: string[];
+  conversion: {
+    state: "processing" | "completed" | "needs_attention";
+    message: string;
+    admissionNumber: string | null;
+  } | null;
+}) {
+  const convex = useConvex();
+  const saveMutation = useMutation(saveDraftRef),
+    submitMutation = useMutation(submitApplicationRef),
+    requestIntent = useMutation(requestUploadIntentRef),
+    finalize = useMutation(finalizeUploadRef),
+    getOwnAccess = useMutation(getOwnDocumentAccessRef);
+
+  const [selected, setSelected] = useState("");
+  const [editing, setEditing] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [submittedRevision, setSubmittedRevision] = useState(0);
+  const initialized = useRef(false);
+  const [version, setVersion] = useState(draft.draftVersion),
+    [status, setStatus] = useState(""),
+    [conflict, setConflict] = useState(false),
+    [saving, setSaving] = useState(false);
+  const [profile, setProfile] = useState({
+      firstName: "",
+      middleName: "",
+      lastName: "",
+      dateOfBirth: "",
+      gender: "",
+      preferredName: "",
+      nationality: "",
+      countryOfBirth: "",
+      previousSchool: "",
+      lastClass: "",
+      emergencyContactName: "",
+      emergencyContactPhone: "",
+      address: "",
+    }),
+    [contact, setContact] = useState<ContactDraft>({
+      ...emptyPersonName,
+      relationship: "",
+      email: "",
+      phone: "",
+      address: "",
+      addressMode: "residential",
+    }),
+    [entry, setEntry] = useState(""),
+    [answers, setAnswers] = useState<Record<string, string>>({}),
+    [signerName, setSignerName] = useState(""),
+    [signerRelationship, setSignerRelationship] = useState(""),
+    [accepted, setAccepted] = useState(false);
+  const [upload, setUpload] = useState<{
+    progress: number;
+    status: string;
+    intentId?: Id<"admissionsDocumentUploadIntents">;
+  }>({ progress: 0, status: "No upload in progress." });
   const [submissionError, setSubmissionError] = useState<string | null>(null);
-  const adoptServerDraft = useCallback(() => { setProfile({ firstName: draft.profile?.firstName ?? "", middleName: draft.profile?.middleName ?? "", lastName: draft.profile?.lastName ?? "", dateOfBirth: draft.profile ? new Date(draft.profile.dateOfBirth).toISOString().slice(0, 10) : "", gender: draft.profile?.gender ?? "", preferredName: draft.profile?.preferredName ?? "", nationality: draft.profile?.nationality ?? "", countryOfBirth: draft.profile?.countryOfBirth ?? "", address: draft.profile?.address ?? "" }); setContact({ fullName: draft.primaryContact?.fullName ?? "", firstName: draft.primaryContact?.firstName ?? "", middleName: draft.primaryContact?.middleName ?? "", lastName: draft.primaryContact?.lastName ?? "", structured: !draft.primaryContact || Boolean(draft.primaryContact.firstName && draft.primaryContact.lastName), relationship: draft.primaryContact?.relationship ?? "", email: draft.primaryContact?.email ?? "", phone: draft.primaryContact?.phone ?? "", address: draft.primaryContact?.address ?? "", addressMode: draft.primaryContact?.addressMode ?? (draft.primaryContact?.address ? "different" : "residential") }); setEntry(draft.requestedEntryLabel ?? ""); setAnswers(Object.fromEntries(draft.answers.map((answer) => [answer.fieldKey, answerDisplay(draft.form.fields.find((field) => field.fieldKey === answer.fieldKey)?.kind ?? "text", answer.serializedValue)]))); setVersion(draft.draftVersion); setConflict(false); }, [draft]);
-  useEffect(() => { if (initialized.current) return; initialized.current = true; adoptServerDraft(); }, [adoptServerDraft]);
+  const adoptServerDraft = useCallback(() => {
+    setProfile({
+      firstName: draft.profile?.firstName ?? "",
+      middleName: draft.profile?.middleName ?? "",
+      lastName: draft.profile?.lastName ?? "",
+      dateOfBirth: draft.profile ? new Date(draft.profile.dateOfBirth).toISOString().slice(0, 10) : "",
+      gender: draft.profile?.gender ?? "",
+      preferredName: draft.profile?.preferredName ?? "",
+      nationality: draft.profile?.nationality ?? "",
+      countryOfBirth: draft.profile?.countryOfBirth ?? "",
+      previousSchool: draft.profile?.previousSchool ?? "",
+      lastClass: draft.profile?.lastClass ?? "",
+      emergencyContactName: draft.profile?.emergencyContactName ?? "",
+      emergencyContactPhone: draft.profile?.emergencyContactPhone ?? "",
+      address: draft.profile?.address ?? "",
+    });
+    setContact({
+      fullName: draft.primaryContact?.fullName ?? "",
+      firstName: draft.primaryContact?.firstName ?? "",
+      middleName: draft.primaryContact?.middleName ?? "",
+      lastName: draft.primaryContact?.lastName ?? "",
+      structured: !draft.primaryContact || Boolean(draft.primaryContact.firstName && draft.primaryContact.lastName),
+      relationship: draft.primaryContact?.relationship ?? "",
+      email: draft.primaryContact?.email ?? "",
+      phone: draft.primaryContact?.phone ?? "",
+      address: draft.primaryContact?.address ?? "",
+      addressMode: draft.primaryContact?.addressMode ?? (draft.primaryContact?.address ? "different" : "residential"),
+    });
+    setEntry(draft.requestedEntryLabel ?? "");
+    setAnswers(
+      Object.fromEntries(
+        draft.answers.map((answer) => [
+          answer.fieldKey,
+          answerDisplay(
+            draft.form.fields.find((field) => field.fieldKey === answer.fieldKey)?.kind ?? "text",
+            answer.serializedValue,
+          ),
+        ]),
+      ),
+    );
+    setVersion(draft.draftVersion);
+    setConflict(false);
+  }, [draft]);
+  useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    adoptServerDraft();
+  }, [adoptServerDraft]);
   const editable = !financialHold && (draft.state === "draft" || draft.state === "changes_requested");
   const correctionKeys = draft.correction?.fieldKeys;
-  const correctionScopeLabels = draft.correction ? [
-    ...draft.correction.fieldKeys.map(statusLabel),
-    ...draft.correction.requirementIds.map((requirementId) => draft.form.requirements.find((requirement) => requirement.requirementId === requirementId)?.label ?? "requested document"),
-  ] : [];
+  const fieldLabel = (key: string) =>
+    draft.form.fields.find((f) => f.fieldKey === key)?.label ??
+    { profile: "Child details", primaryContact: "Guardian details", requestedEntryLabel: "Requested class" }[key] ??
+    statusLabel(key);
+  const correctionScopeLabels = draft.correction
+    ? [
+        ...draft.correction.fieldKeys.map(fieldLabel),
+        ...draft.correction.requirementIds.map(
+          (requirementId) =>
+            draft.form.requirements.find((requirement) => requirement.requirementId === requirementId)?.label ??
+            "requested document",
+        ),
+      ]
+    : [];
   const fieldKinds = new Map(draft.form.fields.map((field) => [field.fieldKey, field.kind]));
-  const fieldIsVisible = (field: Draft["form"]["fields"][number]) => field.requiredMode !== "conditional" || conditionMatchesAnswers(field.conditionalRuleJson, answers, fieldKinds);
-  const requirementIsVisible = (requirement: Draft["form"]["requirements"][number]) => requirement.requiredMode !== "conditional" || conditionMatchesAnswers(requirement.conditionJson, answers, fieldKinds);
-  async function save(clearAnswerKeys: string[] = [], quiet = false): Promise<number | null> {
-    setSaving(true); setConflict(false); setStatus("Saving your application...");
-    try {
-      const hiddenAnswerKeys = draft.form.fields.filter((field) => !fieldIsVisible(field) && answers[field.fieldKey] && correctionAllows(draft.state, correctionKeys, field.fieldKey)).map((field) => field.fieldKey);
-      const keysToClear = [...new Set([...clearAnswerKeys, ...hiddenAnswerKeys])];
-      const payloadAnswers = draft.form.fields.filter((field) => fieldIsVisible(field) && answers[field.fieldKey]?.trim() && !keysToClear.includes(field.fieldKey) && correctionAllows(draft.state, correctionKeys, field.fieldKey)).map((field) => ({ fieldKey: field.fieldKey, ...answerPayload(field.kind, answers[field.fieldKey]) }));
-      const result = await saveMutation({ applicationId, expectedVersion: version, mutationKey: key(), ...(correctionAllows(draft.state, correctionKeys, "requestedEntryLabel") ? { requestedEntryLabel: entry } : {}), ...(correctionAllows(draft.state, correctionKeys, "profile") ? { profile: { firstName: profile.firstName, lastName: profile.lastName, ...(profile.middleName ? { middleName: profile.middleName } : {}), dateOfBirth: dateInputToUtcTimestamp(profile.dateOfBirth), gender: profile.gender || undefined, preferredName: profile.preferredName || undefined, nationality: profile.nationality || undefined, countryOfBirth: profile.countryOfBirth || undefined, address: profile.address || undefined } } : {}), ...(correctionAllows(draft.state, correctionKeys, "primaryContact") ? { primaryContact: { fullName: contact.structured ? [contact.firstName, contact.middleName, contact.lastName].filter(Boolean).join(" ") : contact.fullName, ...(contact.structured ? { firstName: contact.firstName, middleName: contact.middleName || undefined, lastName: contact.lastName } : {}), relationship: contact.relationship, ...(contact.email ? { email: contact.email } : {}), ...(contact.phone ? { phone: contact.phone } : {}), addressMode: contact.addressMode, ...(contact.addressMode === "different" && contact.address ? { address: contact.address } : {}) } } : {}), answers: payloadAnswers, ...(keysToClear.length ? { clearAnswerKeys: keysToClear } : {}) });
-      setVersion(result.draftVersion); setStatus("Application saved."); if (!quiet) appToast.success("Application saved"); return result.draftVersion;
-    } catch (error) {
-      if (isDraftConflict(error)) { setConflict(true); setStatus("A newer version exists. Reload the latest version before retrying. Your current edits have not been submitted."); }
-      else setStatus(errorMessage(error));
+  const fieldIsVisible = (field: Draft["form"]["fields"][number]) =>
+    field.requiredMode !== "conditional" || conditionMatchesAnswers(field.conditionalRuleJson, answers, fieldKinds);
+  const requirementIsVisible = (requirement: Draft["form"]["requirements"][number]) =>
+    requirement.requiredMode !== "conditional" ||
+    conditionMatchesAnswers(requirement.conditionJson, answers, fieldKinds);
+  async function save(quiet = false): Promise<number | null> {
+    if (missingDraftItems.length) {
+      setStatus("Before saving, complete: " + missingDraftItems.join(", ") + ".");
       return null;
-    } finally { setSaving(false); }
+    }
+    setSubmissionError(null);
+    setSaving(true);
+    setConflict(false);
+    setStatus("Saving draft…");
+    try {
+      const keysToClear = draft.form.fields
+        .filter(
+          (field) =>
+            (!fieldIsVisible(field) || !answers[field.fieldKey]?.trim()) &&
+            draft.answers.some((answer) => answer.fieldKey === field.fieldKey) &&
+            correctionAllows(draft.state, correctionKeys, field.fieldKey),
+        )
+        .map((field) => field.fieldKey);
+
+      const payloadAnswers = draft.form.fields
+        .filter(
+          (field) =>
+            fieldIsVisible(field) &&
+            answers[field.fieldKey]?.trim() &&
+            !keysToClear.includes(field.fieldKey) &&
+            correctionAllows(draft.state, correctionKeys, field.fieldKey),
+        )
+        .map((field) => ({ fieldKey: field.fieldKey, ...answerPayload(field.kind, answers[field.fieldKey]) }));
+      const result = await saveMutation({
+        applicationId,
+        expectedVersion: version,
+        mutationKey: key(),
+        ...(correctionAllows(draft.state, correctionKeys, "requestedEntryLabel") ? { requestedEntryLabel: entry } : {}),
+        ...(correctionAllows(draft.state, correctionKeys, "profile")
+          ? { profile: { ...profile, dateOfBirth: dateInputToUtcTimestamp(profile.dateOfBirth) } }
+          : {}),
+        ...(correctionAllows(draft.state, correctionKeys, "primaryContact")
+          ? {
+              primaryContact: {
+                fullName: contact.structured
+                  ? [contact.firstName, contact.middleName, contact.lastName].filter(Boolean).join(" ")
+                  : contact.fullName,
+                ...(contact.structured
+                  ? {
+                      firstName: contact.firstName,
+                      middleName: contact.middleName,
+                      lastName: contact.lastName,
+                    }
+                  : {}),
+                relationship: contact.relationship,
+                ...(contact.email ? { email: contact.email } : {}),
+                ...(contact.phone ? { phone: contact.phone } : {}),
+                addressMode: contact.addressMode,
+                ...(contact.addressMode === "different" && contact.address ? { address: contact.address } : {}),
+              },
+            }
+          : {}),
+        answers: payloadAnswers,
+        ...(keysToClear.length ? { clearAnswerKeys: keysToClear } : {}),
+      });
+      setVersion(result.draftVersion);
+      setStatus("Draft saved. Resume it from My applications.");
+      if (!quiet) appToast.success("Application saved");
+      return result.draftVersion;
+    } catch (error) {
+      if (isDraftConflict(error)) {
+        setConflict(true);
+        setStatus(
+          "A newer server version exists. Reload every server value before retrying; your current edits have not been submitted.",
+        );
+      } else setStatus(errorMessage(error));
+      return null;
+    } finally {
+      setSaving(false);
+    }
   }
   async function uploadFile(requirementId: Id<"admissionsDocumentRequirements">, file: File) {
     const requirement = draft.form.requirements.find((candidate) => candidate.requirementId === requirementId);
     if (!requirement) return;
-    const activeFileCount = draft.documents.filter((document) => document.requirementId === requirementId && document.state !== "deleted" && document.state !== "superseded").length;
-    const replacementAllowed = requirement.maxFiles === 1 && activeFileCount === 1 && (draft.state === "draft" || Boolean(draft.correction?.requirementIds.includes(requirementId)));
-    const selectionError = documentSelectionError({ file, acceptedMimeTypes: requirement.acceptedMimeTypes, maxBytes: requirement.maxBytes, maxFiles: requirement.maxFiles, activeFileCount, replacementAllowed });
+    const activeFileCount = draft.documents.filter(
+      (document) =>
+        document.requirementId === requirementId && document.state !== "deleted" && document.state !== "superseded",
+    ).length;
+    const replacementAllowed =
+      requirement.maxFiles === 1 &&
+      activeFileCount === 1 &&
+      (draft.state === "draft" || Boolean(draft.correction?.requirementIds.includes(requirementId)));
+    const selectionError = documentSelectionError({
+      file,
+      acceptedMimeTypes: requirement.acceptedMimeTypes,
+      maxBytes: requirement.maxBytes,
+      maxFiles: requirement.maxFiles,
+      activeFileCount,
+      replacementAllowed,
+    });
     if (selectionError) {
       setUpload({ progress: 0, status: selectionError });
       appToast.error("Document could not be uploaded", { description: selectionError });
       return;
     }
-    setUpload({ progress: 0, status: "Calculating secure file fingerprint…" });
+    setUploading(true);
+    setUpload({ progress: 0, status: "Preparing file…" });
     try {
       const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const intent = await requestIntent({ applicationId, requirementId, fileName: file.name, contentType: file.type, size: file.size, sha256 });
-      setUpload({ progress: 0, status: "Uploading…", intentId: intent.uploadIntentId });
-      await xhrUpload(intent, file, (progress) => setUpload({ progress, status: `Uploading ${progress}%…`, intentId: intent.uploadIntentId }));
+      const intent = await requestIntent({
+        applicationId,
+        requirementId,
+        fileName: file.name,
+        contentType: file.type,
+        size: file.size,
+        sha256,
+      });
+      setUpload({ progress: 0, status: "Uploading…" });
+      await xhrUpload(intent, file, (progress) => setUpload({ progress, status: `Uploading ${progress}%…` }));
+      setUpload({ progress: 100, status: "Finishing upload…", intentId: intent.uploadIntentId });
       await finalize({ uploadIntentId: intent.uploadIntentId });
       setUpload({ progress: 100, status: "Upload finalized securely." });
       appToast.success("Document uploaded");
     } catch (error) {
       const message = errorMessage(error);
-      setUpload((current) => ({ ...current, status: `${message}${current.intentId ? " Use retry finalize if the transfer completed." : ""}` }));
+      setUpload((current) => ({
+        ...current,
+        status: `${message}${current.intentId ? " Use retry finalize if the transfer completed." : ""}`,
+      }));
       appToast.error("Document could not be uploaded", { description: message });
+    } finally {
+      setUploading(false);
     }
   }
   function viewOwnDocument(documentKey: string) {
     const openedWindow = reserveDocumentWindow();
-    void getOwnAccess({ documentKey, action: "view" }).then((result) => {
-      if (result.status !== "available") throw new Error("Document access requires a recent sign-in or is unavailable.");
-      openGuardianAdmissionsDocument(result.url, openedWindow);
-    }).catch((error) => {
-      openedWindow?.close();
-      setUpload((current) => ({ ...current, status: errorMessage(error) }));
-    });
+    void getOwnAccess({ documentKey, action: "view" })
+      .then((result) => {
+        if (result.status !== "available")
+          throw new Error("Document access requires a recent sign-in or is unavailable.");
+        openGuardianAdmissionsDocument(result.url, openedWindow);
+      })
+      .catch((error) => {
+        openedWindow?.close();
+        setUpload((current) => ({ ...current, status: errorMessage(error) }));
+      });
   }
+
+  const emergencyPhone = profile.emergencyContactPhone.trim();
+  const invalidEmergencyPhone =
+    emergencyPhone &&
+    (!/^\+?[\d\s().-]+$/.test(emergencyPhone) || !/^\d{7,15}$/.test(emergencyPhone.replace(/\D/g, "")));
+  const contactEditable = correctionAllows(draft.state, correctionKeys, "primaryContact");
+  const missingDraftItems = [
+    !profile.firstName.trim() ? "Child first name" : null,
+    !profile.lastName.trim() ? "Child last name" : null,
+    !profile.dateOfBirth ||
+    !(dateInputToUtcTimestamp(profile.dateOfBirth) > 0 && dateInputToUtcTimestamp(profile.dateOfBirth) < Date.now())
+      ? "Child date of birth"
+      : null,
+    contactEditable && !(contact.structured ? contact.firstName.trim() && contact.lastName.trim() : contact.fullName.trim())
+      ? "Primary contact name"
+      : null,
+    contactEditable && !contact.relationship.trim() ? "Primary contact relationship" : null,
+    profile.emergencyContactPhone.trim() && !profile.emergencyContactName.trim() ? "Emergency contact name" : null,
+    profile.emergencyContactName.trim() && !profile.emergencyContactPhone.trim() ? "Emergency contact phone" : null,
+    invalidEmergencyPhone ? "Emergency phone with 7 to 15 digits" : null,
+  ].filter((item): item is string => Boolean(item));
+  const missingCoreItems = entry.trim() ? missingDraftItems : [...missingDraftItems, "Class applying for"];
+  const missingPublishedItems = missingRequiredItemLabels({
+    fields: draft.form.fields,
+    requirements: draft.form.requirements.map((requirement) => ({
+      ...requirement,
+      requirementId: String(requirement.requirementId),
+    })),
+    answers,
+    fieldKinds,
+    documents: draft.documents.map((document) => ({
+      requirementId: document.requirementId ? String(document.requirementId) : null,
+      state: document.state,
+    })),
+  });
   async function submit() {
-    const missingCoreItems = [
-      !profile.firstName.trim() ? "Child first name" : null,
-      !profile.lastName.trim() ? "Child last name" : null,
-      !profile.dateOfBirth ? "Child date of birth" : null,
-      !(contact.structured ? contact.firstName.trim() && contact.lastName.trim() : contact.fullName.trim()) ? "Primary contact name" : null,
-      !contact.relationship.trim() ? "Primary contact relationship" : null,
-      !entry.trim() ? "Requested entry or class" : null,
-    ].filter((item): item is string => Boolean(item));
-    const missingPublishedItems = missingRequiredItemLabels({
-      fields: draft.form.fields,
-      requirements: draft.form.requirements.map((requirement) => ({ ...requirement, requirementId: String(requirement.requirementId) })),
-      answers,
-      fieldKinds,
-      documents: draft.documents.map((document) => ({ requirementId: document.requirementId ? String(document.requirementId) : null, state: document.state })),
-    });
     const validation = validateSubmissionInput({ signerName, signerRelationship, declarationAccepted: accepted });
-    const message = validation ?? ([...missingCoreItems, ...missingPublishedItems].length ? `Complete these required items: ${[...missingCoreItems, ...missingPublishedItems].join(", ")}.` : null);
+    const message =
+      validation ??
+      ([...missingCoreItems, ...missingPublishedItems].length
+        ? `Complete these required items: ${[...missingCoreItems, ...missingPublishedItems].join(", ")}.`
+        : null);
     if (message) {
       setSubmissionError(message);
       setStatus(message);
@@ -380,23 +623,45 @@ export function ApplicationForm({ schoolSlug, applicationId, draft, financialHol
       return;
     }
     setSubmissionError(null);
-    setStatus("Saving your application before submission…");
-    const savedVersion = await save([], true);
+    setStatus("Saving current values before submission…");
+    const savedVersion = await save(true);
     if (savedVersion === null) {
-      const blockedMessage = "Submission was blocked because the current values could not be saved. Review the message above and try again.";
-      setSubmissionError(blockedMessage);
-      appToast.error("Application could not be submitted", { description: blockedMessage });
+      appToast.error("Application could not be saved");
       return;
     }
     setSaving(true);
     setStatus("Submitting your application…");
     try {
-      await submitMutation({ applicationId, expectedVersion: savedVersion, submissionKey: key(), signerName, signerRelationship, declarationAccepted: accepted });
-      setStatus("Application submitted.");
+      if (draft.correction) {
+        const saved = await convex.query(getDraftRef, { applicationId });
+        if (!saved || saved.draftVersion !== savedVersion) throw new Error("DRAFT_VERSION_CONFLICT");
+        const unchanged = [
+          ...(saved.correction?.unchangedFieldKeys ?? []).map(fieldLabel),
+          ...(saved.correction?.unchangedRequirementIds ?? []).map(
+            (id) => draft.form.requirements.find((r) => r.requirementId === id)?.label ?? "Requested document",
+          ),
+        ];
+        if (unchanged.length) {
+          setSubmissionError("Update these requested items before resubmitting: " + unchanged.join(", ") + ".");
+          setStatus("");
+          return;
+        }
+      }
+      const result = await submitMutation({
+        applicationId,
+        expectedVersion: savedVersion,
+        submissionKey: key(),
+        signerName,
+        signerRelationship,
+        declarationAccepted: accepted,
+      });
+      setSubmittedRevision(result.revision);
       setSubmissionError(null);
       appToast.success("Application submitted");
     } catch (error) {
-      const errorText = isDraftConflict(error) ? "Submission stopped because the draft changed again. Reload the latest version before retrying." : errorMessage(error);
+      const errorText = isDraftConflict(error)
+        ? "Submission stopped because the draft changed again. Reload every server value before retrying."
+        : errorMessage(error);
       if (isDraftConflict(error)) setConflict(true);
       setStatus(errorText);
       setSubmissionError(errorText);
@@ -405,8 +670,546 @@ export function ApplicationForm({ schoolSlug, applicationId, draft, financialHol
       setSaving(false);
     }
   }
-  if (!editable) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><span className={`pill ${draft.state}`}>{statusLabel(draft.state)}</span><h1>Application status</h1><p className="status">This application is read-only.</p>{financialHold ? <p className="status error">A verified refund or reversal placed this application on financial hold.</p> : null}{safeMessages.map((safeMessage) => <p className="status" key={safeMessage}>{safeMessage}</p>)}{conversion ? <div className="status"><p><strong>Enrollment setup:</strong> {conversion.state}</p><p>{conversion.message}</p>{conversion.admissionNumber ? <p><strong>Admission number:</strong> {conversion.admissionNumber}</p> : null}</div> : null}<Link className="primary" href={`/s/${encodeURIComponent(schoolSlug)}/account`}>Back to my applications</Link></section></Frame>;
-  return <Frame schoolSlug={schoolSlug}><main><section className="apply-card"><span className={`pill ${draft.state}`}>{statusLabel(draft.state)}</span><h1>Complete application</h1><p role="status" aria-live="polite" className={status ? `status ${conflict ? "warn" : ""}` : "status-empty"}>{status}</p>{conflict ? <div className="actions"><button className="secondary" disabled={draft.draftVersion === version} onClick={() => { adoptServerDraft(); setStatus(`Reloaded the latest saved version. Review it before retrying.`); }}>{draft.draftVersion === version ? "Waiting for the latest version..." : "Reload latest version"}</button></div> : null}{draft.correction ? <div className="correction"><h2>Corrections requested</h2><p>{draft.correction.message}</p><p className="muted">Scope: {correctionScopeLabels.join(", ")}</p></div> : null}<div className="apply-grid two"><fieldset disabled={!correctionAllows(draft.state, correctionKeys, "profile")}><legend><strong>Child profile</strong></legend>{(["firstName", "middleName", "lastName", "dateOfBirth"] as const).map((name) => <label className="field" key={name}>{name.replace(/[A-Z]/g, (letter) => ` ${letter}`).replace(/^./, (letter) => letter.toUpperCase())}<input required={name !== "middleName"} type={name === "dateOfBirth" ? "date" : "text"} value={profile[name]} onChange={(event) => setProfile((current) => ({ ...current, [name]: event.target.value }))} onBlur={() => { const parts = normalizeStructuredPersonName(profile); setProfile(current => ({ ...current, firstName: parts.firstName ?? "", middleName: parts.middleName ?? "", lastName: parts.lastName ?? "" })); }} /></label>)}<label className="field">Student residential address<input value={profile.address} onChange={event => setProfile(current => ({ ...current, address: event.target.value }))} /></label></fieldset><fieldset disabled={!correctionAllows(draft.state, correctionKeys, "primaryContact")}><legend><strong>Primary contact</strong></legend><PersonNameFields value={contact} allowFullName={Boolean(draft.primaryContact && !(draft.primaryContact.firstName && draft.primaryContact.lastName))} onChange={value => setContact(current => ({ ...current, ...value }))} /><RelationshipField value={contact.relationship} onChange={relationship => setContact(current => ({ ...current, relationship }))} />{(["email", "phone"] as const).map((name) => <label className="field" key={name}>{name.replace(/[A-Z]/g, (letter) => ` ${letter}`).replace(/^./, (letter) => letter.toUpperCase())}<input type={name === "email" ? "email" : "text"} value={contact[name]} onChange={(event) => setContact((current) => ({ ...current, [name]: event.target.value }))} /></label>)}<div className="field"><span>Contact address</span><label><input type="radio" name="contact-address-mode" checked={contact.addressMode === "residential"} onChange={() => setContact(current => ({ ...current, addressMode: "residential" }))} /> Same as student residential address</label><label><input type="radio" name="contact-address-mode" checked={contact.addressMode === "different"} onChange={() => setContact(current => ({ ...current, addressMode: "different" }))} /> Different contact address</label>{contact.addressMode === "different" ? <label>Different contact address<input value={contact.address} onChange={event => setContact(current => ({ ...current, address: event.target.value }))} /></label> : <p>{profile.address || "Student residential address not recorded."}</p>}{!draft.primaryContact?.addressMode && draft.primaryContact?.address && <p className="muted">Previously recorded contact address retained separately.</p>}</div></fieldset></div><label className="field">Requested entry / class label<input required disabled={!correctionAllows(draft.state, correctionKeys, "requestedEntryLabel")} value={entry} onChange={(event) => setEntry(event.target.value)} /></label><h2>Published application questions, form version {draft.form.version}</h2>{draft.form.fields.filter(fieldIsVisible).map((field) => <PublishedField key={field.fieldKey} field={field} value={answers[field.fieldKey] ?? ""} disabled={!correctionAllows(draft.state, correctionKeys, field.fieldKey)} onChange={(value) => setAnswers((current) => ({ ...current, [field.fieldKey]: value }))} onClear={field.requiredMode === "optional" && answers[field.fieldKey] ? () => { setAnswers((current) => ({ ...current, [field.fieldKey]: "" })); void save([field.fieldKey]); } : undefined} />)}<div className="actions"><button className="primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving..." : "Save application"}</button></div></section><section className="apply-card"><h2>Required documents</h2><p className="muted">Uploads use the school’s general provisioned storage quota.</p>{draft.form.requirements.filter(requirementIsVisible).map((requirement) => { const canEdit = draft.state === "draft" || Boolean(draft.correction?.requirementIds.includes(requirement.requirementId)); const documents = draft.documents.filter((document) => document.requirementId === requirement.requirementId && document.state !== "deleted" && document.state !== "superseded"); const activeDocumentCount = documents.length; const replacementAllowed = requirement.maxFiles === 1 && activeDocumentCount === 1 && (draft.state === "draft" || Boolean(draft.correction?.requirementIds.includes(requirement.requirementId))); const fileLimitReached = activeDocumentCount >= requirement.maxFiles && !replacementAllowed; return <article className="offer" key={requirement.requirementId}><strong>{requirement.label} {requirement.requiredMode !== "optional" ? "(required when shown)" : "(optional)"}</strong><p>Purpose: {requirement.purpose}</p><p className="muted">Sensitivity: {requirement.sensitivity.replaceAll("_", " ")} · {requirement.acceptedMimeTypes.join(", ")} · maximum {formatFileSize(requirement.maxBytes)} · {requirement.maxFiles} file{requirement.maxFiles === 1 ? "" : "s"} allowed</p>{documents.map((document) => <p key={document.documentKey}><span className={`pill ${document.state}`}>{statusLabel(document.state)}</span> version {document.version} <button className="secondary" onClick={() => viewOwnDocument(document.documentKey)}>View own document</button></p>)}{fileLimitReached ? <p className="status warn">The file limit has been reached for this requirement.</p> : null}<input aria-label={`Upload ${requirement.label}`} disabled={!canEdit || fileLimitReached} type="file" accept={requirement.acceptedMimeTypes.join(",")} onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; if (file) void uploadFile(requirement.requirementId, file); }} /></article>; })}<progress className="progress" max="100" value={upload.progress}>{upload.progress}%</progress><p role="status">{upload.status}</p>{upload.intentId ? <FinalizeRetry uploadIntentId={upload.intentId} onStatus={(text) => setUpload((current) => ({ ...current, status: text }))} /> : null}</section><section className="apply-card"><h2>{draft.declaration.title} · version {draft.declaration.version}</h2><p>{draft.declaration.body}</p><p className="muted">Purpose: {draft.declaration.purpose}</p><label className="field">Signer name<input required value={signerName} onChange={(event) => setSignerName(event.target.value)} /></label><label className="field">Signer relationship<input required value={signerRelationship} onChange={(event) => setSignerRelationship(event.target.value)} /></label><label className="field"><span><input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} /> I accept the published declaration shown above.</span></label>{submissionError ? <p role="alert" className="status error">{submissionError}</p> : null}<button className="primary" disabled={saving} onClick={() => void submit()}>Submit application</button></section></main></Frame>;
+  const fields = draft.form.fields.filter(fieldIsVisible);
+  const requirements = draft.form.requirements.filter(requirementIsVisible);
+  const profileLocked = !correctionAllows(draft.state, correctionKeys, "profile");
+  const contactName = contact.structured
+    ? [contact.firstName, contact.middleName, contact.lastName].filter(Boolean).join(" ")
+    : contact.fullName;
+  const review = [
+    ["Child", [profile.firstName, profile.middleName, profile.lastName].filter(Boolean).join(" ")],
+    ["Preferred name", profile.preferredName],
+    ["Date of birth", profile.dateOfBirth],
+    ["Gender", profile.gender],
+    ["Nationality", profile.nationality],
+    ["Country of birth", profile.countryOfBirth],
+    ["Home address", profile.address],
+    ["Requested class", entry],
+    ["Previous school", profile.previousSchool],
+    ["Last class attended", profile.lastClass],
+    ["Primary contact", [contactName, contact.relationship, contact.phone, contact.email].filter(Boolean).join(" · ")],
+    ["Contact address", contact.addressMode === "different" ? contact.address : profile.address],
+    [
+      "Emergency contact",
+      [profile.emergencyContactName, profile.emergencyContactPhone].filter(Boolean).join(" · ") ||
+        "Use the family’s primary contact",
+    ],
+    ...fields.map((field) => {
+      const value = answers[field.fieldKey] ?? "";
+      return [
+        field.label,
+        field.kind === "multi_select"
+          ? multiSelectValues(value).join(", ")
+          : field.kind === "boolean" && value
+            ? value === "true"
+              ? "Yes"
+              : "No"
+            : value,
+      ];
+    }),
+  ];
+  const profileField = (name: keyof typeof profile, label: string, maxLength: number, type = "text") => (
+    <label className="field">
+      {label}
+      <input
+        type={type}
+        maxLength={maxLength}
+        value={profile[name]}
+        onChange={(event) => setProfile({ ...profile, [name]: event.target.value })}
+      />
+    </label>
+  );
+  const steps = [
+    { id: "child", title: "Child details" },
+    { id: "guardian", title: "Guardian details" },
+    ...(fields.length ? [{ id: "questions", title: "School questions" }] : []),
+    ...(requirements.length ? [{ id: "documents", title: "Documents" }] : []),
+    { id: "review", title: "Review and submit" },
+  ];
+  const index = Math.max(
+    0,
+    steps.findIndex((step) => step.id === selected),
+  );
+  const current = steps[index];
+  const busy = saving || uploading;
+  function go(id: string, edit = false) {
+    if (id !== "review") setAccepted(false);
+    setSelected(id);
+    setEditing(edit);
+    setSubmissionError(null);
+    requestAnimationFrame(() => {
+      heading.current?.focus();
+      heading.current?.scrollIntoView?.({ block: "start" });
+    });
+  }
+  const account = "/s/" + encodeURIComponent(schoolSlug) + "/account";
+  const correction = draft.correction;
+  const submitted = submittedRevision > draft.currentRevision;
+  if (!editable || submitted)
+    return (
+      <Frame schoolSlug={schoolSlug} guided>
+        <main className="receipt">
+          <p className="kicker">Family admissions · {publicId}</p>
+          <h1>
+            {submitted || draft.state === "submitted"
+              ? draft.currentRevision > 1 || (submitted && correction)
+                ? "Corrections submitted"
+                : "Application submitted"
+              : "Application status"}
+          </h1>
+          <p>
+            {statusLabel(submitted ? "submitted" : draft.state)} ·{" "}
+            {submitted ? "Your answers have been sent to the school." : "This application is read-only."}
+          </p>
+          {financialHold && (
+            <p className="notice">A verified refund or reversal placed this application on financial hold.</p>
+          )}
+          {safeMessages.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+          {conversion && (
+            <div>
+              <h2>Enrollment setup</h2>
+              <p>{conversion.message}</p>
+              {conversion.admissionNumber && <p>Admission number: {conversion.admissionNumber}</p>}
+            </div>
+          )}
+          <Link className="primary" href={account}>
+            Back to my applications
+          </Link>
+        </main>
+      </Frame>
+    );
+  return (
+    <Frame schoolSlug={schoolSlug} guided>
+      <main className="journey">
+        <p className="kicker">Family admissions</p>
+        <h1>{correction ? "Corrections requested" : "School application"}</h1>
+        <p className="muted">
+          {publicId} {entry && " · " + entry}
+        </p>
+        <div className="journey-layout">
+          <aside>
+            <p className="mobile-step">
+              Step {index + 1} of {steps.length} · {current.title}
+            </p>
+            <nav aria-label="Application steps">
+              {steps.map(({ id, title }, i) => (
+                <button
+                  key={id}
+                  disabled={busy}
+                  aria-label={title}
+                  aria-current={current.id === id ? "step" : undefined}
+                  data-past={i < index}
+                  onClick={() => go(id)}
+                >
+                  <span>{i + 1}</span>
+                  {title}
+                </button>
+              ))}
+            </nav>
+            <p className="save-help">
+              Moving between steps does not save your answers. To save a draft, enter the child’s first and last names,
+              date of birth and the primary guardian’s name and relationship.
+            </p>
+          </aside>
+          <section className="step-card">
+            <header>
+              <h2 ref={heading} tabIndex={-1}>
+                {current.title}
+              </h2>
+              {current.id === "child" && <p>Use the child’s official name. First name, last name and date of birth are required. Choose a class before submitting.</p>}
+              {current.id === "guardian" && <p>The guardian’s name and relationship to the child are required.</p>}
+            </header>
+            {correction && (
+              <div className="notice">
+                <strong>Message from admissions</strong>
+                <p>{correction.message}</p>Only these items can change: {correctionScopeLabels.join(", ")}. Child
+                details include school history and the emergency contact.
+              </div>
+            )}
+            <fieldset
+              className="step-body"
+              disabled={busy}
+              onChange={() => {
+                setSubmissionError(null);
+                if (!conflict) setStatus("");
+              }}
+            >
+              {current.id === "child" && (
+                <>
+                  <fieldset disabled={profileLocked} aria-label="Child profile" className="names">
+                    {(["firstName", "middleName", "lastName", "dateOfBirth"] as const).map((name) => (
+                      <label className="field" key={name}>
+                        {name
+                          .replace(/[A-Z]/g, (letter) => ` ${letter}`)
+                          .replace(/^./, (letter) => letter.toUpperCase())}
+                        <input
+                          required={name !== "middleName"}
+                          maxLength={100}
+                          type={name === "dateOfBirth" ? "date" : "text"}
+                          value={profile[name]}
+                          onChange={(event) => setProfile((current) => ({ ...current, [name]: event.target.value }))}
+                          onBlur={() => {
+                            const parts = normalizeStructuredPersonName(profile);
+                            setProfile((current) => ({
+                              ...current,
+                              firstName: parts.firstName ?? "",
+                              middleName: parts.middleName ?? "",
+                              lastName: parts.lastName ?? "",
+                            }));
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </fieldset>
+                  <fieldset className="pair" disabled={profileLocked}>
+                    {profileField("preferredName", "Preferred name", 100)}
+                    <label className="field">
+                      Gender
+                      <select
+                        value={profile.gender}
+                        onChange={(event) => setProfile({ ...profile, gender: event.target.value })}
+                      >
+                        <option value="">Not specified</option>
+                        {[...new Set(["Female", "Male", profile.gender].filter(Boolean))].map((value) => (
+                          <option key={value}>{value}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {profileField("nationality", "Nationality", 100)}
+                    {profileField("countryOfBirth", "Country of birth", 100)}
+                  </fieldset>
+
+                  <label className="field">
+                    Requested class
+                    <input
+                      required
+                      disabled={!correctionAllows(draft.state, correctionKeys, "requestedEntryLabel")}
+                      maxLength={120}
+                      value={entry}
+                      onChange={(event) => setEntry(event.target.value)}
+                    />
+                  </label>
+
+                  <h3>
+                    School history <small>Optional</small>
+                  </h3>
+                  <fieldset disabled={profileLocked} className="apply-grid two">
+                    {profileField("previousSchool", "Previous school", 160)}
+                    {profileField("lastClass", "Last class attended", 80)}
+                  </fieldset>
+
+                  <p className="muted">For admissions review only. These details don’t set your child’s placement.</p>
+                  <fieldset disabled={profileLocked}>
+                    <label className="field">
+                      Child’s residential address
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        value={profile.address}
+                        onChange={(e) => setProfile({ ...profile, address: e.target.value })}
+                      />
+                    </label>
+                  </fieldset>
+                </>
+              )}
+              {current.id === "guardian" && (
+                <>
+                  <fieldset disabled={!contactEditable}>
+                    <PersonNameFields
+                      value={contact}
+                      allowFullName={Boolean(
+                        draft.primaryContact && !(draft.primaryContact.firstName && draft.primaryContact.lastName),
+                      )}
+                      onChange={(value) => setContact((current) => ({ ...current, ...value }))}
+                    />
+                    <RelationshipField
+                      value={contact.relationship}
+                      onChange={(relationship) => setContact((current) => ({ ...current, relationship }))}
+                    />
+                    {(["email", "phone"] as const).map((name) => (
+                      <label className="field" key={name}>
+                        {name
+                          .replace(/[A-Z]/g, (letter) => ` ${letter}`)
+                          .replace(/^./, (letter) => letter.toUpperCase())}
+                        <input
+                          type={name === "email" ? "email" : "tel"}
+                          maxLength={name === "phone" ? 40 : 254}
+                          value={contact[name]}
+                          onChange={(event) => setContact((current) => ({ ...current, [name]: event.target.value }))}
+                        />
+                      </label>
+                    ))}
+                    <div className="field">
+                      <span>Contact address</span>
+                      <label>
+                        <input
+                          type="radio"
+                          name="contact-address-mode"
+                          checked={contact.addressMode === "residential"}
+                          onChange={() => setContact((current) => ({ ...current, addressMode: "residential" }))}
+                        />{" "}
+                        Same as student residential address
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="contact-address-mode"
+                          checked={contact.addressMode === "different"}
+                          onChange={() => setContact((current) => ({ ...current, addressMode: "different" }))}
+                        />{" "}
+                        Different contact address
+                      </label>
+                      {contact.addressMode === "different" ? (
+                        <label>
+                          Different contact address
+                          <input
+                            value={contact.address}
+                            onChange={(event) => setContact((current) => ({ ...current, address: event.target.value }))}
+                          />
+                        </label>
+                      ) : (
+                        <p>{profile.address || "Student residential address not recorded."}</p>
+                      )}
+                      {!draft.primaryContact?.addressMode && draft.primaryContact?.address && (
+                        <p className="muted">Previously recorded contact address retained separately.</p>
+                      )}
+                    </div>
+                  </fieldset>
+                  <h3>
+                    Emergency contact <small>Optional · child details</small>
+                  </h3>
+                  <p className="muted">
+                    Enter both a name and a phone number with 7 to 15 digits, or leave both blank to use the family’s
+                    primary contact after enrollment. A different contact won’t get portal access.
+                  </p>
+                  <fieldset disabled={profileLocked} className="apply-grid two">
+                    {profileField("emergencyContactName", "Emergency contact name", 160)}
+                    {profileField("emergencyContactPhone", "Emergency contact phone", 40, "tel")}
+                  </fieldset>
+                </>
+              )}
+              {current.id === "questions" && (
+                <>
+                  {fields.map((field) => (
+                    <PublishedField
+                      key={field.fieldKey}
+                      field={field}
+                      value={answers[field.fieldKey] ?? ""}
+                      disabled={!correctionAllows(draft.state, correctionKeys, field.fieldKey)}
+                      onChange={(value) => setAnswers((current) => ({ ...current, [field.fieldKey]: value }))}
+                      onClear={
+                        !saving &&
+                        correctionAllows(draft.state, correctionKeys, field.fieldKey) &&
+                        field.requiredMode === "optional" &&
+                        answers[field.fieldKey]
+                          ? () => {
+                              setAnswers((current) => ({ ...current, [field.fieldKey]: "" }));
+                            }
+                          : undefined
+                      }
+                    />
+                  ))}
+                </>
+              )}
+              {current.id === "documents" && (
+                <>
+                  {requirements.map((requirement) => {
+                    const canEdit =
+                      draft.state === "draft" ||
+                      Boolean(draft.correction?.requirementIds.includes(requirement.requirementId));
+                    const documents = draft.documents.filter(
+                      (document) =>
+                        document.requirementId === requirement.requirementId &&
+                        document.state !== "deleted" &&
+                        document.state !== "superseded",
+                    );
+                    const activeDocumentCount = documents.length;
+                    const replacementAllowed =
+                      requirement.maxFiles === 1 &&
+                      activeDocumentCount === 1 &&
+                      (draft.state === "draft" ||
+                        Boolean(draft.correction?.requirementIds.includes(requirement.requirementId)));
+                    const fileLimitReached = activeDocumentCount >= requirement.maxFiles && !replacementAllowed;
+                    return (
+                      <article className="offer" key={requirement.requirementId}>
+                        <strong>
+                          {requirement.label}{" "}
+                          {requirement.requiredMode !== "optional" ? "(required when shown)" : "(optional)"}
+                        </strong>
+                        <p>Purpose: {requirement.purpose}</p>
+                        <p className="muted">
+                          Sensitivity: {requirement.sensitivity.replaceAll("_", " ")} ·{" "}
+                          {requirement.acceptedMimeTypes.join(", ")} · maximum {formatFileSize(requirement.maxBytes)} ·{" "}
+                          {requirement.maxFiles} file{requirement.maxFiles === 1 ? "" : "s"} allowed
+                        </p>
+                        {documents.map((document) => (
+                          <p key={document.documentKey}>
+                            <span className={`pill ${document.state}`}>{statusLabel(document.state)}</span> version{" "}
+                            {document.version}{" "}
+                            <button className="secondary" onClick={() => viewOwnDocument(document.documentKey)}>
+                              View own document
+                            </button>
+                          </p>
+                        ))}
+                        {fileLimitReached ? (
+                          <p className="status warn">The file limit has been reached for this requirement.</p>
+                        ) : null}
+                        <input
+                          aria-label={`Upload ${requirement.label}`}
+                          disabled={!canEdit || fileLimitReached}
+                          type="file"
+                          accept={requirement.acceptedMimeTypes.join(",")}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.currentTarget.value = "";
+                            if (file) void uploadFile(requirement.requirementId, file);
+                          }}
+                        />
+                      </article>
+                    );
+                  })}
+                  <progress className="progress" max="100" value={upload.progress}>
+                    {upload.progress}%
+                  </progress>
+                  <p role="status">{upload.status}</p>
+                  {upload.intentId && !uploading ? (
+                    <FinalizeRetry
+                      uploadIntentId={upload.intentId}
+                      onStatus={(text) => setUpload((current) => ({ ...current, status: text }))}
+                    />
+                  ) : null}
+                </>
+              )}
+              {current.id === "review" && (
+                <>
+                  {missingCoreItems.length + missingPublishedItems.length > 0 && (
+                    <p className="notice">
+                      Still needed: {[...missingCoreItems, ...missingPublishedItems].join(", ")}.
+                    </p>
+                  )}
+                  <dl>
+                    {review.map(([label, value], i) =>
+                      value ? (
+                        <div key={i}>
+                          <dt>{label}</dt>
+                          <dd>{value}</dd>
+                        </div>
+                      ) : null,
+                    )}
+                    {requirements.map((r) => (
+                      <div key={r.requirementId}>
+                        <dt>{r.label}</dt>
+                        <dd>
+                          {draft.documents
+                            .filter(
+                              (d) =>
+                                d.requirementId === r.requirementId && !["deleted", "superseded"].includes(d.state),
+                            )
+                            .map((d) => statusLabel(d.state))
+                            .join(", ") || "Not uploaded"}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="edit-links">
+                    {steps.slice(0, -1).map((step) => (
+                      <button key={step.id} onClick={() => go(step.id, true)}>
+                        Edit {step.title.toLowerCase()}
+                      </button>
+                    ))}
+                  </div>
+                  <h2>
+                    {draft.declaration.title} · version {draft.declaration.version}
+                  </h2>
+                  <p>{draft.declaration.body}</p>
+                  <p className="muted">Purpose: {draft.declaration.purpose}</p>
+                  <label className="field">
+                    Signer name
+                    <input required value={signerName} onChange={(event) => setSignerName(event.target.value)} />
+                  </label>
+                  <label className="field">
+                    Signer relationship (required)
+                    <input
+                      required
+                      value={signerRelationship}
+                      onChange={(event) => setSignerRelationship(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>
+                      <input
+                        type="checkbox"
+                        required
+                        checked={accepted}
+                        onChange={(event) => setAccepted(event.target.checked)}
+                      />{" "}
+                      I accept the published declaration shown above.
+                    </span>
+                  </label>
+                </>
+              )}
+            </fieldset>
+            {conflict ? (
+              <div role="alert" className="notice">
+                A newer draft exists. Reloading replaces your unsaved edits.{" "}
+                <button
+                  disabled={draft.draftVersion === version}
+                  onClick={() => {
+                    adoptServerDraft();
+                    setAccepted(false);
+                    setSubmissionError(null);
+                    setStatus("Latest draft loaded. Review it before signing.");
+                  }}
+                >
+                  Reload latest draft
+                </button>
+              </div>
+            ) : (
+              <>
+                {status && !submissionError && (
+                  <p className="feedback" role="status">
+                    {status}
+                  </p>
+                )}
+                {submissionError && (
+                  <p role="alert" className="notice">
+                    {submissionError}
+                  </p>
+                )}
+              </>
+            )}
+            <footer>
+              {index > 0 ? (
+                <button disabled={busy} onClick={() => go(steps[index - 1].id)}>
+                  Back
+                </button>
+              ) : (
+                <Link href={account}>Back</Link>
+              )}
+              <button className="secondary" disabled={busy || conflict} onClick={() => void save()}>
+                Save draft
+              </button>
+              {current.id === "review" ? (
+                <button className="primary" disabled={busy || conflict} onClick={() => void submit()}>
+                  {correction ? "Submit corrections" : "Submit application"}
+                </button>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => go(editing ? "review" : steps[index + 1].id)}
+                >
+                  {editing ? "Return to review" : "Continue"}
+                </button>
+              )}
+            </footer>
+          </section>
+        </div>
+      </main>
+    </Frame>
+  );
 }
 
 export function PublishedField({ field, value, disabled, onChange, onClear }: { field: Draft["form"]["fields"][number]; value: string; disabled: boolean; onChange: (value: string) => void; onClear?: () => void }) {
@@ -417,9 +1220,9 @@ export function PublishedField({ field, value, disabled, onChange, onClear }: { 
   if (field.kind === "textarea") control = <textarea disabled={disabled} required={required} value={value} onChange={(event) => onChange(event.target.value)} />;
   else if (field.kind === "boolean") control = <select disabled={disabled} required={required} value={value} onChange={(event) => onChange(event.target.value)}><option value="">Select an answer</option><option value="true">Yes</option><option value="false">No</option></select>;
   else if (field.kind === "select") control = <select disabled={disabled} required={required} value={value} onChange={(event) => onChange(event.target.value)}><option value="">Select an option</option>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
-  else if (field.kind === "multi_select") { const selected = multiSelectValues(value); control = <select multiple disabled={disabled} required={required} value={selected} onChange={(event) => onChange(JSON.stringify(Array.from(event.currentTarget.selectedOptions, (option) => option.value)))}>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select>; }
+  else if (field.kind === "multi_select") { const selected = multiSelectValues(value); control = <select multiple disabled={disabled} required={required} value={selected} onChange={(event) => onChange(event.currentTarget.selectedOptions.length ? JSON.stringify(Array.from(event.currentTarget.selectedOptions, (option) => option.value)) : "")}>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select>; }
   else control = <input type={field.kind === "date" ? "date" : field.kind === "number" ? "number" : field.kind === "email" ? "email" : field.kind === "phone" ? "tel" : "text"} disabled={disabled} required={required} value={value} onChange={(event) => onChange(event.target.value)} />;
-  return <div><label className="field">{field.label} {required ? "(required when shown)" : "(optional)"}{control}</label>{guidance ? <p className="muted">{guidance}</p> : null}{onClear ? <button type="button" className="secondary" onClick={onClear}>Clear saved answer</button> : null}</div>;
+  return <div><label className="field">{field.label} {required ? "(required when shown)" : "(optional)"}{control}</label>{guidance ? <p className="muted">{guidance}</p> : null}{onClear ? <button type="button" className="secondary" onClick={onClear}>Clear answer</button> : null}</div>;
 }
 
 function FinalizeRetry({ uploadIntentId, onStatus }: { uploadIntentId: Id<"admissionsDocumentUploadIntents">; onStatus: (text: string) => void }) { const finalize = useMutation(finalizeUploadRef); return <button className="secondary" onClick={() => void finalize({ uploadIntentId }).then(() => onStatus("Upload finalized on retry.")).catch((error) => onStatus(errorMessage(error)))}>Retry finalize</button>; }
