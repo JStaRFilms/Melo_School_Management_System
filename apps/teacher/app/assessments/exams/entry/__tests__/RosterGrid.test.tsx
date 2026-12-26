@@ -304,3 +304,15 @@ it("uses custom policy ink consistently in mobile and desktop without changing t
   }
   expect(screen.getAllByText("80.00")).toHaveLength(2);
 });
+
+it("falls back to neutral dark-safe badge fill when a grading band omits colorHex", () => {
+  const colorlessBands = standardBands.map(({ colorHex: _colorHex, ...band }) => band);
+  render(<RosterGrid roster={[createStudent("colorless", "Colorless Student", {ca1:20,ca2:20,ca3:20,examRawScore:20})]} examInputMode="raw40" gradingBands={colorlessBands} draftScores={new Map()} validationErrors={new Map()} onScoreChange={mockOnScoreChange} />);
+  const grades = screen.getAllByText("A");
+  expect(grades).toHaveLength(2);
+  for (const grade of grades) {
+    expect(grade.style.backgroundColor).toBe("rgb(51, 65, 85)");
+    expect(grade.style.color).toBe("rgb(255, 255, 255)");
+  }
+  expect(grades.some((grade) => grade.className.includes("font-black"))).toBe(true);
+});

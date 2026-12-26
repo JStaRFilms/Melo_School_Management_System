@@ -53,7 +53,7 @@ export function ComputedColumns({
       </td>
 
       <td>
-        <GradeBadge letter={gradeLetter} colors={gradeBadgeColors(gradeColor)} />
+        <GradeBadge letter={gradeLetter} colors={gradeBadgeColors(gradeColor)} className="text-sm font-black italic lg:not-italic" />
       </td>
 
       {/* Remark - exact mockup: text-[9px] font-bold editorial-spacing text-obsidian-400 */}

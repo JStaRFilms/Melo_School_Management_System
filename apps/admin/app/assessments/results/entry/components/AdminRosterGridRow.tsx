@@ -185,7 +185,7 @@ export function AdminRosterGridRow({
         {derived.total !== null ? derived.total.toFixed(2) : "--"}
       </td>
       <td className="text-center">
-        <GradeBadge letter={derived.gradeLetter} colors={gradeBadgeColors(derived.gradeColor)} />
+        <GradeBadge letter={derived.gradeLetter} colors={gradeBadgeColors(derived.gradeColor)} className="font-extrabold" />
       </td>
     </tr>
   );
