@@ -28,6 +28,7 @@ function ReleasePageContent({
   const { releaseKind, setReleaseKind } = useReportType();
   const router = useRouter();
   const features = useAdminFeatures();
+  const { workspaceAccess } = useAuth();
   const [resetRequired, setResetRequired] = useState(!useDeepLink);
   const [showPicker, setShowPicker] = useState(false);
   const wrongBranch = !resetRequired && isDifferentClassBranch(params, schoolId);
@@ -142,10 +143,19 @@ function ReleasePageContent({
   );
   const currentClass = classOptions.find((c) => c.id === selection.classId);
   const isCurrentTuple = !!selected && !!currentSession && !!currentTerm && !!currentClass;
-  const canInspect = isCurrentTuple && selected.released;
   const unarchivedTuple = isCurrentTuple && !currentSession.isArchived &&
     !currentTerm.isArchived && !currentClass.isArchived;
   const eligiblePeriod = unarchivedTuple && currentSession.isActive && currentTerm.isActive;
+  const closedPeriod = isCurrentTuple && (!currentSession.isActive || currentSession.isArchived || !currentTerm.isActive || currentTerm.isArchived);
+  const historical = closedPeriod && releaseKind === "full_term" ? {
+    published: selected.released,
+    permissions: {
+      canManageRules: context.canExclude && workspaceAccess?.state === "ready" &&
+        workspaceAccess.effectiveCapabilities?.includes("academic.grading_bands.manage") === true,
+      canConfirmEnrollment: context.canExclude && (context.canPublishFinal ?? context.canRelease),
+      canPublishFinal: context.canPublishFinal ?? context.canRelease,
+    },
+  } : undefined;
 
   const backToReportsParams = new URLSearchParams({ schoolId, releaseKind });
   if (selection.sessionId) backToReportsParams.set("sessionId", selection.sessionId);
@@ -232,9 +242,9 @@ function ReleasePageContent({
       </section>
       {unarchivedTuple && <ClassWorkspaceContext selection={{ schoolId, ...selection }} tabsOnly
         className={currentClass.name} termName={currentTerm.name} sessionName={currentSession.name} releaseKind={releaseKind} />}
-      {!navigating && (canInspect || eligiblePeriod) ? (
+      {!navigating && isCurrentTuple && (selected.released || eligiblePeriod || historical) ? (
         <ClassReleasePanel key={`${schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`}
-          releaseKind={releaseKind} onSwitchToMidterm={() => setReleaseKind("midterm_ca")} schoolId={schoolId} selection={selection}
+          historical={historical} releaseKind={releaseKind} onSwitchToMidterm={() => setReleaseKind("midterm_ca")} schoolId={schoolId} selection={selection}
           context={{
             school: context.schoolName, session: currentSession.name, term: currentTerm.name, klass: currentClass.name,
             canRelease: context.canRelease && !releasesPaused && !transitioning && eligiblePeriod,
@@ -249,6 +259,8 @@ function ReleasePageContent({
           }} />
       ) : <p role="status" className="px-1 text-sm text-ui-fg-muted">
         {navigating || (hasTuple && selected === undefined) ? "Loading release options..."
+          : closedPeriod && releaseKind === "midterm_ca"
+            ? "Historical recovery is only for graded full-term reports. Midterm / CA reports can’t be recovered here."
           : hasTuple && !eligiblePeriod
             ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
             : "Select a session, term and class to review the roster."}
