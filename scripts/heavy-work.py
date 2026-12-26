@@ -35,6 +35,43 @@ def cgroup_ancestors():
             break
 
 
+def top_rss_processes(limit=5):
+    uid = os.getuid()
+    found = []
+    for entry in PROC.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            text = (entry / 'status').read_text()
+        except OSError:
+            continue
+        name = ''
+        rss_kib = None
+        proc_uid = None
+        for line in text.splitlines():
+            if line.startswith('Name:'):
+                name = line.split(':', 1)[1].strip()
+            elif line.startswith('Uid:'):
+                parts = line.split()
+                if len(parts) >= 2:
+                    proc_uid = int(parts[1])
+            elif line.startswith('VmRSS:'):
+                parts = line.split()
+                if len(parts) >= 2:
+                    rss_kib = int(parts[1])
+        if proc_uid == uid and rss_kib:
+            found.append((rss_kib, int(entry.name), name or '?'))
+    found.sort(reverse=True)
+    return [(pid, name, rss_kib // 1024) for rss_kib, pid, name in found[:limit]]
+
+
+def format_top_rss(limit=5):
+    top = top_rss_processes(limit)
+    if not top:
+        return ''
+    return 'top rss (uid): ' + ', '.join(f'{name}(pid={pid})={mib}MiB' for pid, name, mib in top)
+
+
 def available_mib():
     host = next(int(line.split()[1]) * 1024 for line in (PROC / 'meminfo').read_text().splitlines()
                 if line.startswith('MemAvailable:'))
@@ -169,7 +206,10 @@ def run(directory, args):
             if lock is not None:
                 break
             if time.monotonic() >= deadline:
-                print(f'heavy-work: queue timeout, {available_mib()} MiB available', file=sys.stderr)
+                avail = available_mib()
+                top = format_top_rss(5) if avail < args.min_mib else ''
+                detail = f' ({top})' if top else ''
+                print(f'heavy-work: queue timeout, {avail} MiB available{detail}', file=sys.stderr)
                 return 124
             time.sleep(0.25)
         if received:
@@ -228,6 +268,9 @@ def main():
                 print(f'{resource} PSI: {(PROC / "pressure" / resource).read_text().splitlines()[0]}')
             swap = (PROC / 'swaps').read_text().splitlines()
             print('swap: ' + ('; '.join(swap[1:]) if len(swap) > 1 else 'disabled'))
+            top_rss = format_top_rss(5)
+            if top_rss:
+                print(top_rss)
             for path in cgroup_ancestors():
                 events = path / 'memory.events'
                 if events.is_file():

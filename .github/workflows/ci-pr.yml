@@ -29,14 +29,22 @@ jobs:
         with:
           node-version: '24'
           cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.head_ref }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ github.head_ref }}-
+            turbo-${{ runner.os }}-${{ github.base_ref }}-
+            turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: |
           for test in scripts/{heavy-work,akanni-bench,worktree-audit,usage-audit}-test.py; do
             python3 "$test" || exit
           done
-      - run: node --test scripts/check-v2-guard.test.mjs
+      - run: node --test scripts/check-v2-guard.test.mjs scripts/infisical-dev.test.mjs scripts/setup-dev.test.mjs scripts/setup-qa.test.mjs scripts/deploy-vercel.test.mjs scripts/inspect-schema-coverage.test.mjs
       - run: node scripts/check-v2-guard.mjs "$TURBO_SCM_BASE"
       - run: node scripts/audit-theme-colors.mjs
       - run: pnpm qa:test
       - run: pnpm --filter @school/observability exec vitest run src/e2e-collector.test.ts
-      - run: pnpm exec turbo run typecheck --affected --concurrency=1
+      - run: pnpm exec turbo run typecheck --affected --concurrency=2

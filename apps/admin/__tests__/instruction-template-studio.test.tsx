@@ -6,6 +6,18 @@ import type { InstructionTemplateListItem } from "../app/academic/knowledge/temp
 vi.mock("@school/shared/drafts", () => ({ useDirtyForm: vi.fn() }));
 const onImportTemplate = vi.fn();
 
+it("uses theme-aware surfaces and readable labels for the summary", () => {
+  render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={vi.fn()} onImportTemplate={onImportTemplate} />);
+  for (const label of ["Total", "Active", "Default", "Inactive"]) {
+    const stats = screen.getAllByText(label, { selector: "p" });
+    for (const stat of stats) {
+      expect(stat).toHaveClass("text-ui-fg-muted", "text-[11px]");
+      expect(stat.closest(".bg-ui-surface")).not.toBeNull();
+      expect(stat).not.toHaveClass("opacity-80");
+    }
+  }
+});
+
 it("reviews each recommended default as an unsaved draft before the next", async () => {
   const save = vi.fn(async () => "saved-id");
   render(<InstructionTemplateStudioScreen subjects={[]} levelOptions={[]} templates={[]} summary={{ total: 0, active: 0, defaultCount: 0, inactive: 0 }} outputType="lesson_plan" searchQuery="" onOutputTypeChange={vi.fn()} onSearchQueryChange={vi.fn()} onSaveTemplate={save} onImportTemplate={onImportTemplate} />);

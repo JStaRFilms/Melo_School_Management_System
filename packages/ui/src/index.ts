@@ -7,6 +7,7 @@ export * from "./components/MetricCard";
 export * from "./components/PageHeader";
 export * from "./components/PageDirectory";
 export * from "./components/StatusBadge";
+export * from "./components/GradeBadge";
 export * from "./components/StandaloneRoleWorkspace";
 export * from "./components/ConnectionIndicator";
 export * from "./components/ThemeToggle";

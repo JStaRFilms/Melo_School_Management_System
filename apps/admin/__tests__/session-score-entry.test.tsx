@@ -7,6 +7,7 @@ import { scoreRowPolicy } from "@school/shared/exam-recording";
 import { AdminRosterGridRow } from "../app/assessments/results/entry/components/AdminRosterGridRow";
 import type {
   DraftScores,
+  GradingBandResponse,
   Id,
   StudentRosterEntry,
   ValidationErrors,
@@ -45,6 +46,24 @@ describe("admin session scoring", () => {
     expect(validateField("ca3", 11, "raw40", weights)).toMatch(/10/);
     expect(validateField("examRawScore", 50, "raw40", weights)).toBeNull();
   });
+  it("uses the school grade colour as an opaque, readable badge in both roster layouts", () => {
+    const roster: StudentRosterEntry[] = [{ studentId, studentName: "Ada Doe", assessmentRecord: null }];
+    const gradingBands: GradingBandResponse[] = [{
+      _id: "gradingBands-custom" as Id<"gradingBands">, _creationTime: 1, schoolId: "schools-fixture" as Id<"schools">,
+      minScore: 0, maxScore: 100, gradeLetter: "OUT", remark: "Outstanding", colorHex: "#ca8a04", isActive: true,
+      createdAt: 1, updatedAt: 1, updatedBy: "users-fixture" as Id<"users">,
+    }];
+    render(<AdminRosterGrid roster={roster} examInputMode="raw40" gradingBands={gradingBands}
+      draftScores={new Map([[studentId, { ca1: 20, ca2: 20, ca3: 20, examRawScore: 40 }]])} validationErrors={new Map()}
+      sheetLabel="Scores" sessionId="s" termId="t" classId="c" onScoreChange={vi.fn()} />);
+    const grades = screen.getAllByText("OUT");
+    expect(grades).toHaveLength(2);
+    for (const grade of grades) {
+      expect(grade.style.backgroundColor).toBe("rgb(202, 138, 4)");
+      expect(grade.style.color).toBe("rgb(0, 0, 0)");
+    }
+  });
+
   it("uses the current policy for a versioned saved row", () => {
     const record = { examRawMaxSnapshot: 40, sessionScoringPolicyVersion: 1, ca1: 20, ca2: 20, ca3: 10, examRawScore: 40 };
     const roster = [{ studentId: "student1", studentName: "Ada Doe", assessmentRecord: record }] as never;
