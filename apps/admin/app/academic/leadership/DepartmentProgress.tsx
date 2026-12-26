@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -80,10 +80,17 @@ const warningClass = "border-t border-status-warning-border bg-status-warning-bg
 
 function ProgressResults({ scope, level }: { scope: Omit<ProgressArgs, "paginationOpts">; level?: string }) {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const pages = useQueries(Object.fromEntries(cursors.map((cursor, index) => [index, {
+  const { schoolId, departmentId, sessionId, termId, subjectId, classId } = scope;
+  const requests = useMemo(() => Object.fromEntries(cursors.map((cursor, index) => [index, {
     query: leadership.getDepartmentProgressOverview,
-    args: scope.subjectId && !scope.classId ? { ...scope, paginationOpts: { cursor, numItems: 6 } } : scope,
-  }]))) as Record<string, Overview | Error | undefined>;
+    args: {
+      schoolId, departmentId, sessionId, termId,
+      ...(subjectId ? { subjectId } : {}),
+      ...(classId ? { classId } : {}),
+      ...(subjectId && !classId ? { paginationOpts: { cursor, numItems: 6 } } : {}),
+    },
+  }])), [schoolId, departmentId, sessionId, termId, subjectId, classId, cursors]);
+  const pages = useQueries(requests) as Record<string, Overview | Error | undefined>;
   const loaded: Overview[] = [];
   let pending = false;
   let failure: Error | undefined;

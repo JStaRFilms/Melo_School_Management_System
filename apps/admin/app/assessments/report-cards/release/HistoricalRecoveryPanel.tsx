@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueries } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { StatusBadge, WorkspacePanel, WorkspaceQueueRow, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { api } from "../../../../../../packages/convex/_generated/api";
 import { HistoricalGradingRulesDialog } from "./HistoricalGradingRulesDialog";
@@ -63,10 +63,13 @@ function RecoveryRegister({ scope, context, permissions, releasesPaused, diagnos
   const saved = (message: string) => { setNotice(message); close(); };
   const classBlockers = diagnostics.classBlockers.filter(blocker => blocker.code !== "confirmation_required");
   const missingRules = classBlockers.some(({ code }) => code === "policy_missing");
-  const studentIds = diagnostics.students.flatMap(row => row.studentId ? [row.studentId] : []);
-  const identities: Record<string, StudentSummary | Error | undefined> = useQueries(Object.fromEntries(studentIds.map(studentId => [studentId,
-    { query: studentSummary, args: { schoolId: scope.schoolId, studentId } },
-  ])));
+  const { schoolId } = scope;
+  const studentIdsKey = JSON.stringify(diagnostics.students.flatMap(row => row.studentId ? [row.studentId] : []));
+  const studentIds = useMemo(() => JSON.parse(studentIdsKey) as FunctionArgs<typeof studentSummary>["studentId"][], [studentIdsKey]);
+  const identityRequests = useMemo(() => Object.fromEntries(studentIds.map(studentId => [studentId,
+    { query: studentSummary, args: { schoolId, studentId } },
+  ])), [schoolId, studentIds]);
+  const identities: Record<string, StudentSummary | Error | undefined> = useQueries(identityRequests);
   const leadership = useRecoveryQuery(api.functions.academic.academicLeadership.getMyLeadershipScopes,
     permissions.canPublishFinal ? null : { schoolId: scope.schoolId });
   const sections = leadership && !(leadership instanceof Error)

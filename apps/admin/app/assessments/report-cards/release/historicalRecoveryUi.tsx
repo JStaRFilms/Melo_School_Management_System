@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useQueries } from "convex/react";
-import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
-import { ConvexError } from "convex/values";
+import { useMemo, useRef, useState } from "react";
+import { useQueries, type RequestForQueries } from "convex/react";
+import { getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
+import { ConvexError, convexToJson, jsonToConvex } from "convex/values";
 import { workspaceInputClass } from "@school/ui";
 import { api } from "../../../../../../packages/convex/_generated/api";
 
@@ -15,7 +15,14 @@ export type StudentSummary = FunctionReturnType<typeof studentSummary>;
 export function useRecoveryQuery<Query extends FunctionReference<"query">>(
   query: Query, args: FunctionArgs<Query> | null,
 ): FunctionReturnType<Query> | Error | undefined {
-  return useQueries(args ? { result: { query, args } } : {}).result;
+  // Match Convex's useQuery argument identity while keeping useQueries' per-query errors.
+  const queryName = getFunctionName(query);
+  const argsKey = args === null ? null : JSON.stringify(convexToJson(args));
+  const requests = useMemo((): RequestForQueries => {
+    if (argsKey === null) return {};
+    return { result: { query: makeFunctionReference<"query">(queryName), args: jsonToConvex(JSON.parse(argsKey)) as FunctionArgs<Query> } };
+  }, [queryName, argsKey]);
+  return useQueries(requests).result;
 }
 
 export function recoveryError(error: unknown, fallback: string) {
