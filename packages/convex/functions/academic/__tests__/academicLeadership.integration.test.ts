@@ -43,7 +43,7 @@ async function fixture() {
     const admin = await staff("admin", "admin", adminGrants);
     await staff("other-admin", "admin", adminGrants, otherSchoolId);
     await staff("officer", "staff", reportGrants);
-    await staff("class-manager", "staff", ["academic.classes.manage"]);
+    const classManager = await staff("class-manager", "staff", ["academic.classes.manage"], schoolId, false);
     const hod = await staff("hod", "teacher", [], schoolId, false);
     const head = await staff("head", "teacher", []);
     const unmanaged = await staff("legacy", "admin", [], schoolId, false);
@@ -87,7 +87,8 @@ async function fixture() {
         createdBy: hod.userId, updatedBy: hod.userId, ...stamp });
     }
     return { schoolId, otherSchoolId, otherPeriod, foreignSubject, foreignClassId, classId, outsideClassId, sessionId, termId, math, science,
-      studentId, secondStudentId, outsideStudentId, adminId: admin.membershipId, hodId: hod.membershipId, headId: head.membershipId, unmanagedId: unmanaged.membershipId };
+      studentId, secondStudentId, outsideStudentId, adminId: admin.membershipId, hodId: hod.membershipId, headId: head.membershipId,
+      classManagerId: classManager.membershipId, unmanagedId: unmanaged.membershipId };
   });
   const as = (name: string) => t.withIdentity(identity(name));
   const admin = as("admin");
@@ -111,6 +112,39 @@ async function fixture() {
 }
 
 describe("academic leadership", () => {
+  it("lists only eligible branch staff and uses the matching management capability", async () => {
+    const f = await fixture();
+    const departments = { ...f.school, kind: "department" as const };
+    const sections = { ...f.school, kind: "class_section" as const };
+    const ineligible = await f.t.run(async ({ db }) => {
+      const ids = [];
+      for (const [name, role, archived, branch, status] of [
+        ["archived", "teacher", true, f.ids.schoolId, "active"],
+        ["student", "student", false, f.ids.schoolId, "active"],
+        ["foreign link", "staff", false, f.ids.otherSchoolId, "active"],
+        ["suspended", "staff", false, f.ids.schoolId, "suspended"],
+      ] as const) {
+        const stamp = { createdAt: 1, updatedAt: 1 };
+        const personId = await db.insert("persons", { name, email: `${name}@test.invalid`, status: "active", primarySchoolId: branch, ...stamp });
+        const legacyUserId = await db.insert("users", { schoolId: branch, authId: name, name, email: `${name}@test.invalid`, role, isArchived: archived, ...stamp });
+        ids.push(await db.insert("branchMemberships", { personId, schoolId: f.ids.schoolId, legacyUserId, status,
+          permissionsManagedAt: 1, isDefaultBranch: true, joinedAt: 1, updatedAt: 1 }));
+      }
+      return ids;
+    });
+    const candidates = await f.admin.query(leadership.listLeadershipCandidates, departments);
+    expect(candidates).toContainEqual({ membershipId: f.ids.hodId, displayName: "Hod", roleLabel: "Teacher", permissionManaged: false });
+    expect(candidates).toContainEqual({ membershipId: f.ids.headId, displayName: "Head", roleLabel: "Teacher", permissionManaged: true });
+    expect(candidates.every(row => Object.keys(row).sort().join() === "displayName,membershipId,permissionManaged,roleLabel")).toBe(true);
+    expect(candidates.every(row => !ineligible.includes(row.membershipId))).toBe(true);
+    const eligibleHeads = await f.as("class-manager").query(leadership.listLeadershipCandidates, sections);
+    expect(eligibleHeads.map(row => row.membershipId)).toEqual(expect.arrayContaining([f.ids.headId, f.ids.classManagerId]));
+    expect(eligibleHeads.every(row => row.permissionManaged && !ineligible.includes(row.membershipId))).toBe(true);
+    for (const caller of [f.as("class-manager"), f.as("other-admin"), f.as("legacy"), f.as("platform"), f.head]) {
+      await expect(caller.query(leadership.listLeadershipCandidates, departments)).rejects.toThrow();
+    }
+  });
+
   it("reviews changes without writing, enforces explicit management, and audits each applied request once", async () => {
     const f = await fixture();
     const { admin, department, section, school } = f;
