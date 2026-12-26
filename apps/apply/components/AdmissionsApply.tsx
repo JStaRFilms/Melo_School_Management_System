@@ -283,7 +283,7 @@ export function GuardianApplication({ schoolSlug, publicId }: { schoolSlug: stri
   if (guardian.error) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><h1>Identity verification required</h1><p role="alert">{guardian.error}</p><VerificationRecovery email={guardian.session.user.email} retry={guardian.retry} /></section></Frame>;
   if (owned === null) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><h1>Application unavailable</h1><p>This application is not linked to your account.</p></section></Frame>;
   if (!owned || !draft) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><p role="status">Loading your private application…</p></section></Frame>;
-  return <ApplicationForm key={owned.applicationId} publicId={publicId} schoolSlug={schoolSlug} applicationId={owned.applicationId} draft={draft} financialHold={owned.financialHold} safeMessages={owned.safeMessages} conversion={owned.conversion} />;
+  return <ApplicationForm key={`${owned.applicationId}:${draft.currentRevision}:${draft.state}`} publicId={publicId} schoolSlug={schoolSlug} applicationId={owned.applicationId} draft={draft} financialHold={owned.financialHold} safeMessages={owned.safeMessages} conversion={owned.conversion} />;
 }
 
 type Draft = NonNullable<ReturnType<typeof useQuery<typeof getDraftRef>>>;
@@ -321,7 +321,7 @@ export function ApplicationForm({
   const [editing, setEditing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedRevision, setSubmittedRevision] = useState(0);
   const initialized = useRef(false);
   const [version, setVersion] = useState(draft.draftVersion),
     [status, setStatus] = useState(""),
@@ -647,7 +647,7 @@ export function ApplicationForm({
           return;
         }
       }
-      await submitMutation({
+      const result = await submitMutation({
         applicationId,
         expectedVersion: savedVersion,
         submissionKey: key(),
@@ -655,7 +655,7 @@ export function ApplicationForm({
         signerRelationship,
         declarationAccepted: accepted,
       });
-      setSubmitted(true);
+      setSubmittedRevision(result.revision);
       setSubmissionError(null);
       appToast.success("Application submitted");
     } catch (error) {
@@ -744,6 +744,7 @@ export function ApplicationForm({
   }
   const account = "/s/" + encodeURIComponent(schoolSlug) + "/account";
   const correction = draft.correction;
+  const submitted = submittedRevision > draft.currentRevision;
   if (!editable || submitted)
     return (
       <Frame schoolSlug={schoolSlug} guided>
@@ -757,7 +758,7 @@ export function ApplicationForm({
               : "Application status"}
           </h1>
           <p>
-            {statusLabel(draft.state === "draft" && submitted ? "submitted" : draft.state)} ·{" "}
+            {statusLabel(submitted ? "submitted" : draft.state)} ·{" "}
             {submitted ? "Your answers have been sent to the school." : "This application is read-only."}
           </p>
           {financialHold && (

@@ -212,6 +212,47 @@ export const resolveApplicationByPublicId = query({
   },
 });
 
+function signedAnswers(fields: Doc<"admissionsFormFields">[], items: Doc<"admissionsSubmissionSnapshotItems">[]) {
+  const answers = new Map<string, unknown>();
+  for (const item of items) {
+    if (item.kind !== "answer" || !item.itemKey.startsWith("answer:")) continue;
+    const fieldKey = item.itemKey.slice("answer:".length);
+    const field = fields.find((candidate) => candidate.fieldKey === fieldKey && candidate.status === "active");
+    if (field) answers.set(fieldKey, validateAnswerForField(field, item.valueType, item.serializedValue));
+  }
+  return answers;
+}
+
+// Staff can only reopen items that applied to this signed revision, not a mutable draft.
+async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsApplications">) {
+  const snapshotId = application.latestSnapshotId;
+  const [fields, requirements] = await Promise.all([
+    ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(101),
+    ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(31),
+  ]);
+  let answers = new Map<string, unknown>();
+  if (snapshotId && [...fields, ...requirements].some(item => item.requiredMode === "conditional")) {
+    const [snapshot, items] = await Promise.all([
+      ctx.db.get(snapshotId),
+      ctx.db.query("admissionsSubmissionSnapshotItems").withIndex("by_snapshot_and_item_key", q => q.eq("snapshotId", snapshotId)).take(204),
+    ]);
+    if (!snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== application.schoolId || items.length > 203) {
+      throw new ConvexError("Application correction evidence is unavailable");
+    }
+    answers = signedAnswers(fields, items);
+  }
+  const questions = fields
+    .filter(field => field.status === "active" && (field.requiredMode !== "conditional" || (snapshotId && conditionMatches(field.conditionalRuleJson, answers))))
+    .map(({ fieldKey, label }) => ({ fieldKey, label }));
+  return {
+    questions,
+    fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...questions.map(field => field.fieldKey)],
+    requirements: requirements
+      .filter(item => item.schoolId === application.schoolId && (item.requiredMode !== "conditional" || (snapshotId && conditionMatches(item.conditionJson, answers))))
+      .map(item => ({ requirementId: item._id, label: item.label })),
+  };
+}
+
 export const getApplicationWorkflow = query({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
   returns: v.object({ fieldKeys: v.array(v.string()), questions: v.array(v.object({ fieldKey: v.string(), label: v.string() })), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) }),
@@ -219,12 +260,7 @@ export const getApplicationWorkflow = query({
     await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic"]);
     const application = await ctx.db.get(args.applicationId);
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
-    const [fields, requirements] = await Promise.all([
-      ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(101),
-      ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(31),
-    ]);
-    const questions = fields.filter(field => field.status === "active").map(({fieldKey, label}) => ({fieldKey, label}));
-    return { questions, fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...questions.map(field => field.fieldKey)], requirements: requirements.map((requirement) => ({ requirementId: requirement._id, label: requirement.label })) };
+    return correctionOptions(ctx, application);
   },
 });
 
@@ -367,13 +403,7 @@ async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application
   }
   const blockers: string[] = [];
   if (application.financialHoldAt !== undefined) blockers.push("FINANCIAL_HOLD");
-  const answers = new Map<string, unknown>();
-  for (const item of items) {
-    if (item.kind !== "answer" || !item.itemKey.startsWith("answer:")) continue;
-    const fieldKey = item.itemKey.slice("answer:".length);
-    const field = fields.find((candidate) => candidate.fieldKey === fieldKey && candidate.status === "active");
-    if (field) answers.set(fieldKey, validateAnswerForField(field, item.valueType, item.serializedValue));
-  }
+  const answers = signedAnswers(fields, items);
   const manifestKeys = new Set<string>();
   for (const item of items) {
     if (item.kind !== "document_manifest") continue;
@@ -564,11 +594,9 @@ export const requestChanges = mutation({
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
     if (application.state !== "submitted" && application.state !== "under_review") throw new ConvexError("Changes can be requested only during submitted review");
     if ((!args.fieldKeys.length && !args.requirementIds.length) || args.fieldKeys.length > 100 || args.requirementIds.length > 30) throw new ConvexError("Correction request must identify bounded fields or requirements");
-    const requirements = await Promise.all(args.requirementIds.map((id) => ctx.db.get(id)));
-    if (requirements.some((item) => !item || item.schoolId !== args.schoolId || item.formVersionId !== application.formVersionId)) throw new ConvexError("Correction requirement does not match the application form");
-    const fields = await ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(101);
-    const validKeys = new Set(["profile", "primaryContact", "requestedEntryLabel", ...fields.map((field) => field.fieldKey)]);
-    if (args.fieldKeys.some((key) => !validKeys.has(key))) throw new ConvexError("Correction field does not match the application form");
+    const options = await correctionOptions(ctx, application);
+    if (args.requirementIds.some(id => !options.requirements.some(item => item.requirementId === id))) throw new ConvexError("Correction requirement does not match the application form");
+    if (args.fieldKeys.some(key => !options.fieldKeys.includes(key))) throw new ConvexError("Correction field does not match the application form");
     const now = Date.now();
     await ctx.db.insert("admissionsReviewEvents", { schoolId: args.schoolId, applicationId: application._id, ...(application.latestSnapshotId ? { snapshotId: application.latestSnapshotId } : {}), actorUserId: actor.userId, eventType: "changes_requested", visibility: "guardian", reasonCode: normalizeRequiredText(args.reasonCode, "Reason code", 100), message: normalizeRequiredText(args.guardianMessage, "Guardian message", 1000), metadataJson: JSON.stringify({ fieldKeys: [...new Set(args.fieldKeys)], requirementIds: [...new Set(args.requirementIds.map(String))] }), createdAt: now });
     await ctx.db.patch(application._id, { state: "changes_requested", updatedAt: now });

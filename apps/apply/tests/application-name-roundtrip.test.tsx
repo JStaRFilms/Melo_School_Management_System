@@ -87,6 +87,23 @@ it("reopens history but leaves it out of a class-only correction", async () => {
   expect(mocks.save.mock.calls[0][0]).toMatchObject({ requestedEntryLabel: "P2" });
 });
 
+it("leaves the receipt when the signed revision comes back for corrections", async () => {
+  const view = mount();
+  mocks.save.mockResolvedValueOnce({ draftVersion: 5 }).mockResolvedValueOnce({ revision: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Review and submit" }));
+  fireEvent.change(screen.getByLabelText("Signer name"), { target: { value: "Sample Parent" } });
+  fireEvent.change(screen.getByLabelText("Signer relationship (required)"), { target: { value: "Parent" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+  expect(await screen.findByRole("heading", { name: "Application submitted" })).toBeVisible();
+  view.rerender(<ApplicationForm schoolSlug="synthetic-school" applicationId={"application" as Id<"admissionsApplications">}
+    draft={{ ...draft, currentRevision: 1, draftVersion: 5, state: "changes_requested",
+      correction: { fieldKeys: ["profile"], requirementIds: [], reasonCode: "CHANGES_REQUESTED", message: "Check name", createdAt: 1 } }}
+    safeMessages={[]} conversion={null} financialHold={false} />);
+  expect(screen.getByText("Check name")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Child details" })).toBeEnabled();
+});
+
 it("checks saved corrections against the signed version before resubmission", async () => {
   const correction = { fieldKeys: ["profile"], requirementIds: [], reasonCode: "CHANGES_REQUESTED" as const, message: "Check name", createdAt: 1 };
   mount({ ...draft, state: "changes_requested", correction });

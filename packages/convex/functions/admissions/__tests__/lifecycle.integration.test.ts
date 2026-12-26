@@ -55,7 +55,7 @@ type CampaignIds = {
   draftRevision: string;
 };
 
-async function fixture() {
+async function fixture(withFollowUp = false) {
   const t = convexTest(schema, modules);
   t.registerComponent("rateLimiter", rateLimiterSchema, rateLimiterModules);
   const ids = await t.run(async (ctx) => {
@@ -84,7 +84,9 @@ async function fixture() {
     opensAt: Date.now() - 10_000,
     closesAt: Date.now() + 1_000_000,
     schemaVersion: "1",
-    fields: [{ fieldKey: "reason", sectionKey: "child", kind: "text", label: "Reason", requiredMode: "required", dataClass: "personal", purpose: "Understand the application", validationJson: "{}", order: 1 }],
+    fields: [{ fieldKey: "reason", sectionKey: "child", kind: "text", label: "Reason", requiredMode: "required", dataClass: "personal", purpose: "Understand the application", validationJson: "{}", order: 1 },
+      ...(withFollowUp ? [{ fieldKey: "otherReason", sectionKey: "child", kind: "text", label: "Other reason", requiredMode: "conditional", conditionalRuleJson: JSON.stringify({ fieldKey: "reason", operator: "equals", value: "Other" }), dataClass: "personal", purpose: "Clarify the reason", validationJson: "{}", order: 2 }] : []),
+    ],
     requirements: [],
     declarationTitle: "Declaration",
     declarationBody: "I confirm this application is accurate.",
@@ -916,6 +918,19 @@ it("blocks final decisions while guardian corrections are outstanding", async ()
   await f.staff.mutation(requestChangesRef, { schoolId: f.schoolId, applicationId: application.applicationId, fieldKeys: ["reason"], requirementIds: [], reasonCode: "CLARIFY", guardianMessage: "Please clarify the reason." });
 
   await expect(f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "ACCEPT", guardianMessage: "Accepted." })).rejects.toThrow("transition");
+});
+
+it("does not reopen a conditional question hidden by the signed answers", async () => {
+  const f = await fixture(true);
+  const { application } = await paidApplication(f, "conditional-review");
+  const { applicationId } = application;
+  const args = { schoolId: f.schoolId, applicationId };
+  await f.guardian.mutation(saveDraftRef, { applicationId, expectedVersion: 0, mutationKey: "conditional-save", requestedEntryLabel: "Primary 1",
+    profile: { firstName: "Ada", lastName: "Eze", dateOfBirth: Date.UTC(2019, 1, 1) },
+    answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Location" }] });
+  await f.guardian.mutation(submitRef, { applicationId, expectedVersion: 1, submissionKey: "conditional-submit", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true });
+  expect((await f.staff.query(workflowRef, args)).fieldKeys).toEqual(["profile", "primaryContact", "requestedEntryLabel", "reason"]);
+  await expect(f.staff.mutation(requestChangesRef, { ...args, fieldKeys: ["otherReason"], requirementIds: [], reasonCode: "CHECK", guardianMessage: "Please check." })).rejects.toThrow("Correction field");
 });
 
 it("refreshes in-evaluation snapshot binding after a resubmission", async () => {
