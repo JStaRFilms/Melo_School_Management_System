@@ -34,6 +34,7 @@ export const V2QA_ACCOUNTS = {
 } as const;
 export type V2QaAccountKey = keyof typeof V2QA_ACCOUNTS;
 const ACCOUNT_KEYS = Object.keys(V2QA_ACCOUNTS) as V2QaAccountKey[];
+const UNINVITED_GUARDIAN = { name: "Nneka Eze", email: `qa-v2-uninvited${V2QA_DOMAIN}` };
 
 const GATE_CAPABILITIES = ["gate.scan", "gate.reveal_contact"];
 const OPS_CAPABILITIES = ["ops.inventory.manage"];
@@ -42,6 +43,9 @@ const TEACHER_CAPABILITIES = FACTORY_ROLE_DEFINITIONS.classroom_teacher.capabili
 const at = (date: string) => Date.parse(`${date}T09:00:00.000Z`);
 const CREATED_AT = at("2026-09-01");
 const stamp = { createdAt: CREATED_AT, updatedAt: CREATED_AT };
+const CURRENT_SESSION = "2026/2027";
+const HISTORICAL_SESSION = "2025/2026";
+const HISTORICAL_TERM = "Third Term";
 
 const CLASSES = {
   jss2Gold: { school: V2QA_NORTH_SLUG, name: "JSS 2 Gold", level: "Junior Secondary", gradeName: "JSS 2", classLabel: "Gold" },
@@ -122,7 +126,7 @@ async function inspectAccounts(ctx: QueryCtx, fixture: Fixture, emails: string[]
   const conflicts: string[] = [];
   const fixtureSchoolIds = new Set([...fixture.schools.values()].map(school => school._id));
   const outside = (schoolId?: Id<"schools">) => !schoolId || !fixtureSchoolIds.has(schoolId);
-  for (const email of emails) {
+  for (const email of new Set([...emails, UNINVITED_GUARDIAN.email])) {
     if (!fixtureEmail(email)) conflicts.push("an account is outside the synthetic domain");
     if ((await ctx.db.query("platformAdmins").withIndex("by_email", q => q.eq("email", email)).take(1)).length) conflicts.push(`${email} is a platform admin`);
     const users = await ctx.db.query("users").withIndex("by_email", q => q.eq("email", email)).take(10);
@@ -156,6 +160,10 @@ export const inspectV2QaFixtureTargetsInternal = internalQuery({
 });
 
 async function requireFixture(ctx: QueryCtx) {
+  // Internal reconcile calls must also refuse other deployments, even without the public action.
+  if (process.env.CONVEX_CLOUD_URL !== "https://content-poodle-172.eu-west-1.convex.cloud" || process.env.DEMO_SEED_DEPLOYMENT_ENV !== "development") {
+    throw new ConvexError("Exact isolated QA operator gate failed");
+  }
   const fixture = await loadFixtureSchools(ctx);
   if (fixture.conflicts.length) throw new ConvexError(`V2 QA fixture ownership check failed: ${fixture.conflicts.join("; ")}`);
   return fixture;
@@ -231,23 +239,29 @@ async function ensureGrants(ctx: MutationCtx, membershipId: Id<"branchMembership
   }
 }
 
-async function ensureCalendar(ctx: MutationCtx, schoolId: Id<"schools">) {
-  let session = await one(ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(2), "session");
+function fixtureSession(ctx: QueryCtx, schoolId: Id<"schools">, name: string) {
+  return one(ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId))
+    .filter(q => q.eq(q.field("name"), name)).take(2), "session");
+}
+
+async function ensureCalendar(ctx: MutationCtx, schoolId: Id<"schools">, sessionName = CURRENT_SESSION) {
+  const historical = sessionName === HISTORICAL_SESSION;
+  const session = await fixtureSession(ctx, schoolId, sessionName);
   const sessionId = session?._id ?? await ctx.db.insert("academicSessions", {
-    schoolId, name: "2026/2027", startDate: at("2026-09-07"), endDate: at("2027-07-23"), isActive: true, ...stamp,
+    schoolId, name: sessionName, startDate: at(historical ? "2025-09-08" : "2026-09-07"),
+    endDate: at(historical ? "2026-07-24" : "2027-07-23"), isActive: !historical, ...stamp,
   });
-  session = await ctx.db.get(sessionId);
-  if (session?.name !== "2026/2027") throw new ConvexError("V2 QA academic session changed; review it before reseeding.");
-  const termIds: Id<"academicTerms">[] = [];
-  for (const [name, start, end, isActive] of [["First Term", "2026-09-07", "2027-01-08", true], ["Second Term", "2027-01-11", "2027-04-02", false]] as const) {
-    const terms = await ctx.db.query("academicTerms").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(10);
-    const existing = terms.filter(term => term.name === name && term.sessionId === sessionId);
-    if (existing.length > 1) throw new ConvexError("V2 QA term is ambiguous; review it before reseeding.");
-    termIds.push(existing[0]?._id ?? await ctx.db.insert("academicTerms", {
+  const terms = historical
+    ? [[HISTORICAL_TERM, "2026-04-20", "2026-07-24", false]] as const
+    : [["First Term", "2026-09-07", "2027-01-08", true], ["Second Term", "2027-01-11", "2027-04-02", false]] as const;
+  for (const [name, start, end, isActive] of terms) {
+    const existing = await one(ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", sessionId))
+      .filter(q => q.and(q.eq(q.field("schoolId"), schoolId), q.eq(q.field("name"), name))).take(2), "term");
+    if (!existing) await ctx.db.insert("academicTerms", {
       schoolId, sessionId, name, startDate: at(start), endDate: at(end), isActive, ...(isActive ? { nextTermBegins: at("2027-01-11"), defaultTimesSchoolOpened: 64 } : {}), ...stamp,
-    }));
+    });
   }
-  return { sessionId, termIds };
+  return { sessionId };
 }
 
 async function ensureSiteDraft(ctx: MutationCtx, schoolId: Id<"schools">, userId: Id<"users">) {
@@ -330,6 +344,15 @@ async function ensureFamily(ctx: MutationCtx, schoolId: Id<"schools">, name: str
   return familyId;
 }
 
+async function ensureUninvitedGuardian(ctx: MutationCtx, schoolId: Id<"schools">) {
+  const { email, name } = UNINVITED_GUARDIAN;
+  const existing = await one(ctx.db.query("users").withIndex("by_school_and_email", q => q.eq("schoolId", schoolId).eq("email", email)).take(2), "guardian");
+  if (existing && existing.role !== "parent") throw new ConvexError("V2 QA guardian role changed; review it before reseeding.");
+  return existing?._id ?? ctx.db.insert("users", {
+    schoolId, email, name, ...splitName(name), role: "parent", authId: `parent:${schoolId}:qa-v2-uninvited`, ...stamp,
+  });
+}
+
 const accountIds = v.object({ admin: v.string(), gate: v.string(), ops: v.string(), teacher: v.string(), parent: v.string() });
 
 export const reconcileV2QaFoundationInternal = internalMutation({
@@ -379,6 +402,8 @@ export const reconcileV2QaFoundationInternal = internalMutation({
     const southAdmin = await one(ctx.db.query("users").withIndex("by_school_and_email", q => q.eq("schoolId", southSchoolId).eq("email", V2QA_ACCOUNTS.admin.email)).take(2), "user");
     if (!southAdmin) throw new ConvexError("V2 QA South Campus admin is missing.");
     const calendars = new Map([[V2QA_NORTH_SLUG, await ensureCalendar(ctx, northSchoolId)], [V2QA_SOUTH_SLUG, await ensureCalendar(ctx, southSchoolId)]]);
+    await ensureCalendar(ctx, northSchoolId, HISTORICAL_SESSION);
+    const uninvitedGuardianId = await ensureUninvitedGuardian(ctx, northSchoolId);
     const schoolIds = new Map([[V2QA_NORTH_SLUG, northSchoolId], [V2QA_SOUTH_SLUG, southSchoolId]]);
     const adminUsers = new Map([[V2QA_NORTH_SLUG, admin.userId], [V2QA_SOUTH_SLUG, southAdmin._id]]);
     const subjects = new Map([[V2QA_NORTH_SLUG, await ensureSubjects(ctx, northSchoolId)], [V2QA_SOUTH_SLUG, await ensureSubjects(ctx, southSchoolId)]]);
@@ -401,7 +426,9 @@ export const reconcileV2QaFoundationInternal = internalMutation({
       const offered = subjects.get(slug);
       if (!schoolId || !adminUserId || !calendar || !offered) throw new ConvexError("V2 QA school setup is incomplete.");
       const family = FAMILIES[fixtureStudent.family];
-      const familyId = await ensureFamily(ctx, schoolId, family.name, adminUserId, fixtureStudent.family === "obi" ? parent.userId : undefined);
+      const guardianId = fixtureStudent.family === "obi" ? parent.userId
+        : slug === V2QA_NORTH_SLUG && fixtureStudent.family === "eze" ? uninvitedGuardianId : undefined;
+      const familyId = await ensureFamily(ctx, schoolId, family.name, adminUserId, guardianId);
       const classId = classIds[fixtureStudent.classKey];
       let student = await one(ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
         q.eq("schoolId", schoolId).eq("admissionNumber", fixtureStudent.admissionNumber)).take(2), "student");
@@ -446,20 +473,26 @@ async function northContext(ctx: QueryCtx) {
     return { user, membership, personId };
   };
   const [admin, teacher, ops] = [await byEmail(V2QA_ACCOUNTS.admin.email), await byEmail(V2QA_ACCOUNTS.teacher.email), await byEmail(V2QA_ACCOUNTS.ops.email)];
-  const session = await one(ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(2), "session");
+  const session = await fixtureSession(ctx, schoolId, CURRENT_SESSION);
+  const historicalSession = await fixtureSession(ctx, schoolId, HISTORICAL_SESSION);
   const terms = await ctx.db.query("academicTerms").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(10);
   const term = terms.find(row => row.isActive && row.sessionId === session?._id);
   const secondTerm = terms.find(row => row.name === "Second Term" && row.sessionId === session?._id);
+  const historicalTerm = terms.find(row => row.name === HISTORICAL_TERM && row.sessionId === historicalSession?._id);
   const classes = await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(20);
   const jss2Gold = classes.find(row => row.name === CLASSES.jss2Gold.name);
+  const primary5Blue = classes.find(row => row.name === CLASSES.primary5Blue.name);
   const subjects = await ctx.db.query("subjects").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(20);
-  if (!session || !term || !secondTerm || !jss2Gold) throw new ConvexError("Run the V2 QA foundation step first.");
+  if (!session || !term || !secondTerm || !jss2Gold || !historicalSession || !historicalTerm || !primary5Blue) {
+    throw new ConvexError("Run the V2 QA foundation step first.");
+  }
   const student = async (admissionNumber: string) => {
     const row = await one(ctx.db.query("students").withIndex("by_school_and_admission_number", q => q.eq("schoolId", schoolId).eq("admissionNumber", admissionNumber)).take(2), "student");
     if (!row) throw new ConvexError("Run the V2 QA foundation step first.");
     return row;
   };
-  return { school, schoolId, admin, teacher, ops, session, term, secondTerm, jss2Gold, subjects, student };
+  const historicalPeriod = { schoolId, sessionId: historicalSession._id, termId: historicalTerm._id, classId: primary5Blue._id };
+  return { school, schoolId, admin, teacher, ops, session, term, secondTerm, jss2Gold, historicalPeriod, subjects, student };
 }
 
 type NorthContext = Awaited<ReturnType<typeof northContext>>;
@@ -544,6 +577,8 @@ export const reconcileV2QaRecordsInternal = internalMutation({
     const secondPeriod = { ...tuple, termId: north.secondTerm._id };
     await ensureScores(ctx, north, secondPeriod, { [RELEASED_STUDENT]: { MTH: [14, 16, 15, 30], ENG: [13, 15, 16, 29] } });
     await ensureSplitReceipt(ctx, north, secondPeriod);
+    // Leave the historical policy, enrollment and reports for the recovery workflow.
+    await ensureScores(ctx, north, north.historicalPeriod, { "V2QA-N-004": { MTH: [16, 15, 17, 31], ENG: [15, 14, 16, 28] } });
 
     if (!await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).first()) {
       await ctx.db.insert("schoolBillingSettings", { schoolId, invoicePrefix: "V2QA", defaultCurrency: "NGN", defaultDueDays: 30, preferredProvider: "manual", paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: false, ...stamp, updatedBy: admin.user._id });

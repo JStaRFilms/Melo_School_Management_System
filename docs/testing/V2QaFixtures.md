@@ -52,6 +52,10 @@ North Campus records for First Term:
 | Zainab Musa | No English Language score | Blocked | Unpaid: Hold |
 | Tunde Obi | None | None | No invoice: Cleared |
 
+For Historical Report Recovery (#142), open North Campus, `2025/2026`, Third Term, and `Primary 5 Blue`. The term closed on 24 July 2026. Tunde Obi has Mathematics and English Language scores, but no saved grading policy, confirmed historical enrollment, or certified or published report. The review should ask for the grading rules and enrollment evidence.
+
+For Parent Setup Emails (#149), the North Campus preview should list one recipient: Nneka Eze (`qa-v2-uninvited@v2qa.meloschool.test`), linked to Chidi Eze through Eze Family. She has no sign-in credentials and the seed sends no invitation. Chiamaka Obi stays excluded because her portal account is active. Use the preview only unless a test mail sink is explicitly authorized.
+
 North Campus also has a private website draft with no publication or domain. In Admin, open School settings → Website as the North Campus admin to preview the draft and open the school name for review. Switch to South Campus to check the access denial.
 
 In the parent Portal, switch between Amara's released First Term and Second Term reports for 2026/2027. Under Payment history, the synthetic Paystack receipt shows ₦35,500 paid, a ₦500 portal service fee, and ₦35,000 applied to school fees. No money moved, no gateway was called, and online checkout stays disabled.
@@ -67,4 +71,4 @@ python3 scripts/heavy-work.py -- pnpm --filter @school/convex exec vitest run \
   functions/academic/__tests__/v2QaFixtureSeed.integration.test.ts --pool=forks --poolOptions.forks.singleFork
 ```
 
-The suite covers the gate, Demo Academy non-interference, idempotent reruns, capability isolation per account, Gate statuses and portraits, mixed release readiness, parent report and payment visibility across both terms, private website access, and branch switching.
+The suite covers the gate, Demo Academy non-interference, idempotent reruns, capability isolation per account, Gate statuses and portraits, mixed release readiness, historical recovery blockers, parent setup email eligibility, parent report and payment visibility across both current-session terms, private website access, and branch switching.

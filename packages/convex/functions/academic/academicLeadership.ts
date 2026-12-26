@@ -6,6 +6,7 @@ import { requiredText } from "../admissionsOpsSupport";
 import { resolveActiveMembershipDetails } from "./auth";
 import { recordAuditEventHelper } from "./audit";
 import { evaluateMembershipRbacSnapshot, isMembershipPermissionManaged } from "./rbac";
+import { getReadableUserName } from "./studentNameCompat";
 import {
   activeSectionAssignments, isLeadershipStaff, leadershipDenied, MAX_SCOPE_MEMBERS, MAX_SCOPES_PER_MEMBER, membershipLeadershipAssignments,
 } from "./academicLeadershipAccess";
@@ -81,6 +82,42 @@ export const listClassSections = query({
   },
 });
 
+async function eligibleStaff(ctx: QueryCtx, schoolId: Id<"schools">, membership: Doc<"branchMemberships"> | null) {
+  if (membership?.schoolId !== schoolId || membership.status !== "active" || !membership.legacyUserId) return null;
+  const [person, user] = await Promise.all([ctx.db.get(membership.personId), ctx.db.get(membership.legacyUserId)]);
+  return person?.status === "active" && person.identityReconciliationState !== "reconciliation_required" &&
+    isLeadershipStaff(user) && user.schoolId === schoolId && (!user.personId || user.personId === person._id) ? user : null;
+}
+
+export const listLeadershipCandidates = query({
+  args: { ...schoolArg, kind: v.union(v.literal("department"), v.literal("class_section")) },
+  returns: v.array(v.object({ membershipId: v.id("branchMemberships"), displayName: v.string(),
+    roleLabel: v.string(), permissionManaged: v.boolean() })),
+  handler: async (ctx, { schoolId, kind }) => {
+    await managementAuthority(ctx, schoolId, kind === "department" ? "department" : "section");
+    const limit = 250;
+    const memberships = await ctx.db.query("branchMemberships")
+      .withIndex("by_school_and_status", q => q.eq("schoolId", schoolId).eq("status", "active")).take(limit + 1);
+    if (memberships.length > limit) throw new ConvexError("This staff list is too large to open here.");
+    const candidates = await Promise.all(memberships.map(async membership => {
+      const user = await eligibleStaff(ctx, schoolId, membership);
+      if (!user) return null;
+      // Managed memberships normally have a marker. Older ones can still have explicit permissions.
+      // Probe for presence rather than loading every candidate's full permission configuration.
+      const permissionManaged = membership.permissionsManagedAt !== undefined || (await Promise.all([
+        ctx.db.query("membershipRoleAssignments").withIndex("by_membership", q => q.eq("membershipId", membership._id)).first(),
+        ctx.db.query("membershipDirectGrants").withIndex("by_membership", q => q.eq("membershipId", membership._id)).first(),
+        ctx.db.query("membershipDirectRestrictions").withIndex("by_membership", q => q.eq("membershipId", membership._id)).first(),
+        ctx.db.query("delegationCeilings").withIndex("by_membership", q => q.eq("membershipId", membership._id)).first(),
+      ])).some(Boolean);
+      if (kind === "class_section" && !permissionManaged) return null;
+      return { membershipId: membership._id, displayName: getReadableUserName(user).displayName,
+        roleLabel: user.role === "teacher" ? "Teacher" : user.role === "admin" ? "Administrator" : "Staff", permissionManaged };
+    }));
+    return candidates.filter(candidate => candidate !== null).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  },
+});
+
 function boundedIds<T extends string>(ids: T[], max: number, label: string) {
   if (ids.length > max || new Set(ids).size !== ids.length) throw new ConvexError(`Choose up to ${max} distinct ${label}.`);
   return [...ids].sort();
@@ -99,18 +136,10 @@ function normalizeChange(change: Change): Change {
 
 async function validateMembers(ctx: QueryCtx, change: Extract<Change, { operation: "save" }>) {
   await Promise.all(change.membershipIds.map(async id => {
-    const membership = await ctx.db.get(id);
-    if (!membership || membership.schoolId !== change.schoolId || membership.status !== "active" || !membership.legacyUserId) {
+    if (!await eligibleStaff(ctx, change.schoolId, await ctx.db.get(id))) {
       throw new ConvexError("Choose active staff members in this school.");
     }
-    const [person, user, links] = await Promise.all([
-      ctx.db.get(membership.personId), ctx.db.get(membership.legacyUserId),
-      membershipLeadershipAssignments(ctx, change.schoolId, id, change.kind),
-    ]);
-    if (person?.status !== "active" || person.identityReconciliationState === "reconciliation_required" ||
-        !isLeadershipStaff(user) || user.schoolId !== change.schoolId || (user.personId && user.personId !== person._id)) {
-      throw new ConvexError("Choose active staff members in this school.");
-    }
+    const links = await membershipLeadershipAssignments(ctx, change.schoolId, id, change.kind);
     if (change.kind === "section" && !await isMembershipPermissionManaged(ctx, id)) {
       throw new ConvexError("Set up permissions for each Section Head before assigning them.");
     }
