@@ -678,7 +678,9 @@ it("handles draft replay/conflict, immutable resubmission snapshots, and correct
   await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "unchanged-correction-submit", signerName: "Grace Okafor", signerRelationship: "Mother", declarationAccepted: true })).rejects.toThrow("Update requested items");
   const unchangedSave = await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 1, mutationKey: "unchanged-correction-save", answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Learning" }] });
   await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: unchangedSave.draftVersion, submissionKey: "unchanged-correction-resubmit", signerName: "Grace Okafor", signerRelationship: "Mother", declarationAccepted: true })).rejects.toThrow("Update requested items");
+  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ correction: { unchangedFieldKeys: ["reason"], unchangedRequirementIds: [] } });
   const correction = await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: unchangedSave.draftVersion, mutationKey: "draft-save-005", answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Updated reason" }] });
+  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ correction: { unchangedFieldKeys: [] } });
   const resubmitted = await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: correction.draftVersion, submissionKey: "submission-002", signerName: "Grace Okafor", signerRelationship: "Mother", declarationAccepted: true });
   expect(resubmitted.revision).toBe(2);
   expect(await f.t.run((ctx) => ctx.db.get(submitted.snapshotId))).toEqual(snapshotBefore);
@@ -692,6 +694,7 @@ it("requires a newer requested document version before resubmission", async () =
   await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "replacement-draft", requestedEntryLabel: "Primary 1", profile: { firstName: "Ada", lastName: "Eze", dateOfBirth: Date.UTC(2019, 1, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "School fit" }] });
   await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "replacement-submit-one", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true });
   await f.staff.mutation(requestChangesRef, { schoolId: f.schoolId, applicationId: application.applicationId, fieldKeys: [], requirementIds: [document.requirementId], reasonCode: "REPLACE_DOCUMENT", guardianMessage: "Upload a newer identity document." });
+  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ correction: { unchangedFieldKeys: [], unchangedRequirementIds: [document.requirementId] } });
   await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "replacement-submit-two", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true })).rejects.toThrow("Complete required items");
   await f.t.run(async (ctx) => {
     const applicationRow = await ctx.db.get(application.applicationId);
@@ -699,6 +702,7 @@ it("requires a newer requested document version before resubmission", async () =
     const storageId = await ctx.storage.store(new Blob(["new identity evidence"], { type: "application/pdf" }));
     await ctx.db.insert("admissionsDocuments", { schoolId: f.schoolId, applicationId: application.applicationId, requirementId: document.requirementId, category: "identity", documentKey: "replacement-required-v2", storageId, fileName: "replacement-v2.pdf", mimeType: "application/pdf", byteSize: 21, sha256: "replacement-v2-digest", version: 2, state: "uploaded", sensitivity: "personal", uploadedByGuardianId: applicationRow.guardianId, retentionHold: false, createdAt: Date.now(), updatedAt: Date.now() });
   });
+  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ correction: { unchangedRequirementIds: [] } });
   await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "replacement-submit-three", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true })).resolves.toMatchObject({ revision: 2 });
 });
 
@@ -723,7 +727,7 @@ it("atomically turns a needs-replacement document review into a guardian correct
   const documentKey = "replacement-document";
   const requirementId = await f.t.run(async (ctx) => { const now = Date.now(); const requirementId = await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, requirementKey: "replacement", category: "identity", label: "Identity document", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 1000, maxFiles: 1, sensitivity: "personal", purpose: "Identity review", order: 2, createdAt: now, updatedAt: now }); const applicationRow = await ctx.db.get(application.applicationId); if (!applicationRow) throw new Error("application missing"); const storageId = await ctx.storage.store(new Blob(["document"])); await ctx.db.insert("admissionsDocuments", { schoolId: f.schoolId, applicationId: application.applicationId, requirementId, category: "identity", documentKey, storageId, fileName: "identity.pdf", mimeType: "application/pdf", byteSize: 8, sha256: "digest", version: 1, state: "uploaded", sensitivity: "personal", uploadedByGuardianId: applicationRow.guardianId, retentionHold: false, createdAt: now, updatedAt: now }); return requirementId; });
   await f.staff.mutation(documentReviewRef, { schoolId: f.schoolId, documentKey, result: "needs_replacement", reasonCode: "BLURRY", guardianMessage: "Please upload a clearer copy." });
-  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ state: "changes_requested", correction: { requirementIds: [requirementId], message: "Please upload a clearer copy." }, safeMessages: ["Please upload a clearer copy."] });
+  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ state: "changes_requested", correction: { requirementIds: [requirementId], unchangedRequirementIds: [requirementId], reasonCode: "CHANGES_REQUESTED", message: "Please upload a clearer copy." }, safeMessages: ["Please upload a clearer copy."] });
 });
 
 it("resumes primary contact and bound definitions and enforces every mutable core correction scope", async () => {
@@ -747,11 +751,13 @@ it("resumes primary contact and bound definitions and enforces every mutable cor
     primaryContact: { fullName: "Ada Nwosu", relationship: "Mother", email: "ada@example.test", phone: "+2348000000000", address: "Lagos" },
     form: { version: 1, schemaVersion: "1", status: "published", fields: [{ fieldKey: "reason" }] },
     declaration: { version: 1, title: "Declaration", body: "I confirm this application is accurate.", status: "published" },
-    correction: { fieldKeys: ["profile", "primaryContact", "requestedEntryLabel"], requirementIds: [], reasonCode: "CORE_DETAILS", message: "Please update the core details." },
+    correction: { fieldKeys: ["profile", "primaryContact", "requestedEntryLabel"], requirementIds: [], unchangedFieldKeys: ["profile", "primaryContact", "requestedEntryLabel"], unchangedRequirementIds: [], reasonCode: "CHANGES_REQUESTED", message: "Please update the core details." },
   });
+  const storedCorrection = await f.t.run((ctx) => ctx.db.query("admissionsReviewEvents").withIndex("by_application_and_created_at", (q) => q.eq("applicationId", application.applicationId)).order("desc").first());
+  expect(storedCorrection?.reasonCode).toBe("CORE_DETAILS");
   await expect(f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 1, mutationKey: "outside-core-scope", answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Not allowed" }] })).rejects.toThrow("requested corrections");
   await expect(f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 1, mutationKey: "all-core-scope", requestedEntryLabel: "Primary 2", profile: { firstName: "Kosi", lastName: "Nwosu", dateOfBirth: Date.UTC(2019, 4, 2), preferredName: "K" }, primaryContact: { fullName: "Adaobi Nwosu", relationship: "Mother", email: "adaobi@example.test" }, answers: [] })).resolves.toMatchObject({ draftVersion: 2 });
-  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ requestedEntryLabel: "Primary 2", profile: { preferredName: "K" }, primaryContact: { fullName: "Adaobi Nwosu", email: "adaobi@example.test" } });
+  expect(await f.guardian.query(getDraftRef, { applicationId: application.applicationId })).toMatchObject({ requestedEntryLabel: "Primary 2", profile: { preferredName: "K" }, primaryContact: { fullName: "Adaobi Nwosu", email: "adaobi@example.test" }, correction: { unchangedFieldKeys: [] } });
 });
 
 it("projects legacy two-word first names without rewriting drafts or immutable snapshots", async () => {
@@ -955,4 +961,58 @@ it("authorizes review and decisions from current enrollment capabilities, not hi
   const decision = await f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "MEETS_REQUIREMENTS", guardianMessage: "The application has been accepted.", rationale: "Reviewed" });
   expect(decision).toMatchObject({ version: 3, replayed: false });
   await expect(f.staff.mutation(startReviewRef, { schoolId: f.otherSchoolId, applicationId: application.applicationId })).rejects.toThrow();
+});
+
+it("persists V2 history and emergency profile fields through draft, immutable submission, and authorized review only", async () => {
+  const f = await fixture();
+  const { application } = await paidApplication(f, "v2-profile");
+  const base = { firstName: "Ife", lastName: "Obi", dateOfBirth: Date.UTC(2019, 3, 3) };
+  const save = (mutationKey: string, expectedVersion: number, profile: Record<string, unknown>) => f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion, mutationKey, profile: { ...base, ...profile }, answers: [] });
+  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "v2-profile-save", requestedEntryLabel: "Primary 1", profile: { ...base, previousSchool: "  Bright   Stars Academy ", lastClass: "KG 2", emergencyContactName: "Uncle Chidi", emergencyContactPhone: " +234 801 234 5678 " }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Relocation" }] });
+  const v2Fields = { previousSchool: "Bright Stars Academy", lastClass: "KG 2", emergencyContactName: "Uncle Chidi", emergencyContactPhone: "+234 801 234 5678" };
+  expect((await f.guardian.query(getDraftRef, { applicationId: application.applicationId }) as { profile: unknown }).profile).toMatchObject(v2Fields);
+
+  await expect(save("v2-name-only", 1, { emergencyContactName: "Aunt Ada", emergencyContactPhone: null })).rejects.toThrow("provided together");
+  await expect(save("v2-clear-one", 1, { emergencyContactName: null })).rejects.toThrow("provided together");
+  await expect(save("v2-bad-phone", 1, { emergencyContactPhone: "call me" })).rejects.toThrow("valid phone");
+  await expect(save("v2-short-phone", 1, { emergencyContactPhone: "12-34" })).rejects.toThrow("valid phone");
+  await expect(save("v2-long-school", 1, { previousSchool: "S".repeat(161) })).rejects.toThrow("160 characters");
+  await expect(save("v2-long-class", 1, { lastClass: "C".repeat(81) })).rejects.toThrow("80 characters");
+
+  await save("v2-omit-keeps", 1, { preferredName: "Ify" });
+  expect((await f.guardian.query(getDraftRef, { applicationId: application.applicationId }) as { profile: unknown }).profile).toMatchObject({ preferredName: "Ify", ...v2Fields });
+  const submitted = await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 2, submissionKey: "v2-profile-submit", signerName: "Ngozi Obi", signerRelationship: "Mother", declarationAccepted: true }) as { snapshotId: Id<"admissionsSubmissionSnapshots"> };
+  const snapshotProfile = await f.t.run((ctx) => ctx.db.query("admissionsSubmissionSnapshotItems").withIndex("by_snapshot_and_item_key", (q) => q.eq("snapshotId", submitted.snapshotId).eq("itemKey", "profile")).unique());
+  expect(JSON.parse(snapshotProfile?.serializedValue ?? "{}")).toMatchObject(v2Fields);
+  expect((await f.limited.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId }) as { profile: unknown }).profile).toMatchObject(v2Fields);
+  const queue = await f.staff.query(listQueuePageRef, { schoolId: f.schoolId, state: "submitted", paginationOpts: { numItems: 20, cursor: null } });
+  const owned = await f.guardian.query(ownedApplicationRef, { schoolSlug: "admissions-school", publicId: (await f.t.run((ctx) => ctx.db.get(application.applicationId)))?.publicId ?? "missing" });
+  expect(JSON.stringify([queue, owned])).not.toMatch(/Bright Stars|KG 2|Uncle Chidi|801 234/);
+
+  await f.staff.mutation(requestChangesRef, { schoolId: f.schoolId, applicationId: application.applicationId, fieldKeys: ["profile"], requirementIds: [], reasonCode: "EMERGENCY", guardianMessage: "Please review the emergency contact." });
+  await save("v2-clear-both", 2, { preferredName: "Ify", emergencyContactName: null, emergencyContactPhone: "" });
+  const correctedDraft = await f.guardian.query(getDraftRef, { applicationId: application.applicationId });
+  expect(correctedDraft.correction).toMatchObject({ unchangedFieldKeys: [], unchangedRequirementIds: [] });
+  const cleared = correctedDraft.profile;
+  expect(cleared).toMatchObject({ previousSchool: "Bright Stars Academy", lastClass: "KG 2" });
+  expect(cleared).not.toHaveProperty("emergencyContactName");
+  expect(cleared).not.toHaveProperty("emergencyContactPhone");
+  await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 3, submissionKey: "v2-profile-resubmit", signerName: "Ngozi Obi", signerRelationship: "Mother", declarationAccepted: true });
+  expect((await f.staff.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId }) as { profile: unknown }).profile).toMatchObject({ previousSchool: "Bright Stars Academy", lastClass: "KG 2", emergencyContactName: null, emergencyContactPhone: null });
+});
+
+it("keeps legacy profile snapshots byte-identical and still requires a real profile correction", async () => {
+  const f = await fixture();
+  const { application } = await paidApplication(f, "v2-legacy");
+  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "v2-legacy-save", requestedEntryLabel: "Primary 1", profile: { firstName: "Bayo", lastName: "Ade", dateOfBirth: Date.UTC(2019, 6, 6), gender: "Male" }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Proximity" }] });
+  const submitted = await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "v2-legacy-submit", signerName: "Tola Ade", signerRelationship: "Father", declarationAccepted: true }) as { snapshotId: Id<"admissionsSubmissionSnapshots"> };
+  const snapshotProfile = await f.t.run((ctx) => ctx.db.query("admissionsSubmissionSnapshotItems").withIndex("by_snapshot_and_item_key", (q) => q.eq("snapshotId", submitted.snapshotId).eq("itemKey", "profile")).unique());
+  expect(snapshotProfile?.serializedValue).toBe(JSON.stringify({ firstName: "Bayo", lastName: "Ade", middleName: null, dateOfBirth: Date.UTC(2019, 6, 6), gender: "Male", preferredName: null, nationality: null, countryOfBirth: null, address: null }));
+  expect((await f.staff.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId }) as { profile: unknown }).profile).toMatchObject({ previousSchool: null, lastClass: null, emergencyContactName: null, emergencyContactPhone: null });
+
+  await f.staff.mutation(requestChangesRef, { schoolId: f.schoolId, applicationId: application.applicationId, fieldKeys: ["profile"], requirementIds: [], reasonCode: "PROFILE", guardianMessage: "Please review the profile." });
+  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 1, mutationKey: "v2-legacy-noop", profile: { firstName: "Bayo", lastName: "Ade", dateOfBirth: Date.UTC(2019, 6, 6), gender: "Male", previousSchool: null, emergencyContactName: null, emergencyContactPhone: null }, answers: [] });
+  await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 2, submissionKey: "v2-legacy-unchanged", signerName: "Tola Ade", signerRelationship: "Father", declarationAccepted: true })).rejects.toThrow("Update requested items");
+  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 2, mutationKey: "v2-legacy-history", profile: { firstName: "Bayo", lastName: "Ade", dateOfBirth: Date.UTC(2019, 6, 6), gender: "Male", lastClass: "Nursery 2" }, answers: [] });
+  await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 3, submissionKey: "v2-legacy-changed", signerName: "Tola Ade", signerRelationship: "Father", declarationAccepted: true })).resolves.toMatchObject({ revision: 2 });
 });

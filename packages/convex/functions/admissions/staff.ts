@@ -31,6 +31,10 @@ const immutableProfileValidator = v.object({
   nationality: v.union(v.string(), v.null()),
   countryOfBirth: v.union(v.string(), v.null()),
   address: v.union(v.string(), v.null()),
+  previousSchool: v.union(v.string(), v.null()),
+  lastClass: v.union(v.string(), v.null()),
+  emergencyContactName: v.union(v.string(), v.null()),
+  emergencyContactPhone: v.union(v.string(), v.null()),
 });
 
 const immutableContactValidator = v.object({
@@ -128,6 +132,10 @@ async function loadImmutableDetail(ctx: QueryCtx | MutationCtx, schoolId: Id<"sc
     nationality: optionalSnapshotString(profileValue.nationality),
     countryOfBirth: optionalSnapshotString(profileValue.countryOfBirth),
     address: optionalSnapshotString(profileValue.address),
+    previousSchool: optionalSnapshotString(profileValue.previousSchool),
+    lastClass: optionalSnapshotString(profileValue.lastClass),
+    emergencyContactName: optionalSnapshotString(profileValue.emergencyContactName),
+    emergencyContactPhone: optionalSnapshotString(profileValue.emergencyContactPhone),
   };
   const profileParts = normalizeStructuredPersonName(profile);
   profile.firstName = profileParts.firstName ?? profile.firstName;
@@ -206,7 +214,7 @@ export const resolveApplicationByPublicId = query({
 
 export const getApplicationWorkflow = query({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
-  returns: v.object({ fieldKeys: v.array(v.string()), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) }),
+  returns: v.object({ fieldKeys: v.array(v.string()), questions: v.array(v.object({ fieldKey: v.string(), label: v.string() })), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) }),
   handler: async (ctx, args) => {
     await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic"]);
     const application = await ctx.db.get(args.applicationId);
@@ -215,7 +223,8 @@ export const getApplicationWorkflow = query({
       ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(101),
       ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(31),
     ]);
-    return { fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...fields.filter((field) => field.status === "active").map((field) => field.fieldKey)], requirements: requirements.map((requirement) => ({ requirementId: requirement._id, label: requirement.label })) };
+    const questions = fields.filter(field => field.status === "active").map(({fieldKey, label}) => ({fieldKey, label}));
+    return { questions, fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...questions.map(field => field.fieldKey)], requirements: requirements.map((requirement) => ({ requirementId: requirement._id, label: requirement.label })) };
   },
 });
 

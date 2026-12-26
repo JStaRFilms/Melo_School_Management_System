@@ -27,7 +27,7 @@ type BaseIds = {
   photoDocumentKey: string;
 };
 
-async function fixture() {
+async function fixture(submittedProfileFields?: { previousSchool: string; lastClass: string; emergencyContactName: string; emergencyContactPhone: string }) {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx): Promise<BaseIds> => {
     const now = Date.now();
@@ -49,7 +49,7 @@ async function fixture() {
     await ctx.db.patch(entitlementId, { applicationId });
     await ctx.db.insert("admissionsApplicantProfiles", { schoolId, applicationId, firstName: "Ada", lastName: "Okafor", dateOfBirth: Date.UTC(2018, 1, 1), gender: "Female", normalizedName: "ada okafor", createdAt: now, updatedAt: now });
     const snapshotId = await ctx.db.insert("admissionsSubmissionSnapshots", { schoolId, applicationId, revision: 1, formVersionId, declarationVersionId, productPriceId: priceId, requirementsDigest: "requirements", canonicalDigest: "canonical", signerGuardianId: guardianId, signerName: "Grace Okafor", signerRelationship: "Mother", submittedAt: now, declarationAcceptedAt: now, createdAt: now });
-    await ctx.db.insert("admissionsSubmissionSnapshotItems", { schoolId, snapshotId, itemKey: "profile", kind: "profile", valueType: "json", serializedValue: JSON.stringify({ firstName: "Ada", lastName: "Okafor", middleName: null, dateOfBirth: Date.UTC(2018, 1, 1), gender: "Female", address: null }), dataClass: "child_confidential", createdAt: now });
+    await ctx.db.insert("admissionsSubmissionSnapshotItems", { schoolId, snapshotId, itemKey: "profile", kind: "profile", valueType: "json", serializedValue: JSON.stringify({ firstName: "Ada", lastName: "Okafor", middleName: null, dateOfBirth: Date.UTC(2018, 1, 1), gender: "Female", address: null, ...submittedProfileFields }), dataClass: "child_confidential", createdAt: now });
     await ctx.db.insert("admissionsSubmissionSnapshotItems", { schoolId, snapshotId, itemKey: "primaryContact", kind: "contact", valueType: "json", serializedValue: JSON.stringify({ fullName: "Grace Okafor", relationship: "Mother", email: "conversion.guardian@example.test", phone: null, address: null }), dataClass: "personal", createdAt: now });
     const decisionId = await ctx.db.insert("admissionsDecisions", { schoolId, applicationId, version: 1, state: "accepted", decidedBy: operator.memberships[0].userId, decidedAt: now, createdAt: now });
     await ctx.db.patch(applicationId, { latestSnapshotId: snapshotId, currentDecisionId: decisionId });
@@ -363,6 +363,25 @@ it("keeps onboarding delivery failed when the email provider is not configured",
   if (priorKey !== undefined) process.env.RESEND_API_KEY = priorKey;
   if (priorFrom !== undefined) process.env.MELO_EMAIL_FROM = priorFrom;
   vi.useRealTimers();
+});
+
+it("uses the submitted emergency contact override without copying education history", async () => {
+  vi.useFakeTimers();
+  const restoreEmail = mockOnboardingEmailDelivery();
+  try {
+    const f = await fixture({ previousSchool: "Sunrise Nursery", lastClass: "KG 2", emergencyContactName: "Uncle Emeka", emergencyContactPhone: "+234 802 000 1111" });
+    await f.staff.mutation(conversionRef, { schoolId: f.schoolId, applicationId: f.applicationId, idempotencyKey: "emergency-override-conversion", classId: f.classId, admissionNumber: "EMG/001", familyResolution: { kind: "create" } });
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const student = await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique());
+    if (!student) throw new Error("Conversion did not create a student");
+    expect(student).toMatchObject({ emergencyContactMode: "override", guardianName: "Uncle Emeka", guardianPhone: "+234 802 000 1111" });
+    expect(student).not.toHaveProperty("previousSchool");
+    expect(student).not.toHaveProperty("lastClass");
+    expect(await f.staff.query(api.functions.academic.studentEnrollment.getStudentProfile, { studentId: student._id })).toMatchObject({ emergencyContact: { source: "override", name: "Uncle Emeka", phone: "+234 802 000 1111" } });
+  } finally {
+    restoreEmail();
+    vi.useRealTimers();
+  }
 });
 
 it("requires fresh authentication and a current snapshot-bound accepted paid chain", async () => {

@@ -8,7 +8,7 @@ import { getAdminWorkspaceAccess, getWorkspaceModuleDenial, hasEffectiveCapabili
 import { appToast } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
 import { useAdminFeatures } from "@/AdminWorkspaceFrame";
-import { PageHeader, workspaceContentClass, StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { PageHeader, WorkspaceDialog, workspaceContentClass, StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   executeAcceptedConversionRef, getAdmissionNumberPolicyRef, getApplicationDetailRef, getApplicationWorkflowRef, getConversionWorkflowRef, getDecisionWorkflowRef, getDocumentAccessRef, recordDocumentReviewRef, requestChangesRef, resolveApplicationByPublicIdRef, revealSensitiveApplicationDetailRef,
@@ -71,6 +71,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedFields, setSelectedFields] = useState<string[]>([]), [selectedRequirements, setSelectedRequirements] = useState<Id<"admissionsDocumentRequirements">[]>([]);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionReason, setCorrectionReason] = useState(""), [correctionMessage, setCorrectionMessage] = useState("");
   const [admissionNumber, setAdmissionNumber] = useState(""), [familyKind, setFamilyKind] = useState<"create" | "existing">("create"), [familyName, setFamilyName] = useState(""), [familyId, setFamilyId] = useState("");
   const [overrideReason, setOverrideReason] = useState(""), [overrideConfirmed, setOverrideConfirmed] = useState(false), [keepCounterConfirmed, setKeepCounterConfirmed] = useState(false);
@@ -103,6 +104,12 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   </Link>;
   if (resolved === null) return <main className={workspaceContentClass}><PageHeader tone="first-bell" title="Application unavailable" description="The reference was not found or is outside this school." actions={returnLink} /></main>;
   if (!detail || !workflow || !decisionWorkflow || !resolved || !schoolId) return <main className={workspaceContentClass}><p role="status" className="text-sm text-ui-fg-muted">Loading application…</p></main>;
+  const fieldLabel = (key: string) => {
+    if (key === "profile") return "Child details (includes school history and emergency contact)";
+    if (key === "primaryContact") return "Primary guardian details";
+    if (key === "requestedEntryLabel") return "Requested class";
+    return workflow.questions?.find(question => question.fieldKey === key)?.label ?? key.replaceAll("_", " ");
+  };
   const documents = [...detail.documents, ...(sensitive?.documents ?? [])];
   const applicantName = [detail.profile.firstName, detail.profile.middleName, detail.profile.lastName].filter(Boolean).join(" ");
   return <main className={workspaceContentClass}>
@@ -127,10 +134,24 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
           <dl className="grid gap-3 sm:grid-cols-2">
             <Fact label="Date of birth" value={new Date(detail.profile.dateOfBirth).toLocaleDateString(undefined, { timeZone: "UTC" })} />
             <Fact label="Primary contact" value={`${detail.primaryContact.fullName} · ${detail.primaryContact.relationship}`} />
+        {([
+          ["Preferred name", detail.profile.preferredName],
+          ["Gender", detail.profile.gender],
+          ["Nationality", detail.profile.nationality],
+          ["Country of birth", detail.profile.countryOfBirth],
+          ["Residential address", detail.profile.address],
+          ["Previous school", detail.profile.previousSchool],
+          ["Last class attended", detail.profile.lastClass],
+          ["Contact phone", detail.primaryContact.phone],
+          ["Contact email", detail.primaryContact.email],
+          ["Separate address", detail.primaryContact.address],
+          ["Emergency contact", detail.profile.emergencyContactName],
+          ["Emergency phone", detail.profile.emergencyContactPhone],
+        ] as const).map(([label, value]) => value ? <Fact key={label} label={label} value={value} /> : null)}
             {!detail.requestedEntryLabel && <Fact label="Requested entry" value="Not supplied" />}
           </dl>
           <div className="border-t border-ui-border pt-3">
-            <AnswerList title="Application answers" answers={detail.answers} />
+            <AnswerList fieldLabel={fieldLabel} title="Application answers" answers={detail.answers} />
           </div>
           <div className="border-t border-ui-border pt-3 flex flex-wrap items-center gap-3">
             {canSensitive ? (
@@ -143,7 +164,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
           </div>
           {sensitive ? (
             <div className="border-t border-ui-border pt-3">
-              <AnswerList title="Sensitive answers" answers={sensitive.answers} />
+              <AnswerList fieldLabel={fieldLabel} title="Sensitive answers" answers={sensitive.answers} />
             </div>
           ) : null}
           </div>
@@ -164,22 +185,122 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
       </div>
       <div className="min-w-0 space-y-3">
         <DecisionWorkflowSection schoolId={schoolId} applicationId={resolved.applicationId} applicationState={detail.context.state} workflow={decisionWorkflow} canReviewDocuments={canReviewDocuments} canDecide={canDecide} canReopenFinalDecision={canManage && canDecide && conversionWorkflow !== undefined && conversionWorkflow.conversion?.state !== "succeeded"} onFeedback={setFeedback} />
-        {canReviewDocuments && ["submitted", "under_review"].includes(detail.context.state) ? <WorkspacePanel compact title="Request corrections">
-          <div className="border-t border-ui-border p-3 sm:p-4">
-          <form className="space-y-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); void run("Correction request", () => requestChanges({ schoolId, applicationId: resolved.applicationId, fieldKeys: selectedFields, requirementIds: selectedRequirements, reasonCode: correctionReason, guardianMessage: correctionMessage })); }}>
-            <p className="text-xs text-ui-fg-muted">Choose what needs correcting and explain the changes to the parent or guardian.</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {workflow.fieldKeys.map((key) => <Check key={key} label={`Field: ${key}`} checked={selectedFields.includes(key)} onChange={(checked) => setSelectedFields((current) => checked ? [...current, key] : current.filter((item) => item !== key))} />)}
-              {workflow.requirements.map((item) => <Check key={item.requirementId} label={`Document: ${item.label}`} checked={selectedRequirements.includes(item.requirementId)} onChange={(checked) => setSelectedRequirements((current) => checked ? [...current, item.requirementId] : current.filter((id) => id !== item.requirementId))} />)}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-ui-fg">Reason<input required maxLength={100} className={`${inputClass} mt-1`} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label>
-              <label className="block text-xs font-semibold text-ui-fg">Message to parent or guardian<textarea required maxLength={1000} className={`${inputClass} mt-1 min-h-20`} value={correctionMessage} onChange={(event) => setCorrectionMessage(event.target.value)} /></label>
-            </div>
-            <button className={buttonClass} disabled={busy || (!selectedFields.length && !selectedRequirements.length)}>Request corrections</button>
-          </form>
+        {canReviewDocuments && ["submitted", "under_review"].includes(detail.context.state) ? (
+  <WorkspacePanel compact title="Review status">
+    <div className="space-y-3 border-t border-ui-border p-4">
+      <StatusBadge {...applicationStatus(detail.context.state)} />
+      <p className="text-sm text-ui-fg-muted">Request corrections instead of editing the guardian’s submission.</p>
+      <button
+        className={buttonClass}
+        onClick={() => {
+          setFeedback("");
+          setCorrectionOpen(true);
+        }}
+      >
+        Request corrections
+      </button>
+    </div>
+    {correctionOpen && (
+      <WorkspaceDialog
+        title="Request corrections"
+        scrollBody
+        closeDisabled={busy}
+        onClose={() => setCorrectionOpen(false)}
+      >
+        <form
+          className="space-y-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 sm:p-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run("Correction request", async () => {
+              await requestChanges({
+                schoolId,
+                applicationId: resolved.applicationId,
+                fieldKeys: selectedFields,
+                requirementIds: selectedRequirements,
+                reasonCode: correctionReason,
+                guardianMessage: correctionMessage,
+              });
+              setCorrectionOpen(false);
+              setSelectedFields([]);
+              setSelectedRequirements([]);
+              setCorrectionReason("");
+              setCorrectionMessage("");
+            });
+          }}
+        >
+          <p className="text-xs text-ui-fg-muted">
+            Only selected items can change. Every item you select must be updated before resubmission.
+          </p>
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-bold">Application sections and school questions</legend>
+            {workflow.fieldKeys.map((key) => (
+              <Check
+                key={key}
+                label={fieldLabel(key)}
+                checked={selectedFields.includes(key)}
+                onChange={(checked) =>
+                  setSelectedFields((current) => (checked ? [...current, key] : current.filter((item) => item !== key)))
+                }
+              />
+            ))}
+          </fieldset>
+          <div className="grid gap-2">
+            {workflow.requirements.map((item) => (
+              <Check
+                key={item.requirementId}
+                label={`Document: ${item.label}`}
+                checked={selectedRequirements.includes(item.requirementId)}
+                onChange={(checked) =>
+                  setSelectedRequirements((current) =>
+                    checked ? [...current, item.requirementId] : current.filter((id) => id !== item.requirementId),
+                  )
+                }
+              />
+            ))}
           </div>
-        </WorkspacePanel> : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-semibold text-ui-fg">
+              Review reason
+              <input
+                required
+                maxLength={100}
+                className={`${inputClass} mt-1`}
+                value={correctionReason}
+                onChange={(event) => setCorrectionReason(event.target.value)}
+              />
+            </label>
+            <label className="block text-xs font-semibold text-ui-fg">
+              Message to guardian
+              <textarea
+                required
+                maxLength={1000}
+                className={`${inputClass} mt-1 min-h-20`}
+                value={correctionMessage}
+                onChange={(event) => setCorrectionMessage(event.target.value)}
+              />
+            </label>
+          </div>
+          <p role="status" className="text-sm">
+            {feedback}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={busy}
+              onClick={() => setCorrectionOpen(false)}
+            >
+              Cancel
+            </button>
+            <button className={buttonClass} disabled={busy || (!selectedFields.length && !selectedRequirements.length)}>
+              Request corrections
+            </button>
+          </div>
+        </form>
+      </WorkspaceDialog>
+    )}
+  </WorkspacePanel>
+) : null}
         {detail.context.state === "accepted" && canConvert ? (
           <WorkspacePanel compact title="Enrollment" description="Create the student record and link a family before setting up portal access.">
             <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
@@ -275,13 +396,13 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AnswerList({ title, answers }: { title: string; answers: Array<{ fieldKey: string; serializedValue: string }> }) {
+function AnswerList({ title, answers, fieldLabel }: { fieldLabel: (key: string) => string; title: string; answers: Array<{ fieldKey: string; serializedValue: string }> }) {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-bold text-ui-fg">{title}</h3>
       {answers.length ? (
         <dl className="grid gap-2 sm:grid-cols-2">
-          {answers.map((answer) => <Fact key={answer.fieldKey} label={answer.fieldKey} value={answer.serializedValue} />)}
+          {answers.map((answer) => <Fact key={answer.fieldKey} label={fieldLabel(answer.fieldKey)} value={answer.serializedValue} />)}
         </dl>
       ) : (
         <p className="text-xs text-ui-fg-muted">No answers in this category.</p>

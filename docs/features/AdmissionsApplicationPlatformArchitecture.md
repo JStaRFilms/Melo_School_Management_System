@@ -6,6 +6,27 @@
 **Last verified:** 2026-09-14 against `3b391e3`
 **Decision record:** [`ADR-008-admissions-application-surface-and-lifecycle.md`](../decisions/ADR-008-admissions-application-surface-and-lifecycle.md)
 
+## V2 application profile
+
+In `apps/apply/components/AdmissionsApply.tsx`, families can edit preferred name, gender, nationality and country of birth. These fields already existed in the application profile. The review section lists missing items before the guardian signs. The client saves the draft and submits that version.
+
+Four new optional fields live on `admissionsApplicantProfiles`. The guardian can reopen them in a draft. After submission, Admin reads the signed profile through the permission-checked detail query, not the current draft. These fields stay out of queue and public site payloads.
+
+| Field | Use after submission |
+| --- | --- |
+| `previousSchool`, `lastClass` | Staff review only. The requested class does not assign a student to a class. |
+| `emergencyContactName`, `emergencyContactPhone` | Supply both or neither. Accepted conversion writes the pair to `students.guardianName` and `guardianPhone` with `emergencyContactMode: "override"`. Without a pair the student uses the family primary contact. The override creates no account or portal rights. |
+
+`applications.ts` preserves omitted V2 keys on save and clears them on blank or null. It leaves absent keys out of the signed JSON so a legacy profile cannot pass a correction check just by changing shape. All four fields follow the existing `profile` correction scope. `staff.ts` returns null for missing values. `conversion.ts` reads the accepted submission.
+
+Deploy the compatible Convex validators and functions before the new clients. No backfill is required. Schools should check their published extra questions for duplicates before rollout. This change does not republish forms or change sensitive question approvals.
+
+### Guided Apply and scoped corrections
+
+The guardian moves through child and guardian details, applicable school questions and documents, then review. Navigation doesn't save. Save draft needs the child's first and last names and date of birth, plus the primary guardian's name and relationship. Requested class is required at submission, not draft save. A newer draft blocks saving until the guardian explicitly reloads.
+
+Admin can request the child profile, primary guardian, requested class, individual published questions or documents. The guardian sees the message and a generic correction code, never the staff reason. After saving corrections, Apply checks the owned draft against the last signed submission. The submission mutation repeats this check and rejects unchanged items or stale versions.
+
 ## Implementation status
 
 This document started as the G1 decision draft. The build now exists. Use the decision sections below for intent and invariants. Use the paths below for the current code.
