@@ -25,6 +25,8 @@ Deploy the compatible Convex validators and functions before the new clients. No
 
 The guardian moves through child and guardian details, applicable school questions and documents, then review. Navigation doesn't save. Save draft needs the child's first and last names and date of birth, plus the primary guardian's name and relationship. Requested class is required at submission, not draft save. A newer draft blocks saving until the guardian explicitly reloads.
 
+Basic correction choices omit questions and documents controlled by sensitive answers, whether or not the signed answer matches. To request those items, reviewers must reveal sensitive details first. The server checks the reveal audit against the reviewer, school, application and signed revision, then rechecks permissions and fresh authentication at request time.
+
 Admin can request the child profile, primary guardian, requested class, individual published questions or documents. The guardian sees the message and a generic correction code, never the staff reason. After saving corrections, Apply checks the owned draft against the last signed submission. The submission mutation repeats this check and rejects unchanged items or stale versions.
 
 ## Implementation status

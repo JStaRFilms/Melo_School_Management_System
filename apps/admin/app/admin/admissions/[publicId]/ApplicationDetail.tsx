@@ -60,14 +60,16 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   const [classId, setClassId] = useState("");
   const resolved = useQuery(resolveApplicationByPublicIdRef, schoolId ? { schoolId, publicId } : "skip");
   const detail = useQuery(getApplicationDetailRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
-  const workflow = useQuery(getApplicationWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
+  const basicWorkflow = useQuery(getApplicationWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const decisionWorkflow = useQuery(getDecisionWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId, evaluationLimit: 20 } : "skip");
   const canConvert = canManage && canDecide;
   const conversionWorkflow = useQuery(getConversionWorkflowRef, schoolId && resolved && canConvert ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const selectedConversionClass = conversionWorkflow?.classes.find((item) => item.classId === classId);
   const admissionNumbering = useQuery(getAdmissionNumberPolicyRef, schoolId && selectedConversionClass ? { schoolId, level: selectedConversionClass.level } : "skip");
   const reveal = useMutation(revealSensitiveApplicationDetailRef), requestChanges = useMutation(requestChangesRef), convert = useMutation(executeAcceptedConversionRef);
-  const [sensitive, setSensitive] = useState<{ answers: Array<{ fieldKey: string; valueType: string; serializedValue: string; dataClass: string }>; documents: DocumentMetadata[] } | null>(null);
+  const [revealed, setSensitive] = useState<Awaited<ReturnType<typeof reveal>> | null>(null);
+  const sensitive = canSensitive && revealed && revealed.context.snapshotId === detail?.context.snapshotId ? revealed : null;
+  const workflow = sensitive?.workflow ?? basicWorkflow;
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedFields, setSelectedFields] = useState<string[]>([]), [selectedRequirements, setSelectedRequirements] = useState<Id<"admissionsDocumentRequirements">[]>([]);
@@ -155,7 +157,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
           </div>
           <div className="border-t border-ui-border pt-3 flex flex-wrap items-center gap-3">
             {canSensitive ? (
-              <button className={secondaryButtonClass} disabled={busy || Boolean(sensitive)} onClick={() => void run("Sensitive detail reveal", async () => { const result = await reveal({ schoolId, applicationId: resolved.applicationId, reason: "APPLICATION_REVIEW" }); setSensitive({ answers: result.answers, documents: result.documents }); })}>
+              <button className={secondaryButtonClass} disabled={busy || Boolean(sensitive)} onClick={() => void run("Sensitive detail reveal", async () => { const result = await reveal({ schoolId, applicationId: resolved.applicationId, reason: "APPLICATION_REVIEW" }); setSensitive(result); })}>
                 {sensitive ? "Sensitive details revealed" : "Reveal sensitive details"}
               </button>
             ) : (
@@ -215,6 +217,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
               await requestChanges({
                 schoolId,
                 applicationId: resolved.applicationId,
+                ...(sensitive ? { revealAuditId: sensitive.revealAuditId } : {}),
                 fieldKeys: selectedFields,
                 requirementIds: selectedRequirements,
                 reasonCode: correctionReason,

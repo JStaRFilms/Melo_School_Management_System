@@ -17,7 +17,7 @@ import {
   sha256Hex,
 } from "./shared";
 import { getCurrentRetentionPolicy } from "./retention";
-import { conditionMatches, isSensitiveDataClass, isSensitiveDocumentClass, validateAnswerForField } from "./validation";
+import { conditionMatches, parseCondition, isSensitiveDataClass, isSensitiveDocumentClass, validateAnswerForField } from "./validation";
 
 type DecisionWorkflowState = "in_evaluation" | "ready_for_decision" | "waitlisted" | "accepted" | "rejected";
 
@@ -224,12 +224,13 @@ function signedAnswers(fields: Doc<"admissionsFormFields">[], items: Doc<"admiss
 }
 
 // Staff can only reopen items that applied to this signed revision, not a mutable draft.
-async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsApplications">) {
+async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsApplications">, revealed = false) {
   const snapshotId = application.latestSnapshotId;
   const [fields, requirements] = await Promise.all([
     ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(101),
     ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(31),
   ]);
+  const privateKeys = new Set(fields.filter(field => isSensitiveDataClass(field.dataClass)).map(field => field.fieldKey));
   let answers = new Map<string, unknown>();
   if (snapshotId && [...fields, ...requirements].some(item => item.requiredMode === "conditional")) {
     const [snapshot, items] = await Promise.all([
@@ -239,23 +240,43 @@ async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsAppl
     if (!snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== application.schoolId || items.length > 203) {
       throw new ConvexError("Application correction evidence is unavailable");
     }
+    for (const item of items) {
+      if (item.kind === "answer" && isSensitiveDataClass(item.dataClass)) privateKeys.add(item.itemKey.slice("answer:".length));
+    }
     answers = signedAnswers(fields, items);
   }
+  // Applicability itself can disclose a private answer, even through nested follow-ups.
+  const controllers = new Map(fields.map(field => [field.fieldKey, field.requiredMode === "conditional" ? parseCondition(field.conditionalRuleJson)?.fieldKey : undefined]));
+  function applicable(rule: string | undefined) {
+    if (!snapshotId) return false;
+    if (!revealed) {
+      const seen = new Set<string>();
+      let key = parseCondition(rule)?.fieldKey;
+      while (key) {
+        if (privateKeys.has(key) || seen.has(key) || !controllers.has(key)) return false;
+        seen.add(key);
+        key = controllers.get(key);
+      }
+    }
+    return conditionMatches(rule, answers);
+  }
   const questions = fields
-    .filter(field => field.status === "active" && (field.requiredMode !== "conditional" || (snapshotId && conditionMatches(field.conditionalRuleJson, answers))))
+    .filter(field => field.status === "active" && (field.requiredMode !== "conditional" || applicable(field.conditionalRuleJson)))
     .map(({ fieldKey, label }) => ({ fieldKey, label }));
   return {
     questions,
     fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...questions.map(field => field.fieldKey)],
     requirements: requirements
-      .filter(item => item.schoolId === application.schoolId && (item.requiredMode !== "conditional" || (snapshotId && conditionMatches(item.conditionJson, answers))))
+      .filter(item => item.schoolId === application.schoolId && (item.requiredMode !== "conditional" || applicable(item.conditionJson)))
       .map(item => ({ requirementId: item._id, label: item.label })),
   };
 }
 
+const workflowValidator = v.object({ fieldKeys: v.array(v.string()), questions: v.array(v.object({ fieldKey: v.string(), label: v.string() })), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) });
+
 export const getApplicationWorkflow = query({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
-  returns: v.object({ fieldKeys: v.array(v.string()), questions: v.array(v.object({ fieldKey: v.string(), label: v.string() })), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) }),
+  returns: workflowValidator,
   handler: async (ctx, args) => {
     await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic"]);
     const application = await ctx.db.get(args.applicationId);
@@ -318,14 +339,14 @@ export const getApplicationDetail = query({
 
 export const revealSensitiveApplicationDetail = mutation({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), reason: v.string() },
-  returns: v.object({ context: detailContextValidator, answers: v.array(immutableAnswerValidator), documents: v.array(documentMetadataValidator) }),
+  returns: v.object({ context: detailContextValidator, workflow: workflowValidator, revealAuditId: v.id("admissionsAuditEvents"), answers: v.array(immutableAnswerValidator), documents: v.array(documentMetadataValidator) }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
     if (!await hasFreshAuthentication(ctx)) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to reveal sensitive application details");
     const reason = normalizeRequiredText(args.reason, "Sensitive reveal reason", 120);
     const detail = await loadImmutableDetail(ctx, args.schoolId, args.applicationId);
-    await recordAdmissionsAudit(ctx, { schoolId: args.schoolId, actorKind: "staff", actorUserId: actor.userId, action: "application.reveal_sensitive", entityType: "admissionsApplication", entityId: args.applicationId, applicationId: args.applicationId, reasonCode: reason, metadata: { revision: detail.context.currentRevision, answerCount: detail.sensitiveAnswers.length, documentCount: detail.sensitiveDocuments.length } });
-    return { context: detail.context, answers: detail.sensitiveAnswers, documents: detail.sensitiveDocuments };
+    const revealAuditId = await recordAdmissionsAudit(ctx, { schoolId: args.schoolId, actorKind: "staff", actorUserId: actor.userId, action: "application.reveal_sensitive", entityType: "admissionsApplication", entityId: args.applicationId, applicationId: args.applicationId, reasonCode: reason, metadata: { revision: detail.context.currentRevision, answerCount: detail.sensitiveAnswers.length, documentCount: detail.sensitiveDocuments.length } });
+    return { context: detail.context, workflow: await correctionOptions(ctx, detail.application, true), revealAuditId, answers: detail.sensitiveAnswers, documents: detail.sensitiveDocuments };
   },
 });
 
@@ -586,7 +607,7 @@ export const assignReview = mutation({
 });
 
 export const requestChanges = mutation({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), fieldKeys: v.array(v.string()), requirementIds: v.array(v.id("admissionsDocumentRequirements")), reasonCode: v.string(), guardianMessage: v.string() },
+  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), revealAuditId: v.optional(v.id("admissionsAuditEvents")), fieldKeys: v.array(v.string()), requirementIds: v.array(v.id("admissionsDocumentRequirements")), reasonCode: v.string(), guardianMessage: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.documents.review"]);
@@ -594,7 +615,17 @@ export const requestChanges = mutation({
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
     if (application.state !== "submitted" && application.state !== "under_review") throw new ConvexError("Changes can be requested only during submitted review");
     if ((!args.fieldKeys.length && !args.requirementIds.length) || args.fieldKeys.length > 100 || args.requirementIds.length > 30) throw new ConvexError("Correction request must identify bounded fields or requirements");
-    const options = await correctionOptions(ctx, application);
+    if (args.revealAuditId) {
+      await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
+      if (!await hasFreshAuthentication(ctx)) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to review sensitive corrections");
+      const audit = await ctx.db.get(args.revealAuditId);
+      if (!audit || audit.schoolId !== args.schoolId || audit.actorUserId !== actor.userId || audit.applicationId !== application._id ||
+          audit.action !== "application.reveal_sensitive" || audit.outcome !== "success" || !audit.metadataJson ||
+          parseSnapshotObject(audit.metadataJson, "Reveal audit").revision !== application.currentRevision) {
+        admissionsError("NOT_FOUND_OR_DENIED", "Reveal sensitive details for this revision first");
+      }
+    }
+    const options = await correctionOptions(ctx, application, Boolean(args.revealAuditId));
     if (args.requirementIds.some(id => !options.requirements.some(item => item.requirementId === id))) throw new ConvexError("Correction requirement does not match the application form");
     if (args.fieldKeys.some(key => !options.fieldKeys.includes(key))) throw new ConvexError("Correction field does not match the application form");
     const now = Date.now();

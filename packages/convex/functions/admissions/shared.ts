@@ -443,7 +443,7 @@ export async function recordAdmissionsAudit(
       : undefined,
     metadata: args.metadata,
   });
-  await ctx.db.insert("admissionsAuditEvents", {
+  return ctx.db.insert("admissionsAuditEvents", {
     schoolId: args.schoolId,
     actorKind: args.actorKind,
     ...(args.actorGuardianId ? { actorGuardianId: args.actorGuardianId } : {}),

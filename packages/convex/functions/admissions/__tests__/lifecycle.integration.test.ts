@@ -797,6 +797,42 @@ it("lists active conversion classes independently of archived class history", as
   expect(workflow.classes.some((row) => row.name.startsWith("Archived "))).toBe(false);
 });
 
+it.each(["Yes", "No"])("keeps sensitive-dependent correction options behind the audited reveal (%s)", async answer => {
+  const f = await fixture();
+  const { application } = await paidApplication(f, "private-options");
+  const args = { schoolId: f.schoolId, applicationId: application.applicationId };
+  const requirementId = await f.t.run(async ctx => {
+    const now = Date.now();
+    const conditionJson = JSON.stringify({ fieldKey: "medical-note", operator: "equals", value: "Yes" });
+    await ctx.db.insert("admissionsFormFields", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, fieldKey: "medical-note", sectionKey: "health", kind: "text", label: "Medical note", requiredMode: "optional", dataClass: "highly_sensitive", purpose: "Applicant support", validationJson: "{}", order: 2, status: "active", createdAt: now, updatedAt: now });
+    await ctx.db.insert("admissionsFormFields", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, fieldKey: "support", sectionKey: "health", kind: "text", label: "Support", requiredMode: "conditional", conditionalRuleJson: conditionJson, dataClass: "highly_sensitive", purpose: "Applicant support", validationJson: "{}", order: 3, status: "active", createdAt: now, updatedAt: now });
+    return ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, requirementKey: "medical-report", category: "medical", label: "Medical report", requiredMode: "conditional", conditionJson, acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "highly_sensitive", purpose: "Applicant support", order: 2, createdAt: now, updatedAt: now });
+  });
+  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "staff-detail-save", requestedEntryLabel: "Primary 1", profile: { firstName: "Zara", lastName: "Bello", dateOfBirth: Date.UTC(2019, 5, 1) }, primaryContact: { fullName: "Musa Bello", relationship: "Father", email: "musa@example.test" }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "School community" }, { fieldKey: "medical-note", valueType: "string", serializedValue: answer }, { fieldKey: "support", valueType: "string", serializedValue: "Details" }] });
+  if (answer === "Yes") await f.t.run(async ctx => {
+    const storedApplication = await ctx.db.get(application.applicationId);
+    if (!storedApplication) throw new Error("application missing");
+    const sensitiveStorageId = await ctx.storage.store(new Blob(["sensitive"], { type: "application/pdf" }));
+    const now = Date.now();
+    await ctx.db.insert("admissionsDocuments", { schoolId: f.schoolId, applicationId: application.applicationId, requirementId, category: "medical", documentKey: "opaque-sensitive-document", storageId: sensitiveStorageId, fileName: "medical.pdf", mimeType: "application/pdf", byteSize: 9, sha256: "sensitive-digest", version: 1, state: "uploaded", sensitivity: "highly_sensitive", uploadedByGuardianId: storedApplication.guardianId, retentionHold: false, createdAt: now, updatedAt: now });
+  });
+  await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "staff-detail-submit", signerName: "Musa Bello", signerRelationship: "Father", declarationAccepted: true });
+  const basic = await f.limited.query(workflowRef, args);
+  expect(basic.fieldKeys).toEqual(["profile", "primaryContact", "requestedEntryLabel", "reason", "medical-note"]);
+  expect(basic.questions.map((q: { fieldKey: string }) => q.fieldKey)).toEqual(["reason", "medical-note"]);
+  expect(basic.requirements).toEqual([]);
+  const request = { ...args, fieldKeys: ["support"], requirementIds: [], reasonCode: "CHECK", guardianMessage: "Please clarify." };
+  await expect(f.freshStaff.mutation(requestChangesRef, request)).rejects.toThrow("Correction field");
+  await expect(f.freshStaff.mutation(requestChangesRef, { ...request, fieldKeys: [], requirementIds: [requirementId] })).rejects.toThrow("Correction requirement");
+  const { workflow, revealAuditId } = await f.freshStaff.mutation(revealSensitiveApplicationDetailRef, { ...args, reason: "Review support" });
+  expect(workflow.fieldKeys.includes("support")).toBe(answer === "Yes");
+  expect(workflow.requirements).toHaveLength(answer === "Yes" ? 1 : 0);
+  await expect(f.staff.mutation(requestChangesRef, { ...request, revealAuditId })).rejects.toThrow("Fresh authentication");
+  const result = f.freshStaff.mutation(requestChangesRef, { ...request, requirementIds: [requirementId], revealAuditId });
+  if (answer === "Yes") await expect(result).resolves.toBeNull();
+  else await expect(result).rejects.toThrow("Correction requirement");
+});
+
 it("returns separate immutable basic and audited sensitive staff detail without storage IDs", async () => {
   const f = await fixture();
   const { application } = await paidApplication(f, "staff-detail");
