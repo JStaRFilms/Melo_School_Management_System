@@ -37,7 +37,7 @@ School group `v2-qa-group`, with every module enabled on both branches:
 
 | Account | Access |
 | --- | --- |
-| `qa-v2-admin@v2qa.meloschool.test` | Group proprietor: all capabilities on both branches, including Agent Control activity |
+| `qa-v2-admin@v2qa.meloschool.test` | Group proprietor on both branches, including Agent Control activity. Separate North-only site view, private preview and evidence review grants. No site editing or publishing grant. |
 | `qa-v2-gate@v2qa.meloschool.test` | North only: `gate.scan`, `gate.reveal_contact` |
 | `qa-v2-ops@v2qa.meloschool.test` | North only: `ops.inventory.manage` |
 | `qa-v2-teacher@v2qa.meloschool.test` | North only: Classroom Teacher capabilities; teaches JSS 2 Gold Mathematics |
@@ -52,7 +52,11 @@ North Campus records for First Term:
 | Zainab Musa | No English Language score | Blocked | Unpaid: Hold |
 | Tunde Obi | None | None | No invoice: Cleared |
 
-It also creates a 100% fee clearance milestone, a JSS 2 Gold fee plan with three issued invoices and manual payment receipts, a pending purchase log for `/ops`, the active JSS 2 learning topic "Fractions and Ratios", a revoked Agent Control credential with one pending change set and its activity entries, and a generated portrait for every student.
+North Campus also has a private website draft with no publication or domain. In Admin, open School settings → Website as the North Campus admin to preview the draft and open the school name for review. Switch to South Campus to check the access denial.
+
+In the parent Portal, switch between Amara's released First Term and Second Term reports for 2026/2027. Under Payment history, the synthetic Paystack receipt shows ₦35,500 paid, a ₦500 portal service fee, and ₦35,000 applied to school fees. No money moved, no gateway was called, and online checkout stays disabled.
+
+The seed also creates a 100% fee clearance milestone, a JSS 2 Gold fee plan with three issued invoices and manual payment receipts, a pending purchase log for `/ops`, the active JSS 2 learning topic "Fractions and Ratios", a revoked Agent Control credential with one pending change set and its activity entries, and a generated portrait for every student.
 
 The Agent Control credential cannot authenticate. Its change set exists only so the Change Sets, Tokens and Activity tabs have data. Don't approve it.
 
@@ -63,4 +67,4 @@ python3 scripts/heavy-work.py -- pnpm --filter @school/convex exec vitest run \
   functions/academic/__tests__/v2QaFixtureSeed.integration.test.ts --pool=forks --poolOptions.forks.singleFork
 ```
 
-The suite covers the gate, Demo Academy non-interference, idempotent reruns, capability isolation per account, Gate statuses and portraits, mixed release readiness, parent report and payment visibility, and branch switching.
+The suite covers the gate, Demo Academy non-interference, idempotent reruns, capability isolation per account, Gate statuses and portraits, mixed release readiness, parent report and payment visibility across both terms, private website access, and branch switching.

@@ -67,7 +67,8 @@ const TRACKED: TableNames[] = [
   "classSubjects", "teacherAssignments", "families", "familyMembers", "students", "studentSubjectSelections", "assessmentRecords", "gradingBands",
   "feePlans", "studentInvoices", "ledgerEntries", "billingPayments", "feeClearancePolicies", "opsProcurementLogs", "knowledgeTopics",
   "agentMcpCredentials", "agentChangeSets", "issuedReportCards", "classResultPublications", "classResultReleaseWaves",
-  "classResultPublicationStudents", "auditEvents", "academicSessions", "academicTerms",
+  "classResultPublicationStudents", "auditEvents", "academicSessions", "academicTerms", "paymentAllocations",
+  "schoolCapabilityGrants", "schoolSiteProfiles", "schoolSiteRevisions", "schoolSiteAuditEvents",
 ];
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -167,7 +168,7 @@ describe("V2 QA fixture seed", () => {
     const inspectedBefore = await t.action(inspect, gateArgs);
 
     const first = await t.action(seed, { ...gateArgs, fixturePassword: password });
-    expect(first).toMatchObject({ students: 5, issuedReportCards: 2, releasedReportCards: 1, accountEmails: Object.values(V2QA_ACCOUNTS).map((a) => a.email) });
+    expect(first).toMatchObject({ students: 5, issuedReportCards: 3, releasedReportCards: 2, accountEmails: Object.values(V2QA_ACCOUNTS).map((a) => a.email) });
     expect(JSON.stringify(first)).not.toContain(password);
     const afterFirst = await counts(t);
     const second = await t.action(seed, { ...gateArgs, fixturePassword: password });
@@ -202,6 +203,22 @@ describe("V2 QA fixture seed", () => {
     expect(await access("admin", southSchoolId)).toEqual([...CAPABILITY_CATALOG].sort());
     expect(await access("parent", northSchoolId)).toEqual([]);
     expect(await access("gate", southSchoolId)).not.toBeInstanceOf(Array);
+
+    const sites = api.functions.sites;
+    const siteScope = { schoolId: northSchoolId };
+    const siteAdmin = as(t, "admin");
+    const site = await siteAdmin.action(sites.management.schoolView, siteScope);
+    expect(site).toMatchObject({
+      canPreview: true, canReview: true, canEdit: false, canPublish: false, canPublishSensitive: false,
+      profile: { status: "draft" }, draft: { version: 1 }, publications: [], domains: [],
+    });
+    expect(site.profile?.publishedRevisionId).toBeUndefined();
+    const preview = await siteAdmin.action(sites.content.previewDraft, siteScope);
+    expect(preview.fields).toContainEqual({ fieldId: "school_name", value: { kind: "text", value: "V2 QA North Campus" } });
+    const candidate = await siteAdmin.action(sites.evidence.getFieldCandidate, { ...siteScope, fieldId: "school_name" });
+    expect(candidate.evidenceClass).toBe("identity");
+    await expect(as(t, "teacher").action(sites.management.schoolView, siteScope)).rejects.toThrow("Site settings access denied");
+    await expect(siteAdmin.action(sites.management.schoolView, { schoolId: southSchoolId })).rejects.toThrow("Site settings access denied");
 
     // Branch switching swaps the class list.
     const classNames = async (schoolId: Id<"schools">) => (await as(t, "admin").query(api.functions.academic.academicSetup.listClasses, { schoolId })).map((row) => row.name).sort();
@@ -242,7 +259,21 @@ describe("V2 QA fixture seed", () => {
     const topics = await parent.query(api.functions.academic.lessonKnowledgePortal.getPortalTopicIndexData, { studentId: amara });
     expect(topics.topics.map((topic) => topic.title)).toEqual(["Fractions and Ratios"]);
     const billing = await parent.query(api.functions.portal.getBillingData, { studentId: amara });
-    expect(billing.payments.length).toBeGreaterThan(0);
+    const secondTerm = await t.run(ctx => ctx.db.query("academicTerms")
+      .withIndex("by_school_and_start_date", q => q.eq("schoolId", northSchoolId).eq("startDate", Date.parse("2027-01-11T09:00:00Z"))).unique());
+    if (!secondTerm) throw new Error("Missing second fixture term");
+    const secondArgs = { studentId: amara, sessionId: secondTerm.sessionId, termId: secondTerm._id };
+    const secondReports = await parent.query(api.functions.portalResultViews.getReleasedTermReportCards, secondArgs);
+    expect(secondReports.fullTerm).not.toBeNull();
+    const workspace = await parent.query(api.functions.portal.getWorkspaceData, secondArgs);
+    expect(workspace.history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sessionName: "2026/2027", termName: "Second Term" }),
+      expect.objectContaining({ sessionName: "2026/2027", termName: "First Term" }),
+    ]));
+    expect(billing.payments).toContainEqual(expect.objectContaining({
+      invoiceNumber: "V2QA-N-2026-2-001", provider: "paystack", paymentMethod: "online",
+      routingMode: "mode_b_split", grossAmountKobo: 3_550_000, portalServiceFeeKobo: 50_000, amountApplied: 35_000,
+    }));
     await expect(parent.query(api.functions.portalResultViews.getReleasedTermReportCards, { studentId: tunde, sessionId, termId }))
       .resolves.toMatchObject({ fullTerm: null });
     await expect(parent.query(api.functions.portalResultViews.getReleasedTermReportCards, { studentId: chidi, sessionId, termId })).rejects.toThrow();

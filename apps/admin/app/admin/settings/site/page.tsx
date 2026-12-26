@@ -6,6 +6,7 @@ import { appToast } from "@school/shared/toast";
 
 import { useEffect, useState } from "react";
 import { useAction, useConvex, useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { copyableAdminLogo } from "@/site-logo-copy";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -22,6 +23,28 @@ const input = workspaceInputClass;
 const button = workspaceControlClass;
 const empty: SiteContentV1 = { fields: [], routeSeo: [] };
 type View = Awaited<ReturnType<ReturnType<typeof useAction<typeof sites.management.schoolView>>>>;
+
+function siteErrorKind(error: unknown) {
+  const message = error instanceof ConvexError && typeof error.data === "string"
+    ? error.data : error instanceof Error ? error.message : "";
+  if (/\b(?:Site settings access denied|Not found or access denied)\b/.test(message)) return "denied";
+  if (/\bDRAFT_VERSION_CONFLICT\b/.test(message)) return "conflict";
+  return "unknown";
+}
+
+function actionErrorMessage(error: unknown) {
+  const kind = siteErrorKind(error);
+  if (kind === "denied") return "You don't have permission to do this for this school.";
+  if (kind === "conflict") return "Someone else changed this draft. Your edits are still here. Copy them before reloading.";
+  switch (error instanceof Error ? error.message : "") {
+    case "No accessible Admin logo for this school": return "No accessible Admin logo for this school.";
+    case "Image upload denied": return "The image couldn't be uploaded. Check the file and try again.";
+    case "Choose a future expiry within 366 days": return "Choose an expiry date within the next 366 days.";
+    case "Select the actual authorization source": return "Select the authorization source.";
+    case "Select child classification before approval": return "Select a child classification before approving.";
+    default: return "We couldn't complete this action. Check the current status before trying again.";
+  }
+}
 
 export default function SiteSettingsPage() {
   const { workspaceAccess } = useAuth();
@@ -47,6 +70,8 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
   const [content, setContent] = useState<SiteContentV1>(empty);
   const [version, setVersion] = useState(0);
   const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState<"denied" | "failed" | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [draftPreview, setDraftPreview] = useState<PreviewSiteV1 | null>(null);
@@ -70,10 +95,21 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
     setView(result);
     if (replace) { setContent(result.draft?.content ?? empty); setVersion(result.draft?.version ?? 0); setDirty(false); }
   }
-  useEffect(() => { let alive = true; read({ schoolId }).then(result => { if (alive) { setView(result); setContent(result.draft?.content ?? empty); setVersion(result.draft?.version ?? 0); } }).catch(e => { if (alive) setError(String(e)); }); return () => { alive = false; }; }, [read, schoolId]);
+  useEffect(() => {
+    let alive = true;
+    read({ schoolId }).then(result => {
+      if (!alive) return;
+      setView(result);
+      setContent(result.draft?.content ?? empty);
+      setVersion(result.draft?.version ?? 0);
+    }).catch((error: unknown) => {
+      if (alive) setLoadError(siteErrorKind(error) === "denied" ? "denied" : "failed");
+    });
+    return () => { alive = false; };
+  }, [read, schoolId, loadAttempt]);
   async function run(fn: () => Promise<unknown>, reload = true) {
     setBusy(true); setError("");
-    try { await fn(); if (reload) await load(); } catch (e) { setError(e instanceof Error ? e.message : "Operation denied"); } finally { setBusy(false); }
+    try { await fn(); if (reload) await load(); } catch (error) { setError(actionErrorMessage(error)); } finally { setBusy(false); }
   }
   const manifest = view?.profile ? siteManifest(view.profile.rendererKey ?? "", view.profile.rendererSchemaVersion ?? "") : null;
   function textField(fieldId: string, value: string) {
@@ -87,13 +123,29 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
     return result.assetId;
   }
   const needsSensitive = !!manifest && (content.fields.some(f => f.value.kind === "asset_ref" || manifest.fields.find(def => def.fieldId === f.fieldId)?.evidence === "sensitive_public") || content.routeSeo.some(seo => seo.shareAssetId));
-  if (!view) return <p role="status">Loading private site settings… {error}</p>;
+  if (!view) return <main className={workspaceContentClass}>
+    <PageHeader tone="first-bell" eyebrow="School settings / Website" title="School website" />
+    <SettingsNavigationTabs />
+    {!loadError ? <p role="status">Loading private site settings…</p> : (
+      <WorkspacePanel compact title="Site settings unavailable">
+        <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
+          <p role="alert">{loadError === "denied"
+            ? "Site settings access is not granted for your account at this school."
+            : "We couldn't load the site settings. Please try again."}</p>
+          {loadError === "failed" && <button className={button} onClick={() => {
+            setLoadError(null);
+            setLoadAttempt(attempt => attempt + 1);
+          }}>Retry</button>}
+        </div>
+      </WorkspacePanel>
+    )}
+  </main>;
   return <main className={workspaceContentClass}>
     <PageHeader tone="first-bell" eyebrow="School settings / Website" title="School website"
       description="Edit a private draft. Saving here does not update the public website or sync Static Sites." />
     <SettingsNavigationTabs />
     <p>Managed site settings are private. Drafts never update the published site. Reviewers must record the actual authorization source before approval.</p>
-    {error && <p role="alert" className="text-status-error-fg">{error} {error.includes("DRAFT_VERSION_CONFLICT") && "Your edits are still here. Copy them before reloading; do not overwrite another editor's changes."}</p>}
+    {error && <p role="alert" className="text-status-error-fg">{error}</p>}
     {!manifest ? <p role="alert">No managed renderer is provisioned. Ask a platform operator to provision an approved renderer. This school cannot choose or change it.</p> : <>
       <p>Renderer: {manifest.rendererKey} / {manifest.schemaVersion}. Status: {view.profile?.status}.{view.canEdit ? ` Draft version: ${version}. ${dirty ? "Unsaved changes" : "Saved view"}.` : ""}</p>
       <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">

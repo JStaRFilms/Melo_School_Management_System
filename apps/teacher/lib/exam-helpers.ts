@@ -1,4 +1,4 @@
-import { resolveGradeColor, round, type SessionScoringPolicy } from "@school/shared/exam-recording";
+import { round, type SessionScoringPolicy } from "@school/shared/exam-recording";
 import type { ExamInputMode } from "@school/shared";
 import {
 examScaledScore as computeExamScaledScore,
@@ -121,7 +121,7 @@ export function computeDerivedValues(
       examScaledScore: scaled,
       total: totalVal,
       gradeLetter: gradeInfo.gradeLetter,
-      gradeColor: resolveGradeColor(gradeInfo.gradeLetter, gradingBands),
+      gradeColor: gradeInfo.colorHex,
       remark: gradeInfo.remark,
     };
   } catch {

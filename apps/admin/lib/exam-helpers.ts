@@ -1,4 +1,4 @@
-import { resolveGradeColor, round, type SessionScoringPolicy } from "@school/shared/exam-recording";
+import { round, type SessionScoringPolicy } from "@school/shared/exam-recording";
 import { FACTORY_DEFAULT_GRADING_BANDS, isGradeHex } from "@school/shared/exam-recording";
 import type { ExamInputMode, GradingBand } from "../../../packages/shared/src/exam-recording";
 import {
@@ -70,6 +70,7 @@ export function computeDerivedValues(
 
   let gradeLetter: string | null = null;
   let remark: string | null = null;
+  let gradeColor: string | undefined;
 
   if (gradingBands.length > 0) {
     try {
@@ -78,7 +79,7 @@ export function computeDerivedValues(
         minScore: b.minScore,
         maxScore: b.maxScore,
         gradeLetter: b.gradeLetter,
-    colorHex: b.colorHex ?? b.color,
+        colorHex: b.colorHex ?? b.color,
         remark: b.remark,
         isActive: b.isActive,
         createdAt: b.createdAt,
@@ -87,6 +88,7 @@ export function computeDerivedValues(
       }));
       const result = deriveGradeAndRemark(totalValue, bands);
       gradeLetter = result.gradeLetter;
+      gradeColor = result.colorHex;
       remark = result.remark;
     } catch {
       gradeLetter = null;
@@ -98,7 +100,7 @@ export function computeDerivedValues(
     examScaledScore: scaled,
     total: totalValue,
     gradeLetter,
-    gradeColor: resolveGradeColor(gradeLetter, gradingBands),
+    gradeColor,
     remark,
   };
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { gradeBadgeColors } from "@school/shared/theme";
+import { GradeBadge } from "@school/ui";
 import Link from "next/link";
 import { ScoreNumberInput } from "@school/shared/drafts";
 import type { ExamInputMode } from "@school/shared";
@@ -183,10 +185,7 @@ export function AdminRosterGridRow({
         {derived.total !== null ? derived.total.toFixed(2) : "--"}
       </td>
       <td className="text-center">
-        <span className="inline-flex items-center gap-1 font-extrabold">
-          {derived.gradeLetter && <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: derived.gradeColor }} />}
-          {derived.gradeLetter ?? "--"}
-        </span>
+        <GradeBadge letter={derived.gradeLetter} colors={gradeBadgeColors(derived.gradeColor)} />
       </td>
     </tr>
   );

@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { appToast } from "@school/shared/toast";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
 import SiteSettingsPage from "../app/admin/settings/site/page";
 vi.mock("@school/shared/toast", () => ({ appToast: { success: vi.fn() } }));
 
@@ -16,6 +17,33 @@ vi.mock("convex/react", () => ({
 }));
 beforeEach(() => { vi.clearAllMocks(); });
 const view = {canEdit:true,canReview:true,canPublish:true,canPublishSensitive:true,canPreview:true,canRevert:true,canRequestDomain:true,profile:{rendererKey:"school-core-synthetic-v1",rendererSchemaVersion:"1",status:"draft"},draft:{version:1,content:{fields:[{fieldId:"school_name",value:{kind:"text",value:"Fictional School"}},{fieldId:"intro",value:{kind:"text",value:"Welcome"}}],routeSeo:[]}},assets:[],domains:[],publications:[]};
+function convexFailure(message: string) {
+  return new Error(`[CONVEX A(functions/sites/management:schoolView)] [Request ID: synthetic] Server Error\nUncaught Error: ${message}\n    at handler (../functions/sites/management.ts:48:57)`);
+}
+
+it.each([convexFailure("Site settings access denied"), new ConvexError("Site settings access denied")])(
+  "replaces loading with a plain access denial (%#)", async (failure) => {
+    mocks.read.mockRejectedValue(failure);
+    const { container } = render(<SiteSettingsPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading private site settings");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Site settings access is not granted for your account at this school.");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/\[CONVEX|Request ID|management\.ts/);
+  },
+);
+
+it("retries a failed load without exposing diagnostic details", async () => {
+  mocks.read.mockRejectedValueOnce(convexFailure("Temporary failure")).mockResolvedValue(view);
+  const { container } = render(<SiteSettingsPage />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't load the site settings.");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/\[CONVEX|Request ID|management\.ts|Temporary failure/);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("button", { name: "Save draft" })).toBeVisible();
+  expect(mocks.read).toHaveBeenCalledTimes(2);
+});
+
 it("renders revert-only history without draft fields, private assets or unrelated domain controls", async () => {
   mocks.read.mockResolvedValue({...view,canEdit:false,canReview:false,canPublish:false,canPreview:false,canRequestDomain:false,draft:null,assets:[],domains:[],publications:[{id:"publishedSynthetic01",revisionNumber:1,current:true,publishedAt:Date.now()}]});
   mocks.revert.mockResolvedValue({draftId:"privateClone01"});
@@ -156,13 +184,15 @@ it("uses the returned publish version for the next intentional save", async () =
 });
 it("keeps a typed synthetic draft on version conflict without silently publishing", async () => {
   mocks.read.mockResolvedValue(view);
-  mocks.save.mockRejectedValue(new Error("DRAFT_VERSION_CONFLICT"));
+  mocks.save.mockRejectedValue(convexFailure("DRAFT_VERSION_CONFLICT"));
   render(<SiteSettingsPage />);
   const intro = await screen.findByLabelText("Introduction (required)");
   fireEvent.change(intro,{target:{value:"New fictional introduction"}});
   fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({schoolId:"schoolSynthetic01",expectedDraftVersion:1,content:expect.objectContaining({fields:expect.arrayContaining([{fieldId:"intro",value:{kind:"text",value:"New fictional introduction"}}])})})));
-  expect(await screen.findByRole("alert")).toHaveTextContent("DRAFT_VERSION_CONFLICT");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Your edits are still here.");
+  expect(alert).not.toHaveTextContent(/\[CONVEX|Request ID|management\.ts|DRAFT_VERSION_CONFLICT/);
   expect(intro).toHaveValue("New fictional introduction");
   expect(screen.getByRole("button",{name:"Publish saved draft"})).toBeDisabled();
 });
