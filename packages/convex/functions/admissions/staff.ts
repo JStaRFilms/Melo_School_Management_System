@@ -223,6 +223,31 @@ function signedAnswers(fields: Doc<"admissionsFormFields">[], items: Doc<"admiss
   return answers;
 }
 
+function privateConditionChecker(fields: Doc<"admissionsFormFields">[], items: Doc<"admissionsSubmissionSnapshotItems">[]) {
+  const privateKeys = new Set(fields.filter(field => isSensitiveDataClass(field.dataClass)).map(field => field.fieldKey));
+  for (const item of items) {
+    if (item.kind === "answer" && isSensitiveDataClass(item.dataClass)) privateKeys.add(item.itemKey.slice("answer:".length));
+  }
+  const controllers = new Map(fields.map(field => [field.fieldKey, field.requiredMode === "conditional" ? parseCondition(field.conditionalRuleJson)?.fieldKey : undefined]));
+  return (rule: string | undefined) => {
+    const seen = new Set<string>();
+    let key = parseCondition(rule)?.fieldKey;
+    while (key) {
+      if (privateKeys.has(key) || seen.has(key) || !controllers.has(key)) return true;
+      seen.add(key);
+      key = controllers.get(key);
+    }
+    return false;
+  };
+}
+
+async function validReveal(ctx: QueryCtx, application: Doc<"admissionsApplications">, userId: Id<"users">, id: Id<"admissionsAuditEvents">) {
+  const audit = await ctx.db.get(id);
+  return audit?.schoolId === application.schoolId && audit.actorUserId === userId && audit.applicationId === application._id &&
+    audit.action === "application.reveal_sensitive" && audit.outcome === "success" && Boolean(audit.metadataJson &&
+    parseSnapshotObject(audit.metadataJson, "Reveal audit").revision === application.currentRevision);
+}
+
 // Staff can only reopen items that applied to this signed revision, not a mutable draft.
 async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsApplications">, revealed = false) {
   const snapshotId = application.latestSnapshotId;
@@ -230,8 +255,7 @@ async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsAppl
     ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(101),
     ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(31),
   ]);
-  const privateKeys = new Set(fields.filter(field => isSensitiveDataClass(field.dataClass)).map(field => field.fieldKey));
-  let answers = new Map<string, unknown>();
+  let signedItems: Doc<"admissionsSubmissionSnapshotItems">[] = [];
   if (snapshotId && [...fields, ...requirements].some(item => item.requiredMode === "conditional")) {
     const [snapshot, items] = await Promise.all([
       ctx.db.get(snapshotId),
@@ -240,25 +264,12 @@ async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsAppl
     if (!snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== application.schoolId || items.length > 203) {
       throw new ConvexError("Application correction evidence is unavailable");
     }
-    for (const item of items) {
-      if (item.kind === "answer" && isSensitiveDataClass(item.dataClass)) privateKeys.add(item.itemKey.slice("answer:".length));
-    }
-    answers = signedAnswers(fields, items);
+    signedItems = items;
   }
-  // Applicability itself can disclose a private answer, even through nested follow-ups.
-  const controllers = new Map(fields.map(field => [field.fieldKey, field.requiredMode === "conditional" ? parseCondition(field.conditionalRuleJson)?.fieldKey : undefined]));
+  const answers = signedAnswers(fields, signedItems);
+  const isPrivate = privateConditionChecker(fields, signedItems);
   function applicable(rule: string | undefined) {
-    if (!snapshotId) return false;
-    if (!revealed) {
-      const seen = new Set<string>();
-      let key = parseCondition(rule)?.fieldKey;
-      while (key) {
-        if (privateKeys.has(key) || seen.has(key) || !controllers.has(key)) return false;
-        seen.add(key);
-        key = controllers.get(key);
-      }
-    }
-    return conditionMatches(rule, answers);
+    return snapshotId && (revealed || !isPrivate(rule)) && conditionMatches(rule, answers);
   }
   const questions = fields
     .filter(field => field.status === "active" && (field.requiredMode !== "conditional" || applicable(field.conditionalRuleJson)))
@@ -407,7 +418,7 @@ async function appendDecision(ctx: MutationCtx, args: {
   return { decisionId, version, now, previous };
 }
 
-async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application: Doc<"admissionsApplications">) {
+async function computeDecisionReadiness(ctx: QueryCtx, application: Doc<"admissionsApplications">, revealAuditId?: Id<"admissionsAuditEvents">) {
   if (!application.latestSnapshotId) return { ready: false, acceptanceReady: false, blockers: ["CURRENT_SNAPSHOT_UNAVAILABLE"] };
   const snapshotId = application.latestSnapshotId;
   const [snapshot, fields, requirements, documents, items, entrance, interview] = await Promise.all([
@@ -421,6 +432,14 @@ async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application
   ]);
   if (!snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== application.schoolId || fields.length > 100 || requirements.length > 30 || documents.length > 100 || items.length > 203) {
     return { ready: false, acceptanceReady: false, blockers: ["READINESS_EVIDENCE_UNAVAILABLE"] };
+  }
+  // Even the ready flags disclose whether a private requirement applied.
+  const isPrivate = privateConditionChecker(fields, items);
+  if (requirements.some(item => item.requiredMode === "conditional" && isPrivate(item.conditionJson))) {
+    const hidden = { ready: false, acceptanceReady: false, blockers: ["SENSITIVE_REVIEW_REQUIRED"] };
+    if (!revealAuditId || !await hasFreshAuthentication(ctx)) return hidden;
+    const reviewer = await requireAdmissionsStaff(ctx, application.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
+    if (!await validReveal(ctx, application, reviewer.userId, revealAuditId)) return hidden;
   }
   const blockers: string[] = [];
   if (application.financialHoldAt !== undefined) blockers.push("FINANCIAL_HOLD");
@@ -449,7 +468,7 @@ async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application
 }
 
 export const getLatestReviewState = query({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), evaluationLimit: v.optional(v.number()) },
+  args: { revealAuditId: v.optional(v.id("admissionsAuditEvents")), schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), evaluationLimit: v.optional(v.number()) },
   returns: v.object({
     decision: v.union(v.null(), v.object({ decisionId: v.id("admissionsDecisions"), snapshotId: v.union(v.id("admissionsSubmissionSnapshots"), v.null()), version: v.number(), state: admissionsDecisionStateValidator, reasonCode: v.union(v.string(), v.null()), guardianMessage: v.union(v.string(), v.null()), decidedAt: v.number() })),
     evaluations: v.array(v.object({ evaluationId: v.id("admissionsEvaluations"), type: v.union(v.literal("entrance_assessment"), v.literal("interview")), state: v.union(v.literal("scheduled"), v.literal("completed"), v.literal("cancelled")), scheduledAt: v.union(v.number(), v.null()), completedAt: v.union(v.number(), v.null()), resultCode: v.union(v.string(), v.null()), score: v.union(v.number(), v.null()), version: v.number() })),
@@ -464,7 +483,7 @@ export const getLatestReviewState = query({
       latestDecision(ctx, application._id),
       ctx.db.query("admissionsEvaluations").withIndex("by_application_and_type_and_version", (q) => q.eq("applicationId", application._id).eq("type", "entrance_assessment")).order("desc").take(limit),
       ctx.db.query("admissionsEvaluations").withIndex("by_application_and_type_and_version", (q) => q.eq("applicationId", application._id).eq("type", "interview")).order("desc").take(limit),
-      computeDecisionReadiness(ctx, application),
+      computeDecisionReadiness(ctx, application, args.revealAuditId),
     ]);
     const evaluations = [...entranceEvaluations, ...interviewEvaluations].sort((a, b) => b._creationTime - a._creationTime).slice(0, limit);
     return {
@@ -539,7 +558,7 @@ export const recordEvaluation = mutation({
 });
 
 export const markReadyForDecision = mutation({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
+  args: { revealAuditId: v.optional(v.id("admissionsAuditEvents")), schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
   returns: v.object({ decisionId: v.id("admissionsDecisions"), version: v.number() }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.documents.review"]);
@@ -547,7 +566,7 @@ export const markReadyForDecision = mutation({
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
     const current = application.currentDecisionId ? await ctx.db.get(application.currentDecisionId) : null;
     if (application.state !== "under_review" || !application.latestSnapshotId || !current || current.state !== "in_evaluation" || (current.snapshotId !== undefined && current.snapshotId !== application.latestSnapshotId)) throw new ConvexError("Application is not in evaluation for its current snapshot");
-    const readiness = await computeDecisionReadiness(ctx, application);
+    const readiness = await computeDecisionReadiness(ctx, application, args.revealAuditId);
     if (!readiness.ready) throw new ConvexError(`Application is not ready for a decision: ${readiness.blockers.join(", ")}`);
     const appended = await appendDecision(ctx, { schoolId: args.schoolId, applicationId: application._id, snapshotId: application.latestSnapshotId, state: "ready_for_decision", actorUserId: actor.userId });
     await ctx.db.patch(application._id, { currentDecisionId: appended.decisionId, updatedAt: appended.now });
@@ -618,10 +637,7 @@ export const requestChanges = mutation({
     if (args.revealAuditId) {
       await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
       if (!await hasFreshAuthentication(ctx)) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to review sensitive corrections");
-      const audit = await ctx.db.get(args.revealAuditId);
-      if (!audit || audit.schoolId !== args.schoolId || audit.actorUserId !== actor.userId || audit.applicationId !== application._id ||
-          audit.action !== "application.reveal_sensitive" || audit.outcome !== "success" || !audit.metadataJson ||
-          parseSnapshotObject(audit.metadataJson, "Reveal audit").revision !== application.currentRevision) {
+      if (!await validReveal(ctx, application, actor.userId, args.revealAuditId)) {
         admissionsError("NOT_FOUND_OR_DENIED", "Reveal sensitive details for this revision first");
       }
     }
@@ -735,7 +751,7 @@ export const consumeDocumentAccessGrant = internalMutation({
 });
 
 export const recordDecision = mutation({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), state: v.union(v.literal("waitlisted"), v.literal("accepted"), v.literal("rejected")), reasonCode: v.string(), guardianMessage: v.string(), rationale: v.optional(v.string()) },
+  args: { revealAuditId: v.optional(v.id("admissionsAuditEvents")), schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), state: v.union(v.literal("waitlisted"), v.literal("accepted"), v.literal("rejected")), reasonCode: v.string(), guardianMessage: v.string(), rationale: v.optional(v.string()) },
   returns: v.object({ decisionId: v.id("admissionsDecisions"), version: v.number(), replayed: v.boolean() }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.decisions.record"]);
@@ -752,7 +768,7 @@ export const recordDecision = mutation({
       ? args.state === "waitlisted" || args.state === "accepted" || args.state === "rejected"
       : current?.state === "waitlisted" && (args.state === "accepted" || args.state === "rejected");
     if (!current || application.state !== expectedApplicationState || !legal || (current.snapshotId !== undefined && current.snapshotId !== application.latestSnapshotId)) throw new ConvexError("Decision transition is not allowed for the current snapshot");
-    const readiness = await computeDecisionReadiness(ctx, application);
+    const readiness = await computeDecisionReadiness(ctx, application, args.revealAuditId);
     if (!readiness.ready) throw new ConvexError(`Application is not ready for a decision: ${readiness.blockers.join(", ")}`);
     if (args.state === "accepted" && !readiness.acceptanceReady) throw new ConvexError("Required documents must be accepted before an acceptance decision");
     const appended = await appendDecision(ctx, { schoolId: args.schoolId, applicationId: application._id, snapshotId: application.latestSnapshotId, state: args.state, actorUserId: actor.userId, reasonCode, guardianMessage, rationale: args.rationale });

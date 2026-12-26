@@ -61,15 +61,16 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
   const resolved = useQuery(resolveApplicationByPublicIdRef, schoolId ? { schoolId, publicId } : "skip");
   const detail = useQuery(getApplicationDetailRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const basicWorkflow = useQuery(getApplicationWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId } : "skip");
-  const decisionWorkflow = useQuery(getDecisionWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId, evaluationLimit: 20 } : "skip");
+  const [revealed, setSensitive] = useState<Awaited<ReturnType<typeof reveal>> | null>(null);
+  const sensitive = canSensitive && revealed && revealed.context.snapshotId === detail?.context.snapshotId ? revealed : null;
+  const workflow = sensitive?.workflow ?? basicWorkflow;
+  const decisionWorkflow = useQuery(getDecisionWorkflowRef, schoolId && resolved ? { schoolId, applicationId: resolved.applicationId, evaluationLimit: 20, revealAuditId: sensitive?.revealAuditId } : "skip");
   const canConvert = canManage && canDecide;
   const conversionWorkflow = useQuery(getConversionWorkflowRef, schoolId && resolved && canConvert ? { schoolId, applicationId: resolved.applicationId } : "skip");
   const selectedConversionClass = conversionWorkflow?.classes.find((item) => item.classId === classId);
   const admissionNumbering = useQuery(getAdmissionNumberPolicyRef, schoolId && selectedConversionClass ? { schoolId, level: selectedConversionClass.level } : "skip");
   const reveal = useMutation(revealSensitiveApplicationDetailRef), requestChanges = useMutation(requestChangesRef), convert = useMutation(executeAcceptedConversionRef);
-  const [revealed, setSensitive] = useState<Awaited<ReturnType<typeof reveal>> | null>(null);
-  const sensitive = canSensitive && revealed && revealed.context.snapshotId === detail?.context.snapshotId ? revealed : null;
-  const workflow = sensitive?.workflow ?? basicWorkflow;
+
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedFields, setSelectedFields] = useState<string[]>([]), [selectedRequirements, setSelectedRequirements] = useState<Id<"admissionsDocumentRequirements">[]>([]);
@@ -105,7 +106,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
     {backToWaitlist ? "Back to waitlist" : "Back to application queue"}
   </Link>;
   if (resolved === null) return <main className={workspaceContentClass}><PageHeader tone="first-bell" title="Application unavailable" description="The reference was not found or is outside this school." actions={returnLink} /></main>;
-  if (!detail || !workflow || !decisionWorkflow || !resolved || !schoolId) return <main className={workspaceContentClass}><p role="status" className="text-sm text-ui-fg-muted">Loading application…</p></main>;
+  if (!detail || !basicWorkflow || !workflow || !decisionWorkflow || !resolved || !schoolId) return <main className={workspaceContentClass}><p role="status" className="text-sm text-ui-fg-muted">Loading application…</p></main>;
   const fieldLabel = (key: string) => {
     if (key === "profile") return "Child details (includes school history and emergency contact)";
     if (key === "primaryContact") return "Primary guardian details";
@@ -186,7 +187,7 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
         </WorkspacePanel>
       </div>
       <div className="min-w-0 space-y-3">
-        <DecisionWorkflowSection schoolId={schoolId} applicationId={resolved.applicationId} applicationState={detail.context.state} workflow={decisionWorkflow} canReviewDocuments={canReviewDocuments} canDecide={canDecide} canReopenFinalDecision={canManage && canDecide && conversionWorkflow !== undefined && conversionWorkflow.conversion?.state !== "succeeded"} onFeedback={setFeedback} />
+        <DecisionWorkflowSection schoolId={schoolId} applicationId={resolved.applicationId} applicationState={detail.context.state} workflow={decisionWorkflow} revealAuditId={sensitive?.revealAuditId} canReviewDocuments={canReviewDocuments} canDecide={canDecide} canReopenFinalDecision={canManage && canDecide && conversionWorkflow !== undefined && conversionWorkflow.conversion?.state !== "succeeded"} onFeedback={setFeedback} />
         {canReviewDocuments && ["submitted", "under_review"].includes(detail.context.state) ? (
   <WorkspacePanel compact title="Review status">
     <div className="space-y-3 border-t border-ui-border p-4">
@@ -214,10 +215,12 @@ export function ApplicationDetail({ publicId, returnTo }: { publicId: string; re
           onSubmit={(event) => {
             event.preventDefault();
             void run("Correction request", async () => {
+              const needsReveal = selectedFields.some(key => !basicWorkflow.fieldKeys.includes(key)) ||
+                selectedRequirements.some(id => !basicWorkflow.requirements.some(item => item.requirementId === id));
               await requestChanges({
                 schoolId,
                 applicationId: resolved.applicationId,
-                ...(sensitive ? { revealAuditId: sensitive.revealAuditId } : {}),
+                ...(needsReveal && sensitive ? { revealAuditId: sensitive.revealAuditId } : {}),
                 fieldKeys: selectedFields,
                 requirementIds: selectedRequirements,
                 reasonCode: correctionReason,

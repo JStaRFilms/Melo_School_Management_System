@@ -817,6 +817,8 @@ it.each(["Yes", "No"])("keeps sensitive-dependent correction options behind the 
     await ctx.db.insert("admissionsDocuments", { schoolId: f.schoolId, applicationId: application.applicationId, requirementId, category: "medical", documentKey: "opaque-sensitive-document", storageId: sensitiveStorageId, fileName: "medical.pdf", mimeType: "application/pdf", byteSize: 9, sha256: "sensitive-digest", version: 1, state: "uploaded", sensitivity: "highly_sensitive", uploadedByGuardianId: storedApplication.guardianId, retentionHold: false, createdAt: now, updatedAt: now });
   });
   await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "staff-detail-submit", signerName: "Musa Bello", signerRelationship: "Father", declarationAccepted: true });
+  const hidden = { ready: false, acceptanceReady: false, blockers: ["SENSITIVE_REVIEW_REQUIRED"] };
+  expect((await f.limited.query(reviewStateRef, args)).readiness).toEqual(hidden);
   const basic = await f.limited.query(workflowRef, args);
   expect(basic.fieldKeys).toEqual(["profile", "primaryContact", "requestedEntryLabel", "reason", "medical-note"]);
   expect(basic.questions.map((q: { fieldKey: string }) => q.fieldKey)).toEqual(["reason", "medical-note"]);
@@ -825,6 +827,10 @@ it.each(["Yes", "No"])("keeps sensitive-dependent correction options behind the 
   await expect(f.freshStaff.mutation(requestChangesRef, request)).rejects.toThrow("Correction field");
   await expect(f.freshStaff.mutation(requestChangesRef, { ...request, fieldKeys: [], requirementIds: [requirementId] })).rejects.toThrow("Correction requirement");
   const { workflow, revealAuditId } = await f.freshStaff.mutation(revealSensitiveApplicationDetailRef, { ...args, reason: "Review support" });
+  expect((await f.staff.query(reviewStateRef, { ...args, revealAuditId })).readiness).toEqual(hidden);
+  const { readiness } = await f.freshStaff.query(reviewStateRef, { ...args, revealAuditId });
+  expect(readiness.blockers).toEqual(answer === "Yes" ? ["DOCUMENT_REVIEW_PENDING:medical-report"] : []);
+  expect(readiness.ready).toBe(answer === "No");
   expect(workflow.fieldKeys.includes("support")).toBe(answer === "Yes");
   expect(workflow.requirements).toHaveLength(answer === "Yes" ? 1 : 0);
   await expect(f.staff.mutation(requestChangesRef, { ...request, revealAuditId })).rejects.toThrow("Fresh authentication");

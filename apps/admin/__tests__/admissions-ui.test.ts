@@ -101,19 +101,24 @@ describe("admin admissions campaign and retention UI contracts", () => {
     expect(screen.queryByRole("button", { name: "Review and record decision" })).not.toBeInTheDocument();
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
-  it("requests a single published answer without unlocking the child profile", async () => {
+  it("requests an ordinary answer after reveal without requiring fresh authentication", async () => {
+    capabilities = [...allCapabilities, "enrollment.applications.view_sensitive"];
+    const workflow = { fieldKeys: ["profile", "language"], questions: [{ fieldKey: "language", label: "Home language" }], requirements: [] };
+    mocks.mutate.mockResolvedValueOnce({ context: { snapshotId: "snapshot" }, answers: [], documents: [], workflow, revealAuditId: "audit" });
     mocks.query.mockImplementation((name: string, args: unknown) => {
       if (args === "skip") return undefined;
       if (name.endsWith(":resolveApplicationByPublicId")) return { applicationId: "app" };
       if (name.endsWith(":getApplicationDetail")) return {
-        context: { state: "submitted", submittedAt: 1, declarationAcceptedAt: 1 },
+        context: { state: "submitted", snapshotId: "snapshot", submittedAt: 1, declarationAcceptedAt: 1 },
         profile: { firstName: "Ada", lastName: "Ade", dateOfBirth: 1 },
         primaryContact: { fullName: "Parent", relationship: "Parent" }, answers: [], documents: [],
       };
-      if (name.endsWith(":getApplicationWorkflow")) return { fieldKeys: ["profile", "language"], questions: [{ fieldKey: "language", label: "Home language" }], requirements: [] };
+      if (name.endsWith(":getApplicationWorkflow")) return workflow;
       if (name.endsWith(":getLatestReviewState")) return { decision: null, evaluations: [], readiness: { ready: false, acceptanceReady: false, blockers: [] } };
     });
     render(createElement(ApplicationDetail, { publicId: "AP-A" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reveal sensitive details" }));
+    await screen.findByText("Sensitive details revealed");
     fireEvent.click(screen.getByRole("button", { name: "Request corrections" }));
     const dialog = within(screen.getByRole("dialog"));
     fireEvent.click(dialog.getByLabelText("Home language"));
@@ -121,6 +126,7 @@ describe("admin admissions campaign and retention UI contracts", () => {
     fireEvent.change(dialog.getByLabelText("Message to guardian"), { target: { value: "Please confirm the language." } });
     fireEvent.click(dialog.getByRole("button", { name: "Request corrections" }));
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({ fieldKeys: ["language"], requirementIds: [] })));
+    expect(mocks.mutate.mock.lastCall?.[0]).not.toHaveProperty("revealAuditId");
   });
   it("creates a usable campaign from guided defaults and keeps the editor open", async () => { render(createElement(AdmissionsDashboard)); fireEvent.click(screen.getByRole("button", { name: "New campaign" })); fireEvent.change(screen.getByLabelText("Programme name"), { target: { value: "Primary School" } }); fireEvent.change(screen.getByLabelText("Intake name"), { target: { value: "2027 Main Intake" } }); fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "5000" } }); expect(screen.getByText("primary-school")).toBeInTheDocument(); expect(screen.getByText("2027-main-intake")).toBeInTheDocument(); fireEvent.click(screen.getByRole("button", { name: "Save draft" })); await waitFor(() => expect(mocks.mutate).toHaveBeenCalled()); expect(screen.getByRole("heading", { name: "Set up an admissions campaign" })).toBeInTheDocument(); expect(screen.getByRole("status")).toHaveTextContent(/remains open/); });
   it("reorders questions without losing their content", () => { render(createElement(AdmissionsDashboard)); fireEvent.click(screen.getByRole("button", { name: "New campaign" })); fireEvent.click(screen.getByRole("button", { name: "Add question" })); fireEvent.click(screen.getByRole("button", { name: "Add question" })); const inputs = screen.getAllByLabelText("Question"); fireEvent.change(inputs[0], { target: { value: "First" } }); fireEvent.change(inputs[1], { target: { value: "Second" } }); fireEvent.click(screen.getAllByRole("button", { name: "Move question down" })[0]); expect(screen.getAllByLabelText("Question").map((element) => (element as HTMLInputElement).value)).toEqual(["Second", "First"]); });
