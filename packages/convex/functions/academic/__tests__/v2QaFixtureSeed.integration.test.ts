@@ -107,7 +107,8 @@ async function withDemoAcademy() {
   return { t, demoSchoolId: schoolId };
 }
 
-type TestConvex = ReturnType<typeof convexTest<typeof schema>>;
+const createTestConvex = () => convexTest(schema, modules);
+type TestConvex = ReturnType<typeof createTestConvex>;
 
 const counts = (t: TestConvex) => t.run(async (ctx) => {
   const result: Record<string, number> = {};
