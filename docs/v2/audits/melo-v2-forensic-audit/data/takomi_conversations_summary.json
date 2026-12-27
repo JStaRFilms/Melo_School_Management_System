@@ -1,0 +1,202 @@
+{
+  "thread_counts_by_scope": {
+    "v1_pre_v2": 42,
+    "v2_core": 305,
+    "v1_parallel_maintenance": 34,
+    "audit_excluded": 10
+  },
+  "message_counts_by_scope": {
+    "v1_pre_v2": {
+      "role_user": 149,
+      "user_automated_delegation": 84,
+      "role_assistant": 236,
+      "user_genuine_human": 65
+    },
+    "v2_core": {
+      "role_user": 1696,
+      "user_genuine_human": 702,
+      "role_assistant": 2211,
+      "user_automated_delegation": 994
+    },
+    "v1_parallel_maintenance": {
+      "role_user": 130,
+      "user_automated_delegation": 67,
+      "role_assistant": 182,
+      "user_genuine_human": 63
+    }
+  },
+  "human_v2_totals": {
+    "messages": 702,
+    "words": 47895,
+    "chars": 751339,
+    "est_prompt_tokens": 187852,
+    "attachments": 151,
+    "distinct_threads_with_human_msgs": 36
+  },
+  "runs_by_scope": {
+    "v1_pre_v2": 139,
+    "v2_core": 1453,
+    "v1_parallel_maintenance": 119
+  },
+  "runs_v2_by_status": {
+    "completed": 1325,
+    "interrupted": 20,
+    "failed": 88,
+    "rolled_back": 7,
+    "cancelled": 13
+  },
+  "runs_v2_by_provider": {
+    "antigravity_2": 295,
+    "antigravity": 244,
+    "codex": 23,
+    "takomi": 873,
+    "codex_2": 14,
+    "claudeAgent": 4
+  },
+  "subagents_by_scope": {
+    "v1_pre_v2": 32,
+    "v2_core": 271,
+    "v1_parallel_maintenance": 26
+  },
+  "subagents_v2_by_provider_origin": {
+    "codex|app_owned": 20,
+    "antigravity_2|app_owned": 9,
+    "antigravity|app_owned": 10,
+    "takomi|app_owned": 215,
+    "codex_2|app_owned": 12,
+    "antigravity|provider_native": 2,
+    "claudeAgent|app_owned": 3
+  },
+  "subagents_v2_by_status": {
+    "failed": 23,
+    "completed": 240,
+    "idle": 2,
+    "interrupted": 6
+  },
+  "handoffs_by_scope": {
+    "v2_core": 49,
+    "v1_pre_v2": 5,
+    "v1_parallel_maintenance": 4
+  },
+  "transfers_by_scope": {
+    "v2_core": 565,
+    "v1_pre_v2": 68,
+    "v1_parallel_maintenance": 48
+  },
+  "runtime_requests_by_scope": {
+    "v2_core": 32,
+    "v1_pre_v2": 20,
+    "v1_parallel_maintenance": 6
+  },
+  "runtime_requests_v2_by_kind_status": {
+    "user_input|resolved": 32
+  },
+  "turn_items_by_scope": {
+    "v2_core": {
+      "assistant_message|completed": 2211,
+      "checkpoint|completed": 1349,
+      "command_execution|completed": 17599,
+      "command_execution|failed": 1571,
+      "dynamic_tool|completed": 29886,
+      "dynamic_tool|interrupted": 6,
+      "file_change|completed": 6303,
+      "file_search|completed": 12,
+      "handoff|completed": 37,
+      "notification|completed": 384,
+      "reasoning|completed": 12876,
+      "subagent|completed": 240,
+      "todo_list|completed": 366,
+      "todo_list|running": 58,
+      "user_input_request|completed": 32,
+      "user_message|completed": 1302,
+      "system_notice|completed": 1373,
+      "command_execution|interrupted": 18,
+      "compaction|completed": 32,
+      "dynamic_tool|failed": 469,
+      "error|completed": 228,
+      "error|failed": 89,
+      "file_change|failed": 177,
+      "notification|interrupted": 2,
+      "run_interrupt_request|completed": 29,
+      "run_interrupt_result|interrupted": 22,
+      "secret_request|cancelled": 14,
+      "secret_request|completed": 17,
+      "subagent|failed": 23,
+      "subagent|idle": 2,
+      "subagent|interrupted": 6,
+      "user_message|cancelled": 1,
+      "compaction|failed": 1,
+      "user_message|pending": 2,
+      "assistant_message|cancelled": 2,
+      "web_search|completed": 8,
+      "file_change|running": 1,
+      "web_search|interrupted": 1
+    },
+    "v1_pre_v2": {
+      "assistant_message|completed": 236,
+      "checkpoint|completed": 130,
+      "command_execution|completed": 946,
+      "command_execution|failed": 74,
+      "dynamic_tool|completed": 1442,
+      "error|failed": 9,
+      "reasoning|completed": 794,
+      "user_message|completed": 107,
+      "dynamic_tool|failed": 31,
+      "dynamic_tool|interrupted": 3,
+      "file_change|completed": 690,
+      "file_change|failed": 12,
+      "handoff|completed": 5,
+      "notification|completed": 42,
+      "subagent|completed": 27,
+      "subagent|failed": 5,
+      "todo_list|completed": 6,
+      "todo_list|running": 15,
+      "user_input_request|completed": 14,
+      "file_search|completed": 9,
+      "secret_request|cancelled": 2,
+      "secret_request|completed": 3,
+      "system_notice|completed": 56,
+      "approval_request|completed": 5,
+      "error|completed": 2
+    },
+    "v1_parallel_maintenance": {
+      "assistant_message|completed": 182,
+      "checkpoint|completed": 112,
+      "command_execution|completed": 932,
+      "command_execution|failed": 126,
+      "dynamic_tool|completed": 1932,
+      "dynamic_tool|failed": 42,
+      "error|completed": 9,
+      "error|failed": 6,
+      "file_change|completed": 527,
+      "notification|completed": 35,
+      "reasoning|completed": 1048,
+      "subagent|completed": 22,
+      "subagent|failed": 4,
+      "system_notice|completed": 78,
+      "user_message|completed": 94,
+      "handoff|completed": 4,
+      "user_input_request|completed": 6,
+      "dynamic_tool|interrupted": 5,
+      "todo_list|completed": 9,
+      "todo_list|running": 18,
+      "file_change|failed": 19,
+      "compaction|completed": 1,
+      "secret_request|completed": 2
+    }
+  },
+  "plans_by_scope": {
+    "v2_core": {
+      "todo_list|active": 351,
+      "todo_list|completed": 205
+    },
+    "v1_pre_v2": {
+      "todo_list|active": 19,
+      "todo_list|completed": 12
+    },
+    "v1_parallel_maintenance": {
+      "todo_list|active": 32,
+      "todo_list|completed": 22
+    }
+  }
+}

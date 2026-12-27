@@ -1,0 +1,559 @@
+{
+  "human_message_totals": {
+    "frozen_rows": 702,
+    "exact_duplicates_removed": 10,
+    "unique_messages": 692,
+    "late_night_00_04_wat_msgs": 148,
+    "late_night_pct": 21.4,
+    "short_mechanical_nudges_or_approvals_le12w": 107,
+    "short_mechanical_pct": 15.5
+  },
+  "repeat_themes": {
+    "test_bloat_and_scope": {
+      "msgs": 158,
+      "pct_of_unique": 22.8,
+      "distinct_threads": 20,
+      "words": 21057,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Today I had a meeting with my team, right? In that meeting, we spoke about a lot of things, talking about the new trajectory that I plan on taking Melo to. It's"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Melo Admin Navigation Redesign",
+          "preview": "You are a Principal Product Designer & Information Architect helping me redesign the Admin Workspace for **Melo Schools (V2)** \u2014 a multi-tenant school operating"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "push to origin later when those subs get active youc an try again"
+        }
+      ]
+    },
+    "branch_and_deploy_rules": {
+      "msgs": 142,
+      "pct_of_unique": 20.5,
+      "distinct_threads": 18,
+      "words": 13404,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Today I had a meeting with my team, right? In that meeting, we spoke about a lot of things, talking about the new trajectory that I plan on taking Melo to. It's"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Melo Admin Navigation Redesign",
+          "preview": "You are a Principal Product Designer & Information Architect helping me redesign the Admin Workspace for **Melo Schools (V2)** \u2014 a multi-tenant school operating"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "I hope you pulled the latest from master/origin cuz I think there are some new things there.. continue work sha"
+        }
+      ]
+    },
+    "approval_and_merge": {
+      "msgs": 138,
+      "pct_of_unique": 19.9,
+      "distinct_threads": 15,
+      "words": 13626,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Parent Email Notification Workflow",
+          "preview": "I was thinking, the release stuff, not even just for the release stuff, can we have a proper workflow for sending parent emails? For example, maybe we add somet"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Immutable Ledger Backend Cutover",
+          "preview": "You do all this work. When you're done, then you run a sol loop and then you full stop. For the sol loop, use GPT-6.2 sol as the model with the Takumi harness. "
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Melo V2 Admin and Homepage UI",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/93f929c7-b1e3-4d5b-95b2-293932f64449/message%3Aprovider%3Api%3Anative-item%3Aprovider-tu"
+        }
+      ]
+    },
+    "qa_and_r2_evidence": {
+      "msgs": 88,
+      "pct_of_unique": 12.7,
+      "distinct_threads": 15,
+      "words": 8952,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Melo Admin Navigation Redesign",
+          "preview": "You are a Principal Product Designer & Information Architect helping me redesign the Admin Workspace for **Melo Schools (V2)** \u2014 a multi-tenant school operating"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Melo V2 Admin and Homepage UI",
+          "preview": "Alright so we have a serious task ahead $frontend-ui creative web dev skill Now the thing is that online normal times lmao the reason why I'm giving you this sk"
+        }
+      ]
+    },
+    "billing_mode_b_rules": {
+      "msgs": 82,
+      "pct_of_unique": 11.8,
+      "distinct_threads": 10,
+      "words": 11418,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Today I had a meeting with my team, right? In that meeting, we spoke about a lot of things, talking about the new trajectory that I plan on taking Melo to. It's"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Melo Admin Navigation Redesign",
+          "preview": "You are a Principal Product Designer & Information Architect helping me redesign the Admin Workspace for **Melo Schools (V2)** \u2014 a multi-tenant school operating"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Parent Email Notification Workflow",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0177819f-b3f2-4bd3-b33e-ed534e3e8848/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        }
+      ]
+    },
+    "doop_and_ui_slop": {
+      "msgs": 71,
+      "pct_of_unique": 10.3,
+      "distinct_threads": 9,
+      "words": 9574,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Melo Admin Navigation Redesign",
+          "preview": "You are a Principal Product Designer & Information Architect helping me redesign the Admin Workspace for **Melo Schools (V2)** \u2014 a multi-tenant school operating"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "will doop (paper/figma ulternative) work in this environment, or it only works on Windows?"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Install Doop and make sure it's working, then get back to me. Make a test site or something like a test something, I don't know."
+        }
+      ]
+    },
+    "provider_or_model_switch": {
+      "msgs": 66,
+      "pct_of_unique": 9.5,
+      "distinct_threads": 13,
+      "words": 9866,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Today I had a meeting with my team, right? In that meeting, we spoke about a lot of things, talking about the new trajectory that I plan on taking Melo to. It's"
+        },
+        {
+          "date": "2026-12-02",
+          "thread": "Investigate Teacher Site Access Errors",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/7e1ca2f1-7ac3-4bf7-b927-b37149e0104d/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Melo V2 Admin and Homepage UI",
+          "preview": "Alright so we have a serious task ahead $frontend-ui creative web dev skill Now the thing is that online normal times lmao the reason why I'm giving you this sk"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Immutable Ledger Backend Cutover",
+          "preview": "You do all this work. When you're done, then you run a sol loop and then you full stop. For the sol loop, use GPT-6.2 sol as the model with the Takumi harness. "
+        }
+      ]
+    },
+    "continue_stall_nudge": {
+      "msgs": 59,
+      "pct_of_unique": 8.5,
+      "distinct_threads": 11,
+      "words": 3527,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Today I had a meeting with my team, right? In that meeting, we spoke about a lot of things, talking about the new trajectory that I plan on taking Melo to. It's"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "I hope you pulled the latest from master/origin cuz I think there are some new things there.. continue work sha"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Parent Email Notification Workflow",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0177819f-b3f2-4bd3-b33e-ed534e3e8848/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-04",
+          "thread": "Route Registry PR Visual Evidence",
+          "preview": "I've kept it under /QA. Now continue the work that you're meant to do."
+        },
+        {
+          "date": "2026-12-04",
+          "thread": "Melo V2 Frontend BUILD",
+          "preview": "continue where you left off"
+        }
+      ]
+    },
+    "env_infisical_ram_ports": {
+      "msgs": 47,
+      "pct_of_unique": 6.8,
+      "distinct_threads": 11,
+      "words": 4528,
+      "samples": [
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "Today I had a meeting with my team, right? In that meeting, we spoke about a lot of things, talking about the new trajectory that I plan on taking Melo to. It's"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-11-29",
+          "thread": "Plan Melo\u2019s Next Architecture",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0b29b38a-c546-48db-8ec7-435258e8d39e/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Parent Email Notification Workflow",
+          "preview": "[Assistant quote](t3-citation://v1/523736d1-4feb-4a1f-b38b-47f78188c73e/0177819f-b3f2-4bd3-b33e-ed534e3e8848/message%3Aprovider%3Aantigravity%3Anative-item%3Apr"
+        },
+        {
+          "date": "2026-12-03",
+          "thread": "Build Canonical Route and Capability Registry",
+          "preview": "Open a new thread on the existing route-registry worktree and finish Full Stop."
+        }
+      ]
+    }
+  },
+  "wait_on_human_latency": {
+    "active_session_gaps_0.25_to_60m": {
+      "count": 510,
+      "total_hrs": 86.21,
+      "median_min": 5.2,
+      "mean_min": 10.1,
+      "p90_min": 28.1
+    },
+    "extended_blocks_1h_to_8h": {
+      "count": 78,
+      "total_hrs": 243.78,
+      "top_10": [
+        {
+          "mins": 432.5,
+          "date": "2026-12-21",
+          "thread": "Plan Melo\u2019s Next Architecture"
+        },
+        {
+          "mins": 421.5,
+          "date": "2026-12-16",
+          "thread": "Plan Melo\u2019s Next Architecture"
+        },
+        {
+          "mins": 416.9,
+          "date": "2026-12-14",
+          "thread": "Plan Melo\u2019s Next Architecture"
+        },
+        {
+          "mins": 414.9,
+          "date": "2026-12-09",
+          "thread": "Melo V2 Design Thread"
+        },
+        {
+          "mins": 410.4,
+          "date": "2026-12-14",
+          "thread": "Melo V2 Design Thread"
+        },
+        {
+          "mins": 396.5,
+          "date": "2026-12-04",
+          "thread": "Melo V2 Admin and Homepage UI"
+        },
+        {
+          "mins": 350.4,
+          "date": "2026-12-04",
+          "thread": "Melo route registry: Full Stop"
+        },
+        {
+          "mins": 349.9,
+          "date": "2026-12-04",
+          "thread": "Melo route registry: Full Stop"
+        },
+        {
+          "mins": 344.7,
+          "date": "2026-12-09",
+          "thread": "Plan Melo\u2019s Next Architecture"
+        },
+        {
+          "mins": 341.4,
+          "date": "2026-12-16",
+          "thread": "School Platform Revenue Growth Scenarios"
+        }
+      ]
+    },
+    "overnight_gaps_gt_8h_count": 29,
+    "agent_response_turnaround_min": {
+      "count": 596,
+      "median_min": 1.8,
+      "mean_min": 5.8,
+      "p90_min": 15.8
+    }
+  },
+  "top_human_threads_concentration": [
+    {
+      "thread_id": "0b29b38a-c546-48db-8ec7-435258e8d39e",
+      "title": "Plan Melo\u2019s Next Architecture",
+      "msgs": 337,
+      "share_pct": 48.7,
+      "words": 19113,
+      "active_chat_min_15m": 1262.1,
+      "runs": 653
+    },
+    {
+      "thread_id": "d769801a-8658-4b98-a3a7-e19c91f4a925",
+      "title": "Melo V2 Design: Website and Favicon",
+      "msgs": 66,
+      "share_pct": 9.5,
+      "words": 5394,
+      "active_chat_min_15m": 244.1,
+      "runs": 55
+    },
+    {
+      "thread_id": "409dc34b-0236-4d20-9a5f-7d224e13e01b",
+      "title": "Melo V2 Design Thread",
+      "msgs": 56,
+      "share_pct": 8.1,
+      "words": 5963,
+      "active_chat_min_15m": 140.1,
+      "runs": 89
+    },
+    {
+      "thread_id": "939b55bc-01a1-47d6-b566-200402d8753a",
+      "title": "Melo V2 Frontend BUILD",
+      "msgs": 55,
+      "share_pct": 7.9,
+      "words": 3530,
+      "active_chat_min_15m": 201.3,
+      "runs": 85
+    },
+    {
+      "thread_id": "ecdd7389-9cef-45e3-b5c7-3554fe7a14c5",
+      "title": "Route Registry PR Visual Evidence",
+      "msgs": 35,
+      "share_pct": 5.1,
+      "words": 884,
+      "active_chat_min_15m": 102.6,
+      "runs": 26
+    },
+    {
+      "thread_id": "thread:import:bcce15388dbaf62746962c3e77c001af",
+      "title": "Live Admin and Portal UX Polish",
+      "msgs": 16,
+      "share_pct": 2.3,
+      "words": 1822,
+      "active_chat_min_15m": 42.4,
+      "runs": 2
+    },
+    {
+      "thread_id": "0177819f-b3f2-4bd3-b33e-ed534e3e8848",
+      "title": "Parent Email Notification Workflow",
+      "msgs": 14,
+      "share_pct": 2.0,
+      "words": 1909,
+      "active_chat_min_15m": 52.4,
+      "runs": 21
+    },
+    {
+      "thread_id": "93f929c7-b1e3-4d5b-95b2-293932f64449",
+      "title": "Melo V2 Admin and Homepage UI",
+      "msgs": 10,
+      "share_pct": 1.4,
+      "words": 2034,
+      "active_chat_min_15m": 39.9,
+      "runs": 9
+    },
+    {
+      "thread_id": "thread:import:9fd0b3a19937df173ae3bf2dbf9589e7",
+      "title": "Mode B Split Billing and Receivables",
+      "msgs": 10,
+      "share_pct": 1.4,
+      "words": 416,
+      "active_chat_min_15m": 29.5,
+      "runs": 18
+    },
+    {
+      "thread_id": "mcp:launch:05598a2ff9d3d72619433b6cecffbaccea15ab44a00642841d6f87ddf7a0c7d2",
+      "title": "Melo route registry: Full Stop",
+      "msgs": 9,
+      "share_pct": 1.3,
+      "words": 179,
+      "active_chat_min_15m": 19.9,
+      "runs": 10
+    },
+    {
+      "thread_id": "211298a5-222c-47a4-9d13-b75884b377ca",
+      "title": "Release Paid Student Reports After Class Release",
+      "msgs": 8,
+      "share_pct": 1.2,
+      "words": 466,
+      "active_chat_min_15m": 30.3,
+      "runs": 12
+    },
+    {
+      "thread_id": "079a0d8f-a471-482f-bfdb-a5aaf7b96471",
+      "title": "Refine Melo Admin Page 5 Design",
+      "msgs": 8,
+      "share_pct": 1.2,
+      "words": 386,
+      "active_chat_min_15m": 24.9,
+      "runs": 7
+    },
+    {
+      "thread_id": "aea11b9f-c0ce-4881-be1f-612d24c50140",
+      "title": "V2 Release Pilot",
+      "msgs": 7,
+      "share_pct": 1.0,
+      "words": 213,
+      "active_chat_min_15m": 21.8,
+      "runs": 23
+    },
+    {
+      "thread_id": "fdd35122-cbd5-4543-b71b-df5840061885",
+      "title": "Track Result Opens and Remind Parents",
+      "msgs": 6,
+      "share_pct": 0.9,
+      "words": 441,
+      "active_chat_min_15m": 20.5,
+      "runs": 28
+    },
+    {
+      "thread_id": "6615d440-acc8-4835-acfa-c3ea833e4e5c",
+      "title": "Parent Billing Section Server Error",
+      "msgs": 6,
+      "share_pct": 0.9,
+      "words": 663,
+      "active_chat_min_15m": 28.7,
+      "runs": 6
+    }
+  ],
+  "hourly_human_msgs_wat": {
+    "0": 36,
+    "1": 30,
+    "2": 18,
+    "3": 31,
+    "4": 33,
+    "5": 12,
+    "6": 6,
+    "7": 5,
+    "8": 10,
+    "9": 17,
+    "10": 10,
+    "11": 39,
+    "12": 52,
+    "13": 40,
+    "14": 48,
+    "15": 38,
+    "16": 27,
+    "17": 25,
+    "18": 30,
+    "19": 22,
+    "20": 41,
+    "21": 37,
+    "22": 57,
+    "23": 28
+  },
+  "design_and_discovery_chat_footprint": {
+    "design_keyword_msgs": 103,
+    "chat_time_15m": {
+      "sessions": 80,
+      "strict_min": 140.1,
+      "with_entry_min": 300.1
+    }
+  },
+  "pr_merge_velocity": {
+    "v2_prs_timed": 167,
+    "median_min": 4.8,
+    "pct_under_5m": 50.9,
+    "pct_under_2m": 38.9
+  }
+}

@@ -1,0 +1,869 @@
+{
+  "agent_execution_tree": {
+    "total_v2_threads": 305,
+    "total_v2_subagents": 271,
+    "nesting_depth_counts": {
+      "0": 55,
+      "1": 250
+    },
+    "delegation_provider_matrix": {
+      "antigravity_2 -> takomi": 174,
+      "takomi -> takomi": 35,
+      "antigravity_2 -> codex": 13,
+      "antigravity_2 -> antigravity": 12,
+      "antigravity_2 -> codex_2": 12,
+      "antigravity_2 -> antigravity_2": 9,
+      "takomi -> codex": 7,
+      "antigravity -> takomi": 6,
+      "antigravity_2 -> claudeAgent": 3
+    },
+    "top_orchestrator_parents": [
+      {
+        "parent_thread_id": "0b29b38a-c546-48db-8ec7-435258e8d39e",
+        "parent_title": "Plan Melo\u2019s Next Architecture",
+        "parent_provider": "antigravity_2",
+        "direct_subagents": 192,
+        "completed": 170,
+        "failed": 15,
+        "providers_spawned": {
+          "codex": 6,
+          "antigravity_2": 5,
+          "antigravity": 12,
+          "takomi": 164,
+          "codex_2": 2,
+          "claudeAgent": 3
+        }
+      },
+      {
+        "parent_thread_id": "mcp:launch:0897a36cee91f97b0a4f66695f99cc4eb1a17cc7050c0fa1545d54933b356eb2",
+        "parent_title": "Melo V2 Security & Code Audit (Sol Loop)",
+        "parent_provider": "takomi",
+        "direct_subagents": 14,
+        "completed": 14,
+        "failed": 0,
+        "providers_spawned": {
+          "takomi": 14
+        }
+      },
+      {
+        "parent_thread_id": "fdd35122-cbd5-4543-b71b-df5840061885",
+        "parent_title": "Track Result Opens and Remind Parents",
+        "parent_provider": "antigravity_2",
+        "direct_subagents": 9,
+        "completed": 6,
+        "failed": 3,
+        "providers_spawned": {
+          "codex": 2,
+          "codex_2": 2,
+          "takomi": 1,
+          "antigravity_2": 4
+        }
+      },
+      {
+        "parent_thread_id": "d769801a-8658-4b98-a3a7-e19c91f4a925",
+        "parent_title": "Melo V2 Design: Website and Favicon",
+        "parent_provider": "takomi",
+        "direct_subagents": 9,
+        "completed": 9,
+        "failed": 0,
+        "providers_spawned": {
+          "takomi": 9
+        }
+      },
+      {
+        "parent_thread_id": "0177819f-b3f2-4bd3-b33e-ed534e3e8848",
+        "parent_title": "Parent Email Notification Workflow",
+        "parent_provider": "antigravity_2",
+        "direct_subagents": 8,
+        "completed": 8,
+        "failed": 0,
+        "providers_spawned": {
+          "takomi": 8
+        }
+      },
+      {
+        "parent_thread_id": "881922e3-b06f-4456-b45e-8feea7563bc9",
+        "parent_title": "Portal Redesign and Implementation I'm fully aware...",
+        "parent_provider": "antigravity_2",
+        "direct_subagents": 7,
+        "completed": 4,
+        "failed": 3,
+        "providers_spawned": {
+          "codex": 3,
+          "codex_2": 3,
+          "takomi": 1
+        }
+      },
+      {
+        "parent_thread_id": "aea11b9f-c0ce-4881-be1f-612d24c50140",
+        "parent_title": "V2 Release Pilot",
+        "parent_provider": "antigravity_2",
+        "direct_subagents": 7,
+        "completed": 6,
+        "failed": 1,
+        "providers_spawned": {
+          "codex": 2,
+          "codex_2": 5
+        }
+      },
+      {
+        "parent_thread_id": "7e1ca2f1-7ac3-4bf7-b927-b37149e0104d",
+        "parent_title": "Investigate Teacher Site Access Errors",
+        "parent_provider": "antigravity",
+        "direct_subagents": 6,
+        "completed": 5,
+        "failed": 1,
+        "providers_spawned": {
+          "takomi": 6
+        }
+      },
+      {
+        "parent_thread_id": "thread:import:9fd0b3a19937df173ae3bf2dbf9589e7",
+        "parent_title": "Mode B Split Billing and Receivables",
+        "parent_provider": "takomi",
+        "direct_subagents": 6,
+        "completed": 5,
+        "failed": 0,
+        "providers_spawned": {
+          "codex": 5,
+          "takomi": 1
+        }
+      },
+      {
+        "parent_thread_id": "a86d903b-facf-437b-a8df-7bcd7aa9b9ee",
+        "parent_title": "Immutable Ledger Backend Cutover",
+        "parent_provider": "takomi",
+        "direct_subagents": 5,
+        "completed": 5,
+        "failed": 0,
+        "providers_spawned": {
+          "takomi": 5
+        }
+      },
+      {
+        "parent_thread_id": "4c0ec3c3-cd0d-4167-b5cd-0cbe0fda6edc",
+        "parent_title": "Build Canonical Route and Capability Registry",
+        "parent_provider": "takomi",
+        "direct_subagents": 3,
+        "completed": 3,
+        "failed": 0,
+        "providers_spawned": {
+          "takomi": 3
+        }
+      },
+      {
+        "parent_thread_id": "211298a5-222c-47a4-9d13-b75884b377ca",
+        "parent_title": "Release Paid Student Reports After Class Release",
+        "parent_provider": "takomi",
+        "direct_subagents": 3,
+        "completed": 3,
+        "failed": 0,
+        "providers_spawned": {
+          "takomi": 3
+        }
+      },
+      {
+        "parent_thread_id": "939b55bc-01a1-47d6-b566-200402d8753a",
+        "parent_title": "Melo V2 Frontend BUILD",
+        "parent_provider": "takomi",
+        "direct_subagents": 2,
+        "completed": 2,
+        "failed": 0,
+        "providers_spawned": {
+          "codex": 2
+        }
+      }
+    ],
+    "non_double_counting_verification": {
+      "app_owned_subagents_separate_sessions": 269,
+      "provider_native_subagents": 2,
+      "shared_parent_child_native_ids": 0,
+      "conclusion": "Zero parent-child native session ID overlap detected across 269 app_owned subagents; deduplication keys prevent cross-file double counting. Only 2 provider_native Antigravity subagents exist in V2 (0.74% of subagents)."
+    }
+  },
+  "tokens_by_domain": {
+    "General V2 Implementation (Worktree Sessions)": {
+      "sessions": 328,
+      "requests": 28243,
+      "tokens": 5289195730,
+      "api_cost_usd": 1521.57
+    },
+    "Architecture, Planning & Master Orchestration": {
+      "sessions": 2,
+      "requests": 2162,
+      "tokens": 635644306,
+      "api_cost_usd": 232.49
+    },
+    "QA Harness, Verification & Test Hygiene": {
+      "sessions": 5,
+      "requests": 163,
+      "tokens": 21814941,
+      "api_cost_usd": 8.54
+    },
+    "Performance & Convex Query Optimization": {
+      "sessions": 1,
+      "requests": 65,
+      "tokens": 14710491,
+      "api_cost_usd": 6.75
+    },
+    "UI/UX Design & First Bell Frontend": {
+      "sessions": 1,
+      "requests": 51,
+      "tokens": 9225152,
+      "api_cost_usd": 4.98
+    },
+    "Academics, Portal, Teacher & Governance": {
+      "sessions": 2,
+      "requests": 52,
+      "tokens": 5474190,
+      "api_cost_usd": 2.62
+    },
+    "Local Code Review & Security Audits": {
+      "sessions": 2,
+      "requests": 16,
+      "tokens": 1224475,
+      "api_cost_usd": 1.2
+    }
+  },
+  "tokens_by_phase": {
+    "Phase 1: Planning, Council & Foundation (Nov 29 - Dec 3)": {
+      "sessions": 28,
+      "requests": 2907,
+      "tokens": 595339263,
+      "api_cost_usd": 209.96
+    },
+    "Phase 2: Core Backend & First Bell Wave 1 (Dec 4 - Dec 8)": {
+      "sessions": 72,
+      "requests": 13060,
+      "tokens": 2891649710,
+      "api_cost_usd": 1020.38
+    },
+    "Phase 3: Full Module Expansion, Mode B & Audits (Dec 9 - Dec 13)": {
+      "sessions": 162,
+      "requests": 8563,
+      "tokens": 1505858419,
+      "api_cost_usd": 350.56
+    },
+    "Phase 4: Multi-Class Billing, UX Polish & Prod Cutover (Dec 14 - Dec 17)": {
+      "sessions": 71,
+      "requests": 5504,
+      "tokens": 867222248,
+      "api_cost_usd": 169.55
+    },
+    "Phase 5: Perf Slimming, Test Purge, Billing Emails & Pilot Polish (Dec 18 - Dec 21)": {
+      "sessions": 8,
+      "requests": 718,
+      "tokens": 117219645,
+      "api_cost_usd": 27.7
+    }
+  },
+  "tokens_parent_vs_child": {
+    "Worktree / Unbound Pi Session": {
+      "sessions": 280,
+      "requests": 27456,
+      "tokens": 5147863239,
+      "api_cost_usd": 1496.01
+    },
+    "Parent / Top-Level Thread (verified)": {
+      "sessions": 6,
+      "requests": 2463,
+      "tokens": 699467210,
+      "api_cost_usd": 254.58
+    },
+    "Delegated / Worktree Codex Session": {
+      "sessions": 50,
+      "requests": 730,
+      "tokens": 112609765,
+      "api_cost_usd": 18.72
+    },
+    "Child / Delegated Subagent (verified)": {
+      "sessions": 5,
+      "requests": 103,
+      "tokens": 17349071,
+      "api_cost_usd": 8.84
+    }
+  },
+  "avoidable_token_waste": {
+    "components": {
+      "failed_cancelled_rolledback_runs_est": {
+        "share_pct": 7.43,
+        "est_tokens": 444285783,
+        "est_api_usd": 132.17,
+        "basis": "108 failed/cancelled/rolled_back runs out of 1,453 V2 runs (7.43%)"
+      },
+      "context_handoffs_and_recovery_est": {
+        "share_pct": 3.5,
+        "est_tokens": 209205125,
+        "est_api_usd": 62.24,
+        "basis": "49 context handoffs + 565 context transfers re-priming context windows (~3.5% estimated)"
+      },
+      "test_churn_and_pruning_est": {
+        "share_pct": 2.8,
+        "est_tokens": 167364100,
+        "est_api_usd": 49.79,
+        "basis": "Writing then pruning brittle/duplicate tests across #385 and earlier test-prune PRs (~2.8% estimated)"
+      },
+      "repeated_instructions_and_extra_review_rounds_est": {
+        "share_pct": 6.5,
+        "est_tokens": 388523804,
+        "est_api_usd": 115.58,
+        "basis": "Multi-round review retries (Rounds 3-5+) and repeated human corrections (~6.5% estimated)"
+      }
+    },
+    "total_avoidable_pct_est": 20.23,
+    "total_avoidable_tokens_est": 1209378812,
+    "total_avoidable_api_usd_est": 359.78
+  },
+  "gantt_top_workstreams": [
+    {
+      "thread_id": "0b29b38a-c546-48db-8ec7-435258e8d39e",
+      "title": "Plan Melo\u2019s Next Architecture",
+      "provider": "antigravity_2",
+      "is_child": false,
+      "runs": 653,
+      "start_wat": "2026-11-29T00:56:34.943000+01:00",
+      "end_wat": "2026-12-21T16:22:46.448000+01:00",
+      "active_minutes": 3220.0,
+      "span_hours": 543.44
+    },
+    {
+      "thread_id": "939b55bc-01a1-47d6-b566-200402d8753a",
+      "title": "Melo V2 Frontend BUILD",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 85,
+      "start_wat": "2026-12-04T18:53:36.564000+01:00",
+      "end_wat": "2026-12-12T10:51:38.684000+01:00",
+      "active_minutes": 875.5,
+      "span_hours": 183.97
+    },
+    {
+      "thread_id": "409dc34b-0236-4d20-9a5f-7d224e13e01b",
+      "title": "Melo V2 Design Thread",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 89,
+      "start_wat": "2026-12-05T14:55:22.725000+01:00",
+      "end_wat": "2026-12-21T13:37:34.141000+01:00",
+      "active_minutes": 763.7,
+      "span_hours": 382.7
+    },
+    {
+      "thread_id": "mcp:launch:730a8d1e3cbd275024e925df05af081abdc013261a9646825eaa89e30ef97c0f",
+      "title": "Melo V2 Billing BUILD",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 20,
+      "start_wat": "2026-12-12T10:39:44.455000+01:00",
+      "end_wat": "2026-12-13T08:19:28.532000+01:00",
+      "active_minutes": 454.3,
+      "span_hours": 21.66
+    },
+    {
+      "thread_id": "d769801a-8658-4b98-a3a7-e19c91f4a925",
+      "title": "Melo V2 Design: Website and Favicon",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 55,
+      "start_wat": "2026-12-06T14:25:03.638000+01:00",
+      "end_wat": "2026-12-11T12:44:29.189000+01:00",
+      "active_minutes": 438.4,
+      "span_hours": 118.32
+    },
+    {
+      "thread_id": "7e1ca2f1-7ac3-4bf7-b927-b37149e0104d",
+      "title": "Investigate Teacher Site Access Errors",
+      "provider": "antigravity",
+      "is_child": false,
+      "runs": 15,
+      "start_wat": "2026-12-02T08:16:06.137000+01:00",
+      "end_wat": "2026-12-02T13:39:51.861000+01:00",
+      "active_minutes": 266.6,
+      "span_hours": 5.4
+    },
+    {
+      "thread_id": "thread:import:9fd0b3a19937df173ae3bf2dbf9589e7",
+      "title": "Mode B Split Billing and Receivables",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 18,
+      "start_wat": "2026-12-09T08:11:07.390000+01:00",
+      "end_wat": "2026-12-11T03:37:37.826000+01:00",
+      "active_minutes": 215.6,
+      "span_hours": 43.44
+    },
+    {
+      "thread_id": "mcp:launch:05598a2ff9d3d72619433b6cecffbaccea15ab44a00642841d6f87ddf7a0c7d2",
+      "title": "Melo route registry: Full Stop",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 10,
+      "start_wat": "2026-12-03T23:06:06.281000+01:00",
+      "end_wat": "2026-12-04T19:08:26.651000+01:00",
+      "active_minutes": 178.0,
+      "span_hours": 20.04
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Aebbe93e1-73a6-487b-acef-642289080d39%3Adelegate-task%3Amelo-v2-billing-emails-prefs-toggle-sol-20261221",
+      "title": "Billing Emails Rollout: Guardian Preferences & Per-School Toggle",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 2,
+      "start_wat": "2026-12-21T00:12:18.609000+01:00",
+      "end_wat": "2026-12-21T02:36:37.440000+01:00",
+      "active_minutes": 133.5,
+      "span_hours": 2.41
+    },
+    {
+      "thread_id": "211298a5-222c-47a4-9d13-b75884b377ca",
+      "title": "Release Paid Student Reports After Class Release",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 12,
+      "start_wat": "2026-12-04T15:46:33.807000+01:00",
+      "end_wat": "2026-12-04T20:43:13.129000+01:00",
+      "active_minutes": 128.0,
+      "span_hours": 4.94
+    },
+    {
+      "thread_id": "fdd35122-cbd5-4543-b71b-df5840061885",
+      "title": "Track Result Opens and Remind Parents",
+      "provider": "antigravity_2",
+      "is_child": false,
+      "runs": 28,
+      "start_wat": "2026-12-09T15:26:27.332000+01:00",
+      "end_wat": "2026-12-10T20:40:15.144000+01:00",
+      "active_minutes": 127.5,
+      "span_hours": 29.23
+    },
+    {
+      "thread_id": "aea11b9f-c0ce-4881-be1f-612d24c50140",
+      "title": "V2 Release Pilot",
+      "provider": "antigravity_2",
+      "is_child": false,
+      "runs": 23,
+      "start_wat": "2026-12-10T14:20:44.764000+01:00",
+      "end_wat": "2026-12-11T06:29:47.995000+01:00",
+      "active_minutes": 121.8,
+      "span_hours": 16.15
+    },
+    {
+      "thread_id": "0177819f-b3f2-4bd3-b33e-ed534e3e8848",
+      "title": "Parent Email Notification Workflow",
+      "provider": "antigravity_2",
+      "is_child": false,
+      "runs": 21,
+      "start_wat": "2026-12-03T03:40:31.997000+01:00",
+      "end_wat": "2026-12-04T13:25:39.514000+01:00",
+      "active_minutes": 106.5,
+      "span_hours": 33.75
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Ac4fd7cc8-9956-42a6-b8e7-b981f8b2d08c%3Adelegate-task%3Amelo-v2-02c-search-360-bulk-cert-20261206",
+      "title": "Implement Task 02c (`feat/v2-search-360-and-bulk-cert` targeting ",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-06T21:47:21.579000+01:00",
+      "end_wat": "2026-12-06T23:15:29.758000+01:00",
+      "active_minutes": 88.1,
+      "span_hours": 1.47
+    },
+    {
+      "thread_id": "a86d903b-facf-437b-a8df-7bcd7aa9b9ee",
+      "title": "Immutable Ledger Backend Cutover",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 10,
+      "start_wat": "2026-12-03T22:07:24.952000+01:00",
+      "end_wat": "2026-12-04T11:16:43.713000+01:00",
+      "active_minutes": 75.9,
+      "span_hours": 13.16
+    },
+    {
+      "thread_id": "ecdd7389-9cef-45e3-b5c7-3554fe7a14c5",
+      "title": "Route Registry PR Visual Evidence",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 26,
+      "start_wat": "2026-12-04T11:22:49.878000+01:00",
+      "end_wat": "2026-12-04T19:00:44.874000+01:00",
+      "active_minutes": 69.1,
+      "span_hours": 7.63
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A2df01d6e-1511-4804-a98c-c29a80d54174%3Adelegate-task%3Amelo-v2-class-context-everywhere-sol-20261213",
+      "title": "Wire ClassWorkspaceContext Across All Class-Scoped Admin Routes (",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-14T00:20:15.224000+01:00",
+      "end_wat": "2026-12-14T01:27:09.253000+01:00",
+      "active_minutes": 66.9,
+      "span_hours": 1.12
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A0715bc93-eb46-40c6-a4b4-d6e898ac750d%3Adelegate-task%3Amelo-v2-wave3b-06d-agent-control-and-staff-ops-ui-20261213",
+      "title": "Wave 3B: Build 06d Agent Control (#151) & Staff Arrivals/Timetabl",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T10:35:14.791000+01:00",
+      "end_wat": "2026-12-13T11:33:21.338000+01:00",
+      "active_minutes": 58.1,
+      "span_hours": 0.97
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Aa35d80a2-aca2-4d6a-9fdf-f8ad884ab003%3Adelegate-task%3Amelo-v2-live-qa-batch-2a-sol-20261215",
+      "title": "Live QA Batch 2A: Reminder Auto-Preview, Fee Categories, Portal D",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T13:09:05.519000+01:00",
+      "end_wat": "2026-12-15T14:06:46.669000+01:00",
+      "active_minutes": 57.7,
+      "span_hours": 0.96
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A9318206a-1c4a-4f97-9452-746b9921a516%3Adelegate-task%3Amelo-v2-02c-bulk-cert-qa-final-codex-20261209",
+      "title": "PR #214 Bulk Cert QA & Evidence (Codex)",
+      "provider": "codex",
+      "is_child": true,
+      "runs": 2,
+      "start_wat": "2026-12-09T05:24:33.824000+01:00",
+      "end_wat": "2026-12-09T08:24:52.442000+01:00",
+      "active_minutes": 57.4,
+      "span_hours": 3.01
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Af1c6b895-dc99-41f5-bad1-1d34b4e21c07%3Adelegate-task%3Amelo-v2-branch-scope-wave-1-sol-20261215",
+      "title": "Branch-Scope Wave 1: Home, Finance, People & Settings Multi-Branc",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T13:53:53.597000+01:00",
+      "end_wat": "2026-12-15T14:50:30+01:00",
+      "active_minutes": 56.6,
+      "span_hours": 0.94
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A0cea69d2-6e1a-4b27-b08d-be40fbc6b6c9%3Adelegate-task%3Amelo-v2-staff-permissions-branch-switcher-sol-20261215",
+      "title": "Overhaul Staff Permissions & Upgrade Shared Sidebar Branch Switch",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T21:41:00.589000+01:00",
+      "end_wat": "2026-12-15T22:37:01.270000+01:00",
+      "active_minutes": 56.0,
+      "span_hours": 0.93
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A0374bedb-1b38-45cb-a2ca-c0147565489e%3Adelegate-task%3Amelo-v2-test-suite-purge-20261215",
+      "title": "Prune Obsolete & Brittle Tests Down to High-Signal Invariants",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T11:39:34.879000+01:00",
+      "end_wat": "2026-12-15T12:33:26.577000+01:00",
+      "active_minutes": 53.9,
+      "span_hours": 0.9
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A5fd6bedd-e6fe-426a-b9a6-07d343eea355%3Adelegate-task%3Amelo-v2-wave-b2-portal-teacher-platform-ui-darkmode-sol-20261213",
+      "title": "Wave B-2: Portal & Teacher First Bell UI + #184 Dark Mode (Sol)",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T15:28:17.160000+01:00",
+      "end_wat": "2026-12-13T16:20:33.527000+01:00",
+      "active_minutes": 52.3,
+      "span_hours": 0.87
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A0fb04760-a874-4eec-8aa0-da6c348823ae%3Adelegate-task%3Amelo-v2-universal-student-drawer-sol-20261215",
+      "title": "Build Universal Context-Aware Student Drawer & Upgraded Full Stud",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T18:46:54.059000+01:00",
+      "end_wat": "2026-12-15T19:39:11.149000+01:00",
+      "active_minutes": 52.3,
+      "span_hours": 0.87
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A70a5364f-d10e-41e7-bea6-fa2bf9c9e2dd%3Adelegate-task%3Amelo-v2-02c-qa-evidence-20261207",
+      "title": "Complete the remaining Demo Academy browser QA and reviewed scree",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-07T15:32:30.926000+01:00",
+      "end_wat": "2026-12-07T16:24:43.406000+01:00",
+      "active_minutes": 52.2,
+      "span_hours": 0.87
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A9119b416-8ace-4618-a2ce-3c8f745c3424%3Adelegate-task%3Amelo-v2-billing-print-refresh-sol-20261216",
+      "title": "Build First Bell Printable Invoice & Statement of Account",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-16T15:21:59.694000+01:00",
+      "end_wat": "2026-12-16T16:12:36.638000+01:00",
+      "active_minutes": 50.6,
+      "span_hours": 0.84
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Adaa7269a-8cdd-46a1-987c-6c062505b2d9%3Adelegate-task%3Amelo-v2-wave-b9-authority-title-and-sponsors-ui-sol-20261213",
+      "title": "Wave B-9: #185 Report Authority Title & #245 Sponsor Profiles UI ",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T18:05:29.989000+01:00",
+      "end_wat": "2026-12-13T18:55:14.059000+01:00",
+      "active_minutes": 49.7,
+      "span_hours": 0.83
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A8cfb21b9-ef3c-45b6-a306-6bf0b980c0a3%3Adelegate-task%3Amelo-v2-wave4b1-03e-guide-243-partpay-235-batch-240-20261213",
+      "title": "Wave 4B-1: Build #243 Billing Guide, #235 Part-Pay & #240 Batch C",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T11:28:12.059000+01:00",
+      "end_wat": "2026-12-13T12:17:21.833000+01:00",
+      "active_minutes": 49.2,
+      "span_hours": 0.82
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A7f98016e-16d0-4e88-85ad-c769ff66e107%3Adelegate-task%3Amelo-v2-wave4b3-239-transfer-instructions-approval-20261213",
+      "title": "Wave 4B-3: Build #239 Two-Approver Issued Transfer Fill-Missing",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T12:18:51.238000+01:00",
+      "end_wat": "2026-12-13T13:07:44.633000+01:00",
+      "active_minutes": 48.9,
+      "span_hours": 0.81
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A28a1db8d-6fa6-4956-bc57-4ea84ec60871%3Adelegate-task%3Amelo-v2-wave-b7-midterm-ca-report-ui-sol-20261213",
+      "title": "Wave B-7: Midterm / CA-Only Report Card UI (Admin, Teacher & Port",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T17:16:30.140000+01:00",
+      "end_wat": "2026-12-13T18:04:17.287000+01:00",
+      "active_minutes": 47.8,
+      "span_hours": 0.8
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A955f6433-4772-48e8-901e-0affb2d72e68%3Adelegate-task%3Amelo-370-admin-192434",
+      "title": "Build #370 Admin multi-class selection and recovery",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 2,
+      "start_wat": "2026-12-16T23:16:57.812000+01:00",
+      "end_wat": "2026-12-17T00:01:54.071000+01:00",
+      "active_minutes": 43.6,
+      "span_hours": 0.75
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Aebbe93e1-73a6-487b-acef-642289080d39%3Adelegate-task%3Amelo-v2-test-suite-purge-sol-20261221",
+      "title": "Test Suite Purge: Prune Brittle Tests to High-Signal Invariants",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-21T00:12:17.354000+01:00",
+      "end_wat": "2026-12-21T00:55:43.308000+01:00",
+      "active_minutes": 43.4,
+      "span_hours": 0.72
+    },
+    {
+      "thread_id": "4c0ec3c3-cd0d-4167-b5cd-0cbe0fda6edc",
+      "title": "Build Canonical Route and Capability Registry",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 8,
+      "start_wat": "2026-12-03T22:08:47.239000+01:00",
+      "end_wat": "2026-12-04T22:29:36.002000+01:00",
+      "active_minutes": 43.3,
+      "span_hours": 24.35
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A7f98016e-16d0-4e88-85ad-c769ff66e107%3Adelegate-task%3Amelo-v2-wave4c-first-bell-navigation-bc-20261213",
+      "title": "Wave 4C: Build First Bell Admin Navigation B + C (Directory & Con",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T12:17:53.028000+01:00",
+      "end_wat": "2026-12-13T13:00:20.848000+01:00",
+      "active_minutes": 42.5,
+      "span_hours": 0.71
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A140b756c-fb57-46e2-b1ee-174bbf7a2b35%3Adelegate-task%3Amelo-v2-students-4tier-finance-frontdoor-sol-20261215",
+      "title": "Implement Students 4-Tier Overview, Class Roster & Finance Collec",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-16T00:00:27.204000+01:00",
+      "end_wat": "2026-12-16T00:42:13.346000+01:00",
+      "active_minutes": 41.8,
+      "span_hours": 0.7
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A7a426794-ab37-4fcd-af24-6a59cf9d8cc0%3Adelegate-task%3Amelo-v2-optional-fee-items-sol-20261215",
+      "title": "Optional Fee Plan Items: Parent Opt-In + Admin Toggle (Unchecked ",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T14:17:37.660000+01:00",
+      "end_wat": "2026-12-15T14:59:11.946000+01:00",
+      "active_minutes": 41.6,
+      "span_hours": 0.69
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A4c995656-0697-4a2b-b3e3-ac438ef9fd64%3Adelegate-task%3Aphase1-comms-foundation-1",
+      "title": "You are executing Phase 1 of PR 1 (Shared Comms Engine, Schema, C",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-03T22:53:06.747000+01:00",
+      "end_wat": "2026-12-03T23:34:38.670000+01:00",
+      "active_minutes": 41.5,
+      "span_hours": 0.69
+    },
+    {
+      "thread_id": "thread:import:cc89444c9cbb1da4724b3725d0d8008e",
+      "title": "Live Admin and Portal UX Polish",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 4,
+      "start_wat": "2026-12-15T04:10:13.294000+01:00",
+      "end_wat": "2026-12-15T11:03:50.202000+01:00",
+      "active_minutes": 41.4,
+      "span_hours": 6.89
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3Aaa9a392a-d290-43da-afe6-a1856f989418%3Adelegate-task%3Amelo-v2-wave4b2-244-fee-clearance-policy-20261213",
+      "title": "Wave 4B-2: Build #244 Fee-Clearance Policy & Gate Milestones",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T11:34:18.464000+01:00",
+      "end_wat": "2026-12-13T12:15:27.585000+01:00",
+      "active_minutes": 41.2,
+      "span_hours": 0.69
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A6c839e9e-2f19-4dbd-8000-31603020d52d%3Adelegate-task%3Amelo-v2-perf-pr2-convex-query-slimming-20261215",
+      "title": "Perf PR 2: Convex Query & Payload Slimming",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T12:34:29.338000+01:00",
+      "end_wat": "2026-12-15T13:15:37.198000+01:00",
+      "active_minutes": 41.1,
+      "span_hours": 0.69
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A955f6433-4772-48e8-901e-0affb2d72e68%3Adelegate-task%3Amelo-290-build-192434",
+      "title": "Build #290 one-off billing dialog and Collections handoff",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 2,
+      "start_wat": "2026-12-16T20:42:30.083000+01:00",
+      "end_wat": "2026-12-16T21:52:43.093000+01:00",
+      "active_minutes": 41.1,
+      "span_hours": 1.17
+    },
+    {
+      "thread_id": "mcp:launch:dc2098b47422040d8e9b28f26ee86f597195bfbb678be06db355f7b7cad2d152",
+      "title": "Melo V2 Super Admin UX",
+      "provider": "takomi",
+      "is_child": false,
+      "runs": 3,
+      "start_wat": "2026-12-12T11:18:33.392000+01:00",
+      "end_wat": "2026-12-12T12:44:49.140000+01:00",
+      "active_minutes": 40.5,
+      "span_hours": 1.44
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A5fd6bedd-e6fe-426a-b9a6-07d343eea355%3Adelegate-task%3Amelo-v2-wave-b1-admin-shell-academics-sol-20261213",
+      "title": "Wave B-1: Admin Shell Leftovers & Core Academics First Bell UI Mi",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-13T15:28:16.162000+01:00",
+      "end_wat": "2026-12-13T16:07:52.258000+01:00",
+      "active_minutes": 39.6,
+      "span_hours": 0.66
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A7903d29d-b8c9-4e9c-8072-144f04cd7417%3Adelegate-task%3Amelo-v2-293-paystack-settlement-sync-20261215",
+      "title": "Implement #293: Paystack Settlement Batch Sync",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 2,
+      "start_wat": "2026-12-15T04:07:24.785000+01:00",
+      "end_wat": "2026-12-15T04:52:17.494000+01:00",
+      "active_minutes": 39.5,
+      "span_hours": 0.75
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A617c1d51-2ab6-43da-97cb-194fbf52dc89%3Adelegate-task%3Aqa-9438afee-003321",
+      "title": "Verify billing release 9438afee on isolated synthetic QA",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 3,
+      "start_wat": "2026-12-17T01:33:57.949000+01:00",
+      "end_wat": "2026-12-17T06:53:15.393000+01:00",
+      "active_minutes": 38.2,
+      "span_hours": 5.32
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A8f735f8f-ef91-44f8-986d-625b54a60fba%3Adelegate-task%3Aolive-mode-b-222-fix-review-709017d4",
+      "title": "Fix Mode B payment and payout review blockers",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-11T03:46:10.204000+01:00",
+      "end_wat": "2026-12-11T04:23:51.400000+01:00",
+      "active_minutes": 37.7,
+      "span_hours": 0.63
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A5d1e6ee9-ada8-42ae-8c2a-15ed84f62850%3Adelegate-task%3Afeat%252Fv2-search-and-home-backend-dae2fd04",
+      "title": "V2 Backend: Universal Record Search (#153) & First Bell Home/Noti",
+      "provider": "codex",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-05T15:38:27.396000+01:00",
+      "end_wat": "2026-12-05T16:15:49.798000+01:00",
+      "active_minutes": 37.4,
+      "span_hours": 0.62
+    },
+    {
+      "thread_id": "881922e3-b06f-4456-b45e-8feea7563bc9",
+      "title": "Portal Redesign and Implementation I'm fully aware...",
+      "provider": "antigravity_2",
+      "is_child": false,
+      "runs": 14,
+      "start_wat": "2026-12-09T04:04:49.266000+01:00",
+      "end_wat": "2026-12-10T20:46:52.394000+01:00",
+      "active_minutes": 36.9,
+      "span_hours": 40.7
+    },
+    {
+      "thread_id": "thread:delegated-task:command%3Amcp%3A906a1fbb-8ca9-4f62-b527-7e71625cb420%3Adelegate-task%3Amelo-v2-branch-scope-wave-2-sol-20261215",
+      "title": "Branch-Scope Wave 2: Academics, Assessments, Admin Users, School ",
+      "provider": "takomi",
+      "is_child": true,
+      "runs": 1,
+      "start_wat": "2026-12-15T15:29:05.840000+01:00",
+      "end_wat": "2026-12-15T16:05:51.881000+01:00",
+      "active_minutes": 36.8,
+      "span_hours": 0.61
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+scenario,team_id,team_name,headcount,rate_usd_hr,hrs_p50,person_months_p50,weeks_p50,weeks_p80,weeks_p90,cost_usd_p50,cost_usd_p80,cost_usd_p90,cost_ngn_official_p50
+achieved_with_john_po,1_solo_senior_fs,1. One Experienced Full-Stack Developer,1.0,45.0,1992.2,12.45,58.59,63.5,66.01,89647.0,97148.0,101002.0,125416744.0
+achieved_with_john_po,2_two_senior_fs,2. Two Senior Full-Stack Developers,2.0,48.0,2041.1,12.76,34.11,36.97,38.47,97972.0,106204.0,110499.0,137062421.0
+achieved_with_john_po,3_ng_small_startup,3. Small Nigerian Startup Engineering Team,4.0,16.5,2082.9,13.02,20.77,22.49,23.33,34367.0,37218.0,38611.0,48079849.0
+achieved_with_john_po,4_ng_well_funded_product,4. Well-Funded Nigerian Product Team,6.5,28.0,2121.7,13.26,15.04,16.28,16.9,59407.0,64329.0,66778.0,83109931.0
+achieved_with_john_po,5_ng_dev_agency,5. Nigerian Software Development Agency,5.0,42.0,2107.3,13.17,18.5,20.01,20.79,88508.0,95719.0,99477.0,123822842.0
+achieved_with_john_po,6_intl_remote_team,6. International Remote Engineering Team,5.5,68.0,2110.0,13.19,17.0,18.43,19.19,143483.0,155527.0,161911.0,200732373.0
+achieved_with_john_po,7_us_product_team,7. US-Based Product Engineering Team,6.0,135.0,2129.9,13.31,15.66,16.94,17.61,287540.0,311110.0,323368.0,402269090.0
+achieved_with_john_po,8_conv_team_with_ai_assist,8. Conventional Team Using Modern AI Assistants,4.5,52.0,1559.0,9.74,14.33,15.54,16.14,81065.0,87896.0,91308.0,113410531.0
+achieved_with_john_po,9_hybrid_john_workflow,9. Hybrid Human Team Using John's Agent Workflow,2.5,45.0,579.9,3.62,8.12,8.78,9.14,28297.0,30417.0,31557.0,39588102.0
+achieved_without_john_po,1_solo_senior_fs,1. One Experienced Full-Stack Developer,1.0,45.0,2352.8,14.71,69.2,74.87,77.64,105876.0,114556.0,118784.0,148120798.0
+achieved_without_john_po,2_two_senior_fs,2. Two Senior Full-Stack Developers,2.0,48.0,2391.7,14.95,39.97,43.24,44.94,114800.0,124202.0,129068.0,160605222.0
+achieved_without_john_po,3_ng_small_startup,3. Small Nigerian Startup Engineering Team,4.0,16.5,2434.7,15.22,24.27,26.21,27.28,40172.0,43375.0,45142.0,56200312.0
+achieved_without_john_po,4_ng_well_funded_product,4. Well-Funded Nigerian Product Team,6.5,28.0,2473.4,15.46,17.53,18.94,19.69,69256.0,74823.0,77806.0,96888943.0
+achieved_without_john_po,5_ng_dev_agency,5. Nigerian Software Development Agency,5.0,42.0,2454.9,15.34,21.55,23.29,24.17,103104.0,111436.0,115637.0,144242640.0
+achieved_without_john_po,6_intl_remote_team,6. International Remote Engineering Team,5.5,68.0,2467.6,15.42,19.88,21.49,22.31,167797.0,181339.0,188242.0,234748266.0
+achieved_without_john_po,7_us_product_team,7. US-Based Product Engineering Team,6.0,135.0,2478.3,15.49,18.22,19.74,20.5,334577.0,362343.0,376354.0,468072621.0
+achieved_without_john_po,8_conv_team_with_ai_assist,8. Conventional Team Using Modern AI Assistants,4.5,52.0,1851.8,11.57,17.02,18.41,19.15,96293.0,104181.0,108325.0,134714265.0
+achieved_without_john_po,9_hybrid_john_workflow,9. Hybrid Human Team Using John's Agent Workflow,2.5,45.0,772.1,4.83,10.81,11.68,12.17,36944.0,39740.0,41287.0,51684010.0
+prod_ready_with_john_po,1_solo_senior_fs,1. One Experienced Full-Stack Developer,1.0,45.0,2727.3,17.05,80.22,86.89,90.38,122730.0,132939.0,138280.0,171699804.0
+prod_ready_with_john_po,2_two_senior_fs,2. Two Senior Full-Stack Developers,2.0,48.0,2788.4,17.43,46.6,50.64,52.71,133842.0,145447.0,151394.0,187245370.0
+prod_ready_with_john_po,3_ng_small_startup,3. Small Nigerian Startup Engineering Team,4.0,16.5,2829.9,17.69,28.21,30.65,31.97,46693.0,50725.0,52913.0,65323906.0
+prod_ready_with_john_po,4_ng_well_funded_product,4. Well-Funded Nigerian Product Team,6.5,28.0,2894.8,18.09,20.52,22.23,23.1,81054.0,87816.0,91282.0,113394380.0
+prod_ready_with_john_po,5_ng_dev_agency,5. Nigerian Software Development Agency,5.0,42.0,2878.4,17.99,25.27,27.41,28.6,120895.0,131118.0,136821.0,169131522.0
+prod_ready_with_john_po,6_intl_remote_team,6. International Remote Engineering Team,5.5,68.0,2884.8,18.03,23.25,25.25,26.32,196169.0,213096.0,222077.0,274440536.0
+prod_ready_with_john_po,7_us_product_team,7. US-Based Product Engineering Team,6.0,135.0,2900.6,18.13,21.33,23.19,24.12,391576.0,425825.0,442885.0,547814828.0
+prod_ready_with_john_po,8_conv_team_with_ai_assist,8. Conventional Team Using Modern AI Assistants,4.5,52.0,2130.0,13.31,19.58,21.27,22.15,110760.0,120346.0,125330.0,154953417.0
+prod_ready_with_john_po,9_hybrid_john_workflow,9. Hybrid Human Team Using John's Agent Workflow,2.5,45.0,811.5,5.07,11.37,12.36,12.88,38720.0,41907.0,43590.0,54168752.0
+prod_ready_without_john_po,1_solo_senior_fs,1. One Experienced Full-Stack Developer,1.0,45.0,3191.5,19.95,93.87,101.97,106.19,143616.0,156019.0,162476.0,200919329.0
+prod_ready_without_john_po,2_two_senior_fs,2. Two Senior Full-Stack Developers,2.0,48.0,3255.8,20.35,54.41,58.95,61.44,156279.0,169317.0,176470.0,218633887.0
+prod_ready_without_john_po,3_ng_small_startup,3. Small Nigerian Startup Engineering Team,4.0,16.5,3309.1,20.68,32.99,35.78,37.19,54601.0,59215.0,61540.0,76386753.0
+prod_ready_without_john_po,4_ng_well_funded_product,4. Well-Funded Nigerian Product Team,6.5,28.0,3358.1,20.99,23.8,25.9,26.91,94027.0,102339.0,106311.0,131544472.0
+prod_ready_without_john_po,5_ng_dev_agency,5. Nigerian Software Development Agency,5.0,42.0,3339.6,20.87,29.32,31.8,33.11,140264.0,152147.0,158384.0,196229509.0
+prod_ready_without_john_po,6_intl_remote_team,6. International Remote Engineering Team,5.5,68.0,3352.1,20.95,27.01,29.34,30.53,227944.0,247609.0,257657.0,318893906.0
+prod_ready_without_john_po,7_us_product_team,7. US-Based Product Engineering Team,6.0,135.0,3370.7,21.07,24.78,26.83,27.94,455043.0,492550.0,513035.0,636605629.0
+prod_ready_without_john_po,8_conv_team_with_ai_assist,8. Conventional Team Using Modern AI Assistants,4.5,52.0,2527.2,15.8,23.23,25.16,26.22,131415.0,142372.0,148348.0,183849121.0
+prod_ready_without_john_po,9_hybrid_john_workflow,9. Hybrid Human Team Using John's Agent Workflow,2.5,45.0,1067.9,6.67,14.96,16.23,16.92,50256.0,54352.0,56548.0,70308406.0
+mvs_62pct_achieved_with_john_po,1_solo_senior_fs,1. One Experienced Full-Stack Developer,1.0,45.0,1242.1,7.76,36.53,39.52,41.14,55893.0,60465.0,62948.0,78194908.0
+mvs_62pct_achieved_with_john_po,2_two_senior_fs,2. Two Senior Full-Stack Developers,2.0,48.0,1271.9,7.95,21.25,23.0,23.86,61050.0,66049.0,68536.0,85409475.0
+mvs_62pct_achieved_with_john_po,3_ng_small_startup,3. Small Nigerian Startup Engineering Team,4.0,16.5,1295.8,8.1,12.92,14.0,14.55,21380.0,23162.0,24080.0,29911073.0
+mvs_62pct_achieved_with_john_po,4_ng_well_funded_product,4. Well-Funded Nigerian Product Team,6.5,28.0,1323.5,8.27,9.38,10.17,10.58,37059.0,40163.0,41802.0,51845790.0
+mvs_62pct_achieved_with_john_po,5_ng_dev_agency,5. Nigerian Software Development Agency,5.0,42.0,1312.6,8.2,11.52,12.49,12.97,55128.0,59738.0,62038.0,77124667.0
+mvs_62pct_achieved_with_john_po,6_intl_remote_team,6. International Remote Engineering Team,5.5,68.0,1319.6,8.25,10.63,11.51,11.95,89736.0,97146.0,100856.0,125540760.0
+mvs_62pct_achieved_with_john_po,7_us_product_team,7. US-Based Product Engineering Team,6.0,135.0,1327.7,8.3,9.76,10.57,11.0,179244.0,194103.0,201884.0,250762734.0
+mvs_62pct_achieved_with_john_po,8_conv_team_with_ai_assist,8. Conventional Team Using Modern AI Assistants,4.5,52.0,972.7,6.08,8.94,9.67,10.05,50579.0,54736.0,56881.0,70759486.0
+mvs_62pct_achieved_with_john_po,9_hybrid_john_workflow,9. Hybrid Human Team Using John's Agent Workflow,2.5,45.0,360.7,2.25,5.05,5.48,5.7,17606.0,18989.0,19691.0,24631301.0
+mvs_62pct_prod_ready_with_john_po,1_solo_senior_fs,1. One Experienced Full-Stack Developer,1.0,45.0,1695.8,10.6,49.88,54.17,56.36,76313.0,82878.0,86227.0,106761220.0
+mvs_62pct_prod_ready_with_john_po,2_two_senior_fs,2. Two Senior Full-Stack Developers,2.0,48.0,1741.3,10.88,29.1,31.51,32.78,83584.0,90511.0,94151.0,116934297.0
+mvs_62pct_prod_ready_with_john_po,3_ng_small_startup,3. Small Nigerian Startup Engineering Team,4.0,16.5,1770.4,11.06,17.65,19.13,19.91,29211.0,31657.0,32942.0,40866659.0
+mvs_62pct_prod_ready_with_john_po,4_ng_well_funded_product,4. Well-Funded Nigerian Product Team,6.5,28.0,1804.1,11.28,12.79,13.85,14.4,50514.0,54735.0,56902.0,70669494.0
+mvs_62pct_prod_ready_with_john_po,5_ng_dev_agency,5. Nigerian Software Development Agency,5.0,42.0,1790.4,11.19,15.72,17.07,17.77,75197.0,81678.0,85023.0,105200201.0
+mvs_62pct_prod_ready_with_john_po,6_intl_remote_team,6. International Remote Engineering Team,5.5,68.0,1797.2,11.23,14.48,15.75,16.38,122210.0,132947.0,138213.0,170971987.0
+mvs_62pct_prod_ready_with_john_po,7_us_product_team,7. US-Based Product Engineering Team,6.0,135.0,1809.1,11.31,13.3,14.45,15.05,244229.0,265359.0,276318.0,341675706.0
+mvs_62pct_prod_ready_with_john_po,8_conv_team_with_ai_assist,8. Conventional Team Using Modern AI Assistants,4.5,52.0,1330.0,8.31,12.22,13.28,13.82,69158.0,75142.0,78203.0,96751997.0
+mvs_62pct_prod_ready_with_john_po,9_hybrid_john_workflow,9. Hybrid Human Team Using John's Agent Workflow,2.5,45.0,505.8,3.16,7.08,7.69,8.01,24135.0,26082.0,27105.0,33764942.0
