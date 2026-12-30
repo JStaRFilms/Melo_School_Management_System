@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -78,8 +78,13 @@ function ClassDetailsForm({ schoolId, row, session, offerings, subjects, teacher
   const [level, setLevel] = useState(initialLevel);
   const [teacherId, setTeacherId] = useState<Id<"users">>();
   const [selected, setSelected] = useState(initialSubjects);
+  const [subjectSearch, setSubjectSearch] = useState("");
+  const subjectSearchRef = useRef<HTMLInputElement>(null);
   const [savedClassId, setSavedClassId] = useState<Id<"classes">>();
   const [error, setError] = useState<string>();
+  const subjectQuery = subjectSearch.trim().toLowerCase();
+  const visibleSubjects = subjects.filter(subject =>
+    subject.name.toLowerCase().includes(subjectQuery) || subject.code.toLowerCase().includes(subjectQuery));
   const detailsChanged = grade.trim() !== initialGrade || arm.trim() !== initialArm || level !== initialLevel;
   const subjectsChanged = selected.size !== initialSubjects.size || [...selected].some(id => !initialSubjects.has(id));
   const dirty = detailsChanged || subjectsChanged || !!teacherId || !!savedClassId;
@@ -151,33 +156,50 @@ function ClassDetailsForm({ schoolId, row, session, offerings, subjects, teacher
     </WorkspacePanel>}
     <WorkspacePanel compact title="Subjects offered" description="These subjects are offered to the whole class. Individual choices are managed in Students.">
       <details className="px-3 pb-3 pt-2">
-        <summary className="min-h-11 cursor-pointer py-3 text-xs font-extrabold text-ui-accent-fg">
+        <summary className="min-h-11 cursor-pointer py-3 text-xs font-extrabold text-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
           {selected.size ? `Review offered subjects (${selected.size})` : "Choose subjects (optional)"}
         </summary>
         {subjects.length === 0 ? <p className="text-sm text-ui-fg-muted">No subjects have been added to the school yet.</p>
-          : <fieldset disabled={busy} aria-label="Subjects offered" className="max-h-64 divide-y divide-ui-border overflow-y-auto">
-            {subjects.map(subject => <label key={subject._id} className="flex min-h-11 items-center gap-2 text-sm">
-              <input type="checkbox" checked={selected.has(subject._id)} className="size-4 accent-ui-accent-fg" onChange={event => {
-                const next = new Set(selected);
-                if (event.target.checked) next.add(subject._id);
-                else next.delete(subject._id);
-                setSelected(next);
-              }} />{subject.name}
-            </label>)}
+          : <fieldset disabled={busy} aria-label="Subjects offered" className="min-w-0 space-y-2">
+            <div className="flex gap-2">
+              <input ref={subjectSearchRef} type="search" aria-label="Search offered subjects" className={workspaceInputClass}
+                value={subjectSearch} onChange={event => setSubjectSearch(event.target.value)}
+                onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+                placeholder="Search subjects by name or code…" />
+              {subjectSearch && <button type="button" className={workspaceControlClass} onClick={() => {
+                setSubjectSearch("");
+                subjectSearchRef.current?.focus();
+              }}>Clear</button>}
+            </div>
+            <p role="status" className="text-xs text-ui-fg-muted">
+              Showing {visibleSubjects.length} of {subjects.length} · {selected.size} selected
+            </p>
+            {visibleSubjects.length ? <div className="max-h-64 divide-y divide-ui-border overflow-y-auto">
+              {visibleSubjects.map(subject => <label key={subject._id} className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" checked={selected.has(subject._id)} className="size-4 shrink-0 accent-ui-accent-fg" onChange={event => {
+                  const next = new Set(selected);
+                  if (event.target.checked) next.add(subject._id);
+                  else next.delete(subject._id);
+                  setSelected(next);
+                }} />{subject.name}
+              </label>)}
+            </div> : <p className="text-sm text-ui-fg-muted">No subjects match your search.</p>}
           </fieldset>}
       </details>
     </WorkspacePanel>
     {row && subjectsChanged && <p className="text-xs text-ui-fg-muted">
       Saving a changed subject list clears subject-teacher assignments for this class. Removing a subject also clears learner choices for that subject in the current session and turns off report groups that use it.
     </p>}
+    {(onSubjectTeachers || onReportGroups) && <WorkspacePanel compact title="Related class settings">
+      <div className="flex flex-wrap gap-2 px-3 pb-3">
+        {onSubjectTeachers && <button type="button" className={workspaceControlClass} disabled={busy} onClick={onSubjectTeachers}>Subject teachers</button>}
+        {onReportGroups && <button type="button" className={workspaceControlClass} disabled={busy} onClick={onReportGroups}>Report subject groups</button>}
+      </div>
+    </WorkspacePanel>}
     {error && <p role="alert" className="text-sm font-bold text-status-error-fg">{error}</p>}
-    <div className="flex flex-wrap gap-2">
-      <button type="submit" className={workspacePrimaryClass} disabled={busy || !grade.trim() || (!!row && !dirty)}>
-        {busy ? "Saving…" : savedClassId ? "Retry saving subjects" : row ? "Save class details" : "Add class"}
-      </button>
-      {onSubjectTeachers && <button type="button" className={workspaceControlClass} disabled={busy} onClick={onSubjectTeachers}>Subject teachers</button>}
-      {onReportGroups && <button type="button" className={workspaceControlClass} disabled={busy} onClick={onReportGroups}>Report subject groups</button>}
-    </div>
+    <button type="submit" className={`${workspacePrimaryClass} sm:justify-self-end`} disabled={busy || !grade.trim() || (!!row && !dirty)}>
+      {busy ? "Saving…" : savedClassId ? "Retry saving subjects" : row ? "Save class details" : "Add class"}
+    </button>
   </form>;
 }
 
