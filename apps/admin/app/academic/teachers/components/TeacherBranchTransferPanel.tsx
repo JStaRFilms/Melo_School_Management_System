@@ -12,12 +12,14 @@ interface TeacherBranchTransferPanelProps {
   teacherId: Id<"users">;
   schoolId?: Id<"schools">;
   onCompleted?: () => void;
+  showUnavailable?: boolean;
 }
 
 export function TeacherBranchTransferPanel({
   teacherId,
   schoolId,
   onCompleted,
+  showUnavailable = false,
 }: TeacherBranchTransferPanelProps) {
   const eligible = useQuery(
     api.functions.academic.staffTransfers.listEligibleTransferBranches,
@@ -40,7 +42,9 @@ export function TeacherBranchTransferPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!eligible?.inGroup || eligible.branches.length === 0) {
-    return null;
+    return showUnavailable ? <p role="status" className="text-sm text-ui-fg-muted">
+      {eligible ? "No other branches are available for this action." : "Checking available branches…"}
+    </p> : null;
   }
 
   const availableBranches = eligible.branches.filter((branch) => {
@@ -130,10 +134,11 @@ export function TeacherBranchTransferPanel({
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-[10px] font-bold uppercase tracking-wider text-ui-fg hover:bg-ui-surface-subtle transition"
         >
           <ArrowRightLeft className="h-3 w-3" />
-          {isOpen ? "Close" : "Move / Share"}
+          {isOpen ? (showUnavailable ? "Hide move options" : "Close") : "Move / Share"}
         </button>
       </div>
 
+      {isOpen && !preflight && <p role="status" className="text-sm text-ui-fg-muted">Checking branch assignment…</p>}
       {isOpen && preflight && (
         <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 space-y-3">
           {!preflight.canonicalReady ? (

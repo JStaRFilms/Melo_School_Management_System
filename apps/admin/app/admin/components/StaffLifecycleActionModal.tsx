@@ -8,9 +8,11 @@ import { api } from "@school/convex/_generated/api";
 import { canonicalPermissionKeys, capabilityLabel, getUserFacingErrorMessage, normalizeCapability, scopedPermissionLabel } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
+import { WorkspaceDialog, workspacePrimaryClass } from "@school/ui";
 import {
   LifecycleContextFields,
   lifecycleButton,
+  lifecycleDangerButton,
   lifecycleInput,
   validLifecycleDay,
 } from "@/components/lifecycle/LifecycleContextFields";
@@ -34,12 +36,14 @@ export function StaffLifecycleActionModal({
   profile,
   schoolId,
   action,
+  inWorkspace = false,
   onClose,
   onSaved,
 }: {
   profile: StaffProfile;
   schoolId: TransitionArgs["schoolId"];
   action: "depart" | "rehire";
+  inWorkspace?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -243,22 +247,13 @@ export function StaffLifecycleActionModal({
     (workspace?.templates ?? []).map((t) => [String(t._id), t.name]),
   );
 
-  return (
-    <ConfirmationModal
-      isOpen
-      onClose={onClose}
-      onConfirm={() => void submit()}
-      title={`${returning ? "Rehire" : "Record departure for"} ${profile.name}`}
-      description={
-        returning
-          ? "Opens a new service period on this staff record after confirming school access. Access at other schools is unchanged."
-          : "Closes service and ends operational access to this school while keeping historical records. Does not archive or globally suspend this account."
-      }
-      confirmLabel={returning ? "Confirm review and rehire" : "Record departure"}
-      confirmVariant={returning ? "primary" : "danger"}
-      isLoading={busy}
-      confirmDisabled={loading || !valid || stale}
-    >
+  const title = `${returning ? "Rehire" : "Record departure for"} ${profile.name}`;
+  const description = returning
+    ? "Opens a new service period on this staff record after confirming school access. Access at other schools is unchanged."
+    : "Closes service and ends operational access to this school while keeping historical records. Does not archive or globally suspend this account.";
+  const confirmLabel = returning ? "Confirm review and rehire" : "Record departure";
+  const confirmDisabled = loading || !valid || stale;
+  const content = (
       <div className="space-y-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface-subtle px-3 py-2 text-xs">
           <div className="min-w-0">
@@ -474,8 +469,23 @@ export function StaffLifecycleActionModal({
           </p>
         )}
       </div>
-    </ConfirmationModal>
   );
+
+  if (inWorkspace) {
+    return <WorkspaceDialog title={title} description={description} onClose={onClose} placement="right" wide scrollBody closeDisabled={busy}>
+      {content}
+      <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-ui-border pt-3">
+        <button type="button" className={lifecycleButton} onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className={returning ? workspacePrimaryClass : lifecycleDangerButton}
+          disabled={busy || confirmDisabled} onClick={() => void submit()}>{busy ? "Saving…" : confirmLabel}</button>
+      </div>
+    </WorkspaceDialog>;
+  }
+
+  return <ConfirmationModal isOpen title={title} description={description} onClose={onClose} onConfirm={() => void submit()}
+    confirmLabel={confirmLabel} confirmVariant={returning ? "primary" : "danger"} isLoading={busy} confirmDisabled={confirmDisabled}>
+    {content}
+  </ConfirmationModal>;
 }
 
 function PermissionSummary({

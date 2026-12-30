@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Send, KeyRound, Archive, X, Eye, EyeOff, Copy, Check, RefreshCw, Ban } from "lucide-react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { SignatureUpload } from "@school/ui";
+import { SignatureUpload, StatusBadge, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { PersonNameFields, emptyPersonName, getUserFacingErrorMessage } from "@school/shared";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
@@ -12,6 +12,7 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { AccountNoticePanel } from "../../students/components/AccountNoticePanel";
 import { TeacherBranchTransferPanel } from "./TeacherBranchTransferPanel";
+import { inviteDeliveryLabel } from "./TeacherCreationForm";
 import type { TeacherRecord } from "@/types";
 
 function TeacherSignatureEditor({ schoolId, teacherId }: { schoolId: Id<"schools">; teacherId: Id<"users"> }) {
@@ -25,8 +26,10 @@ function TeacherSignatureEditor({ schoolId, teacherId }: { schoolId: Id<"schools
     onRemove={async () => { await remove(args); }} />;
 }
 
+export type TeacherWorkspaceSection = "profile" | "access" | "service" | "branches";
+
 interface TeacherEditFormProps {
-  teacher: TeacherRecord;
+  teacher: Omit<TeacherRecord, "createdAt">;
   schoolId?: Id<"schools">;
   onUpdate: (id: string, name: string, email: string, parts?: { firstName: string; middleName: string | null; lastName: string }) => Promise<void>;
   onResetPassword: (id: string, password: string) => Promise<void>;
@@ -36,6 +39,8 @@ interface TeacherEditFormProps {
   isResetting: boolean;
   isArchiveStatusLoading?: boolean;
   variant?: "default" | "sheet";
+  section?: TeacherWorkspaceSection;
+  canManageInvitations?: boolean;
   canEditProfile: boolean;
   canResetPassword: boolean;
   canArchive: boolean;
@@ -53,11 +58,15 @@ export function TeacherEditForm({
   isResetting,
   isArchiveStatusLoading = false,
   variant = "default",
+  section,
+  canManageInvitations = true,
   canEditProfile,
   canResetPassword,
   canArchive,
   canManageTransfers = false,
 }: TeacherEditFormProps) {
+  const emailId = useId();
+  const resetPasswordId = useId();
   const [person, setPerson] = useState(emptyPersonName);
   const parts = normalizeStructuredPersonName(person);
   const name = person.structured ? [parts.firstName, parts.middleName, parts.lastName].filter(Boolean).join(" ") : person.fullName.trim();
@@ -120,7 +129,7 @@ export function TeacherEditForm({
   };
 
   const handleResendInvite = async () => {
-    if (inviteBusy) return;
+    if (!canManageInvitations || inviteBusy) return;
     setInviteBusy(true);
     try {
       const res =
@@ -147,7 +156,7 @@ export function TeacherEditForm({
   };
 
   const handleRevokeInvite = async () => {
-    if (!lifecycle?.latestInvitation || inviteBusy) return;
+    if (!canManageInvitations || !lifecycle?.latestInvitation || inviteBusy) return;
     setInviteBusy(true);
     try {
       await revokeInvitation({
@@ -165,7 +174,12 @@ export function TeacherEditForm({
     }
   };
 
-  const isSheet = variant === "sheet";
+  const isSheet = variant === "sheet" || Boolean(section);
+  const showProfile = !section || section === "profile";
+  const showAccess = !section || section === "access";
+  const showArchive = (!section || section === "service") && canArchive;
+  const showPassword = showAccess && canResetPassword && (!section || Boolean(lifecycle));
+  const latestInvitation = lifecycle?.latestInvitation;
   const archiveBlockers = [...new Set(teacher.archiveBlockers ?? [])].filter(Boolean);
   const hasArchiveBlockers = archiveBlockers.length > 0;
   const isPendingInvite = lifecycle?.isPendingInvitation === true;
@@ -196,21 +210,29 @@ export function TeacherEditForm({
         </div>
       )}
 
-      {isAlsoParent && (
+      {showAccess && isAlsoParent && (
         <div className="rounded-xl border border-status-info-border bg-status-info-bg px-3 py-2 text-[11px] font-medium text-status-info-fg">
           Also linked as a parent in this school. Removing teacher access keeps their Family Portal access active.
         </div>
       )}
 
-      {(isPendingInvite || isUnboundLogin) && (
+      {section === "access" && !lifecycle && <p role="status" className="text-sm text-ui-fg-muted">Checking account access…</p>}
+      {section === "access" && latestInvitation && (
+        <section aria-label="Invitation status" className="space-y-2 rounded-xl border border-ui-border p-3">
+          <h3 className="text-sm font-extrabold">Invitation</h3>
+          <p className="text-xs text-ui-fg-muted">Invitation created · {inviteDeliveryLabel(latestInvitation.deliveryState)}</p>
+          <StatusBadge label={latestInvitation.status === "accepted" ? "Accepted by teacher" : latestInvitation.status === "pending" ? "Awaiting teacher acceptance" : latestInvitation.status === "revoked" ? "Revoked" : "Expired"}
+            tone={latestInvitation.status === "accepted" ? "success" : latestInvitation.status === "pending" ? "warning" : "neutral"}
+            borderStyle={latestInvitation.status === "pending" ? "dashed" : "solid"} />
+        </section>
+      )}
+      {showAccess && (isPendingInvite || isUnboundLogin) && (
         <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-3 space-y-2">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-status-warning-fg">
-            {isPendingInvite ? "Invitation pending acceptance" : "Invitation needed"}
-          </p>
+          {(!section || !latestInvitation) && <StatusBadge label={isPendingInvite ? "Invitation pending acceptance" : "Invitation needed"} tone="warning" borderStyle="dashed" />}
           <p className="text-[11px] text-status-warning-fg">
             {isPendingInvite
               ? "This teacher has not accepted their invite link yet."
-              : "No active invite link exists for this email. Issue a new link so the teacher can claim their login."}
+              : "No active invite link exists for this email."}
           </p>
           {freshInviteUrl && (
             <div className="space-y-1.5">
@@ -223,7 +245,7 @@ export function TeacherEditForm({
                   void navigator.clipboard.writeText(freshInviteUrl).then(() => {
                     setCopiedLink(true);
                     setTimeout(() => setCopiedLink(false), 2000);
-                  });
+                  }).catch(() => appToast.error("Could not copy the link", { description: "Select and copy the link manually." }));
                 }}
                 className="inline-flex h-7 items-center gap-1 rounded-md bg-status-warning-bg px-2.5 text-[10px] font-bold uppercase tracking-wider text-status-warning-fg hover:bg-status-warning-bg"
               >
@@ -232,7 +254,7 @@ export function TeacherEditForm({
               </button>
             </div>
           )}
-          <div className="flex flex-wrap gap-2 pt-1">
+          {canManageInvitations && <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
               disabled={inviteBusy}
@@ -240,7 +262,7 @@ export function TeacherEditForm({
               className="inline-flex h-7 items-center gap-1 rounded-lg border border-status-warning-border bg-ui-surface px-2.5 text-[10px] font-bold uppercase tracking-wider text-status-warning-fg hover:bg-status-warning-bg disabled:opacity-50"
             >
               <RefreshCw className="h-3 w-3" />
-              {isPendingInvite ? "New invite link" : "Send new invite link"}
+              {section ? (isPendingInvite ? "Resend invitation" : "Issue new invite link") : (isPendingInvite ? "New invite link" : "Send new invite link")}
             </button>
             {isPendingInvite && lifecycle?.latestInvitation && (
               <button
@@ -253,11 +275,11 @@ export function TeacherEditForm({
                 Revoke
               </button>
             )}
-          </div>
+          </div>}
         </div>
       )}
 
-      {canEditProfile && (
+      {showProfile && canEditProfile && (
         <form onSubmit={handleUpdate} className="space-y-3">
           <PersonNameFields
             value={person}
@@ -265,53 +287,60 @@ export function TeacherEditForm({
             allowFullName={!teacher.firstName || !teacher.lastName}
           />
 
-          <FormField label="Email Address">
+          <FormField label="Email Address" inputId={emailId}>
             <input
+              id={emailId}
               type="email"
               required
-              disabled={isSharedIdentity}
+              disabled={isSharedIdentity || Boolean(section && !lifecycle)}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
+              className={workspaceInputClass}
             />
           </FormField>
 
           <button
             type="submit"
             disabled={isSaving || !name || !email}
-            className="mt-2 w-full flex h-10 items-center justify-center gap-2 rounded-lg bg-ui-accent text-[11px] font-bold uppercase tracking-widest text-ui-accent-contrast transition-all hover:brightness-95 disabled:opacity-50 active:scale-[0.98]"
+            className={workspacePrimaryClass}
           >
             <Send className="h-3 w-3" />
-            {isSaving ? "Saving..." : "Update Teacher"}
+            {isSaving ? "Saving..." : section ? "Save profile" : "Update Teacher"}
           </button>
         </form>
       )}
 
-      {canEditProfile && schoolId && (
+      {showProfile && canEditProfile && schoolId && (
         <TeacherSignatureEditor key={teacher._id} schoolId={schoolId} teacherId={teacher._id as Id<"users">} />
       )}
 
-      {canManageTransfers && (
+      {(!section || section === "branches") && canManageTransfers && (
         <TeacherBranchTransferPanel
           teacherId={teacher._id as Id<"users">}
           schoolId={schoolId}
           onCompleted={onClose}
+          showUnavailable={Boolean(section)}
         />
       )}
 
-      {(canResetPassword || canArchive) && (
-        <div className="pt-4 border-t border-ui-border space-y-3">
-          {canResetPassword && !isPendingInvite && !isUnboundLogin && (
+      {section === "access" && lifecycle && !latestInvitation && !isUnboundLogin && !canResetPassword && (
+        <p className="text-sm text-ui-fg-muted">This teacher has a linked login.</p>
+      )}
+      {(showPassword || showArchive) && (
+        <div className="space-y-3 border-t border-ui-border pt-4">
+          {showPassword && !isPendingInvite && !isUnboundLogin && (
             isSharedIdentity ? (
               <p className="text-[11px] leading-relaxed text-ui-fg-muted">
                 This login is self-managed or shared across schools. The teacher can reset their password anytime via &ldquo;Forgot password?&rdquo; on the sign-in page.
               </p>
             ) : (
-              <FormField label="Reset Password">
+              <FormField label="Reset Password" inputId={resetPasswordId}>
                 <div className="flex gap-2">
                   <input
+                    id={resetPasswordId}
                     type={showResetPass ? "text" : "password"}
                     value={resetPass}
+                    autoComplete="new-password"
                     onChange={(e) => setResetPass(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !isResetting && resetPass.trim()) {
@@ -320,13 +349,13 @@ export function TeacherEditForm({
                       }
                     }}
                     placeholder="Enter new temporary password"
-                    className="h-9 flex-1 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 placeholder:text-ui-fg-muted"
+                    className={`${workspaceInputClass} flex-1`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowResetPass((current) => !current)}
                     aria-label={showResetPass ? "Hide reset password" : "Show reset password"}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-ui-border bg-ui-surface text-ui-fg-muted transition-all hover:bg-ui-surface-subtle"
+                    className={workspaceControlClass}
                   >
                     {showResetPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -336,7 +365,7 @@ export function TeacherEditForm({
                     disabled={isResetting || !resetPass.trim()}
                     title="Update temporary password"
                     aria-label="Update temporary password"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-status-warning-bg text-status-warning-fg transition-all hover:bg-status-warning-bg disabled:opacity-50 active:scale-90"
+                    className={workspaceControlClass}
                   >
                     <KeyRound className="h-4 w-4" />
                   </button>
@@ -345,11 +374,11 @@ export function TeacherEditForm({
             )
           )}
 
-          {canResetPassword && !isPendingInvite && !isUnboundLogin && !isSharedIdentity && (
+          {showPassword && !isPendingInvite && !isUnboundLogin && !isSharedIdentity && (
             <AccountNoticePanel schoolId={schoolId} userId={teacher._id as Id<"users">} />
           )}
 
-          {canArchive && hasArchiveBlockers && (
+          {showArchive && hasArchiveBlockers && (
             <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">
               <p className="text-[10px] font-bold uppercase tracking-[0.16em]">Reassignment required</p>
               <p className="mt-1 text-[11px] font-medium leading-relaxed">
@@ -368,16 +397,16 @@ export function TeacherEditForm({
             </div>
           )}
 
-          {canArchive && (
-            <div className="flex justify-between items-center pt-2">
+          {showArchive && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="space-y-0.5">
                 <span className="text-[10px] font-bold text-status-error-fg uppercase tracking-[0.1em]">
-                  {isAlsoParent ? "Remove Teacher Role" : "Danger Zone"}
+                  {isAlsoParent ? "Remove teacher role" : section ? "Archive teacher" : "Danger Zone"}
                 </span>
                 <p className="text-[11px] text-ui-fg-muted font-medium">
                   {isAlsoParent
                     ? "Revokes staff access; keeps Family Portal."
-                    : "Deactivates access; keeps past records."}
+                    : section ? "Deactivates school access without changing service history." : "Deactivates access; keeps past records."}
                 </p>
               </div>
 
@@ -421,10 +450,10 @@ export function TeacherEditForm({
   );
 }
 
-function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+function FormField({ label, inputId, children }: { label: string; inputId: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
+      <label htmlFor={inputId} className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
         {label}
       </label>
       {children}
