@@ -4,6 +4,7 @@ import { Suspense, useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformPrivateFields } from "@/StreamPrivacy";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 
 function slugify(value: string): string {
@@ -152,6 +153,7 @@ function CreateSchoolForm() {
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
+          <PlatformPrivateFields label="school name and slug fields">
           {/* School Name */}
           <div>
             <label
@@ -196,6 +198,7 @@ function CreateSchoolForm() {
           </div>
 
           {/* Submit */}
+          </PlatformPrivateFields>
           <div className="flex items-center gap-3 pt-2">
             <button
               type="submit"
