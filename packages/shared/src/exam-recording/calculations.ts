@@ -56,7 +56,7 @@ export function total(
  */
 export function deriveGradeAndRemark(
   totalScore: number,
-  activeBands: GradingBand[],
+  activeBands: Pick<GradingBand, "gradeLetter" | "minScore" | "maxScore" | "remark" | "colorHex" | "color">[],
 ): { gradeLetter: string; remark: string; colorHex?: string } {
   if (activeBands.length === 0) {
     return { gradeLetter: "-", remark: "N/A" };

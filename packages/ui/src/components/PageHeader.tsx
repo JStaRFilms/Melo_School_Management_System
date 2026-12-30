@@ -4,7 +4,7 @@ export interface PageHeaderProps {
   eyebrow?: ReactNode;
   tone?: "default" | "first-bell";
   title: string;
-  description?: string;
+  description?: ReactNode;
   actions?: ReactNode;
   className?: string;
 }

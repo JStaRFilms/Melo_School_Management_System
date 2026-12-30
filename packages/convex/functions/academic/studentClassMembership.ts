@@ -48,8 +48,57 @@ export async function studentPeriodClasses(
   return [...new Set(overlapping.map(period => period.classId))];
 }
 
+export type AcademicSessionCache = Map<string, Promise<Doc<"academicSessions"> | null>>;
+export type PromotionSessionOptions = {
+  targetSession?: Doc<"academicSessions"> | null;
+  sessionCache?: AcademicSessionCache;
+};
+
+function getCachedAcademicSession(
+  ctx: QueryCtx | MutationCtx,
+  sessionId: Id<"academicSessions">,
+  options?: PromotionSessionOptions,
+): Promise<Doc<"academicSessions"> | null> {
+  if (
+    options?.targetSession !== undefined &&
+    (options.targetSession === null || options.targetSession._id === sessionId)
+  ) {
+    return Promise.resolve(options.targetSession);
+  }
+  const cache = options?.sessionCache;
+  if (cache) {
+    const key = String(sessionId);
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = ctx.db.get(sessionId);
+      cache.set(key, pending);
+    }
+    return pending;
+  }
+  return ctx.db.get(sessionId);
+}
+
+async function runInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  for (let start = 0; start < items.length; start += batchSize) {
+    const end = Math.min(start + batchSize, items.length);
+    const slice = items.slice(start, end);
+    const batchResults = await Promise.all(slice.map(fn));
+    for (let offset = 0; offset < batchResults.length; offset += 1) {
+      results[start + offset] = batchResults[offset];
+    }
+  }
+  return results;
+}
+
 export async function isStudentPromotionSupersededByDeparture(
-  ctx: QueryCtx | MutationCtx, promotion: Doc<"studentPromotions">,
+  ctx: QueryCtx | MutationCtx,
+  promotion: Doc<"studentPromotions">,
+  options?: PromotionSessionOptions,
 ): Promise<boolean> {
   const revision = promotion.enrollmentRevision;
   if (revision === undefined) return false;
@@ -60,7 +109,8 @@ export async function isStudentPromotionSupersededByDeparture(
   if (!departure || departure.schoolId !== promotion.schoolId || departure.studentId !== promotion.studentId ||
       departure.revision <= revision || departure.afterStatus === "active") return false;
   const [departureSession, targetSession] = await Promise.all([
-    departure.sessionId ? ctx.db.get(departure.sessionId) : null, ctx.db.get(promotion.toSessionId),
+    departure.sessionId ? getCachedAcademicSession(ctx, departure.sessionId, options) : Promise.resolve(null),
+    getCachedAcademicSession(ctx, promotion.toSessionId, options),
   ]);
   // Compare recorded academic contexts, not today's revision or wall clock.
   // A later activation cannot fulfil a promotion after its participation period closed.
@@ -70,18 +120,33 @@ export async function isStudentPromotionSupersededByDeparture(
 
 export async function studentPromotionContext(
   ctx: QueryCtx | MutationCtx,
-  args: { student: Doc<"students">; schoolId: Id<"schools">; sessionId: Id<"academicSessions">; read?: MembershipRead },
+  args: {
+    student: Doc<"students">;
+    schoolId: Id<"schools">;
+    sessionId: Id<"academicSessions">;
+    read?: MembershipRead;
+    targetSession?: Doc<"academicSessions"> | null;
+    sessionCache?: AcademicSessionCache;
+  },
 ) {
   const query = ctx.db.query("studentPromotions")
     .withIndex("by_student_and_to_session", q => q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId));
   const promotions = args.read ? await args.read(query, 100) : await query.take(101);
   if (promotions.length > 100) throw new ConvexError("Enrollment history requires review");
   const promotion = pickLatestPromotion(promotions, args.schoolId);
-  return promotion && await isCurrentPlacementPromotion(ctx, args.student, promotion) ? promotion : undefined;
+  return promotion && await isCurrentPlacementPromotion(ctx, args.student, promotion, {
+    targetSession: args.targetSession,
+    sessionCache: args.sessionCache,
+  }) ? promotion : undefined;
 }
 
-export async function isCurrentPlacementPromotion(ctx: AcademicCtx, student: Doc<"students">, promotion: Doc<"studentPromotions">) {
-  if (await isStudentPromotionSupersededByDeparture(ctx, promotion)) return false;
+export async function isCurrentPlacementPromotion(
+  ctx: AcademicCtx,
+  student: Doc<"students">,
+  promotion: Doc<"studentPromotions">,
+  options?: PromotionSessionOptions,
+) {
+  if (await isStudentPromotionSupersededByDeparture(ctx, promotion, options)) return false;
   const period = student.currentEnrollmentPeriodId ? await ctx.db.get(student.currentEnrollmentPeriodId) :
     student.enrollmentRevision !== undefined && !isCurrentEnrollment(student) ? await ctx.db.query("studentEnrollmentPeriods")
       .withIndex("by_student", q => q.eq("studentId", student._id)).order("desc").first() : null;
@@ -223,6 +288,8 @@ export async function getStudentClassForSession(
     schoolId: Id<"schools">;
     sessionId: Id<"academicSessions">;
     preferHistoricalSource?: boolean;
+    targetSession?: Doc<"academicSessions"> | null;
+    sessionCache?: AcademicSessionCache;
   },
 ): Promise<Id<"classes">> {
   if (args.preferHistoricalSource) {
@@ -253,6 +320,8 @@ export async function hasHistoricalClassMembershipEvidence(
     sessionId: Id<"academicSessions">;
     termId?: Id<"academicTerms">;
     read?: MembershipRead;
+    session?: Doc<"academicSessions"> | null;
+    sessionCache?: AcademicSessionCache;
   },
 ): Promise<boolean> {
   const { termId, read } = args;
@@ -288,9 +357,13 @@ export async function hasHistoricalClassMembershipEvidence(
     return true;
   }
 
+  const promoOptions: PromotionSessionOptions = {
+    targetSession: args.session,
+    sessionCache: args.sessionCache,
+  };
   const latestToPromo = pickLatestPromotion(toPromotions, args.schoolId);
   const activeToPromo =
-    latestToPromo && !(await isStudentPromotionSupersededByDeparture(ctx, latestToPromo))
+    latestToPromo && !(await isStudentPromotionSupersededByDeparture(ctx, latestToPromo, promoOptions))
       ? latestToPromo
       : undefined;
   if (activeToPromo) {
@@ -317,7 +390,7 @@ export async function hasHistoricalClassMembershipEvidence(
       return closedEvent !== null && closedEvent.sessionId === args.sessionId;
     };
 
-    if (await isCurrentPlacementPromotion(ctx, args.student, activeToPromo)) {
+    if (await isCurrentPlacementPromotion(ctx, args.student, activeToPromo, promoOptions)) {
       if (activeToPromo.toClassId !== args.classId) return false;
       if (termId && args.student.enrollmentRevision !== undefined) {
         const { periods, session, term } = await readStudentPeriodOverlap(ctx, args);
@@ -464,6 +537,7 @@ export async function isStudentEnrolledInClassForSession(
       classId: args.classId,
       sessionId: args.sessionId,
       read: args.read,
+      session,
     });
   }
 
@@ -475,7 +549,7 @@ export async function isStudentEnrolledInClassForSession(
     if (!isActiveStudentUser(studentUser, args.schoolId)) {
       return false;
     }
-    return (await studentPromotionContext(ctx, args))?.toClassId === args.classId;
+    return (await studentPromotionContext(ctx, { ...args, targetSession: session }))?.toClassId === args.classId;
   }
 
   // Active session
@@ -496,7 +570,7 @@ export async function isStudentEnrolledInClassForSession(
     return true;
   }
 
-  return (await getStudentClassForSession(ctx, args)) === args.classId;
+  return (await getStudentClassForSession(ctx, { ...args, targetSession: session })) === args.classId;
 }
 
 /**
@@ -598,39 +672,61 @@ export async function listActiveStudentsInClassForSession(
     candidates.map((student) => student.userId),
   );
 
-  const results: Array<{ student: Doc<"students">; user: Doc<"users"> }> = [];
+  const activeCandidates: Array<{ student: Doc<"students">; user: Doc<"users"> }> = [];
   for (const student of candidates) {
     const user = usersById.get(String(student.userId));
-    if (!isActiveStudentUser(user, schoolId) || !user) {
-      continue;
+    if (user && isActiveStudentUser(user, schoolId)) {
+      activeCandidates.push({ student, user });
     }
-
-    if (session) {
-      if (isHistoricalPhase && recordStudentIds.has(String(student._id))) {
-        results.push({ student, user });
-        continue;
-      }
-
-      const promotionsToSession = await readMembershipRows(read, ctx.db.query("studentPromotions")
-        .withIndex("by_student_and_to_session", (q) => q.eq("studentId", student._id).eq("toSessionId", session._id)), 100);
-      const latestPromo = pickLatestPromotion(promotionsToSession, schoolId);
-      if (latestPromo && (isHistoricalPhase
-        ? !await isStudentPromotionSupersededByDeparture(ctx, latestPromo)
-        : await isCurrentPlacementPromotion(ctx, student, latestPromo))) {
-        if (latestPromo.toClassId !== classId) {
-          continue;
-        }
-      } else if (isUpcomingPhase) {
-        continue;
-      } else if (isActivePhase && student.classId !== classId) {
-        continue;
-      }
-    }
-
-    results.push({ student, user });
+  }
+  if (!session) {
+    return activeCandidates;
   }
 
-  return results;
+  const sessionCache: AcademicSessionCache = new Map([
+    [String(session._id), Promise.resolve(session)],
+  ]);
+  const promoOptions: PromotionSessionOptions = {
+    targetSession: session,
+    sessionCache,
+  };
+
+  const checked = await runInBatches(activeCandidates, 25, async ({ student, user }) => {
+    if (isHistoricalPhase && recordStudentIds.has(String(student._id))) {
+      return { student, user };
+    }
+
+    const promotionsToSession = await readMembershipRows(
+      read,
+      ctx.db
+        .query("studentPromotions")
+        .withIndex("by_student_and_to_session", (q) =>
+          q.eq("studentId", student._id).eq("toSessionId", session._id),
+        ),
+      100,
+    );
+    const latestPromo = pickLatestPromotion(promotionsToSession, schoolId);
+    if (
+      latestPromo &&
+      (isHistoricalPhase
+        ? !(await isStudentPromotionSupersededByDeparture(ctx, latestPromo, promoOptions))
+        : await isCurrentPlacementPromotion(ctx, student, latestPromo, promoOptions))
+    ) {
+      if (latestPromo.toClassId !== classId) {
+        return null;
+      }
+    } else if (isUpcomingPhase) {
+      return null;
+    } else if (isActivePhase && student.classId !== classId) {
+      return null;
+    }
+
+    return { student, user };
+  });
+
+  return checked.filter(
+    (entry): entry is { student: Doc<"students">; user: Doc<"users"> } => entry !== null,
+  );
 }
 
 /**
@@ -700,13 +796,43 @@ export async function getClassStudentCountsForSession(
       ? buildLatestPromotionMap(promotionGroups.flat(), schoolId)
       : new Map<string, Doc<"studentPromotions">>();
 
+    const sessionCache: AcademicSessionCache = new Map();
+    if (targetSession) {
+      sessionCache.set(String(targetSession._id), Promise.resolve(targetSession));
+    }
+    const promoOptions: PromotionSessionOptions = {
+      targetSession,
+      sessionCache,
+    };
+
+    const activeStudentsWithPromo: Array<{
+      student: Doc<"students">;
+      promo: Doc<"studentPromotions">;
+    }> = [];
     for (const student of currentStudents) {
       if (!isActiveStudentUser(usersById.get(String(student.userId)), schoolId)) {
         continue;
       }
       const promo = latestPromoByStudent.get(String(student._id));
-      const effectiveClassId = promo && await isCurrentPlacementPromotion(ctx, student, promo)
-        ? promo.toClassId : student.classId;
+      if (promo) {
+        activeStudentsWithPromo.push({ student, promo });
+      } else {
+        const key = String(student.classId);
+        if (counts.has(key)) {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+      }
+    }
+
+    const promoResults = await runInBatches(
+      activeStudentsWithPromo,
+      32,
+      async ({ student, promo }) => {
+        const isCurrent = await isCurrentPlacementPromotion(ctx, student, promo, promoOptions);
+        return isCurrent ? promo.toClassId : student.classId;
+      },
+    );
+    for (const effectiveClassId of promoResults) {
       const key = String(effectiveClassId);
       if (counts.has(key)) {
         counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -752,13 +878,37 @@ export async function getClassStudentCountsForSession(
       promotedStudents.map((student) => student.userId),
     );
 
+    const sessionCache: AcademicSessionCache = new Map([
+      [String(targetSession._id), Promise.resolve(targetSession)],
+    ]);
+    const promoOptions: PromotionSessionOptions = {
+      targetSession,
+      sessionCache,
+    };
+
+    const eligiblePromoted: Array<{
+      student: Doc<"students">;
+      promo: Doc<"studentPromotions">;
+    }> = [];
     for (const student of promotedStudents) {
       if (!isActiveStudentUser(usersById.get(String(student.userId)), schoolId)) {
         continue;
       }
       const promo = latestPromoByStudent.get(String(student._id));
-      if (!promo || !await isCurrentPlacementPromotion(ctx, student, promo)) continue;
-      const key = String(promo.toClassId);
+      if (promo) eligiblePromoted.push({ student, promo });
+    }
+
+    const validClassIds = await runInBatches(
+      eligiblePromoted,
+      32,
+      async ({ student, promo }) =>
+        (await isCurrentPlacementPromotion(ctx, student, promo, promoOptions))
+          ? promo.toClassId
+          : null,
+    );
+    for (const classId of validClassIds) {
+      if (!classId) continue;
+      const key = String(classId);
       if (counts.has(key)) {
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
@@ -772,7 +922,7 @@ export async function getClassStudentCountsForSession(
     return counts;
   }
 
-  const sessionTerms = await ctx.db
+  const sessionTermsPromise = ctx.db
     .query("academicTerms")
     .withIndex("by_session", (q) => q.eq("sessionId", targetSession._id))
     .collect();
@@ -819,14 +969,16 @@ export async function getClassStudentCountsForSession(
             .collect(),
         ),
       ),
-      Promise.all(
-        activeClassIds.map((classId) =>
-          listSessionAssessmentRecordsForClass(ctx, {
-            schoolId,
-            sessionId: targetSession._id,
-            classId,
-            terms: sessionTerms,
-          }),
+      sessionTermsPromise.then((sessionTerms) =>
+        Promise.all(
+          activeClassIds.map((classId) =>
+            listSessionAssessmentRecordsForClass(ctx, {
+              schoolId,
+              sessionId: targetSession._id,
+              classId,
+              terms: sessionTerms,
+            }),
+          ),
         ),
       ),
     ]);
@@ -891,8 +1043,10 @@ export async function getClassStudentCountsForSession(
     return counts;
   }
 
-  const studentDocs = await Promise.all(
-    Array.from(allReferencedStudentIds).map((id) => ctx.db.get(id as Id<"students">)),
+  const studentDocs = await runInBatches(
+    Array.from(allReferencedStudentIds),
+    50,
+    (id) => ctx.db.get(id as Id<"students">),
   );
   const validStudentIds = new Set<string>();
   for (const student of studentDocs) {

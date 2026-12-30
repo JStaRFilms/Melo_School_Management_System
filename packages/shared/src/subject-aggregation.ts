@@ -1,4 +1,3 @@
-import type { GradingBand } from "./exam-recording";
 import { deriveGradeAndRemark, round } from "./exam-recording";
 
 export type SubjectAggregationStrategy =
@@ -90,7 +89,7 @@ export function deriveAggregatedSubjectResult(args: {
   strategy: SubjectAggregationStrategy;
   components: SubjectAggregationComponentScore[];
   assessmentConfig?: Partial<SubjectAggregationAssessmentConfig>;
-  gradingBands: GradingBand[];
+  gradingBands: Parameters<typeof deriveGradeAndRemark>[1];
 }): DerivedAggregatedSubjectResult {
   const assessmentConfig = {
     ca1Max: normalizePartMax(args.assessmentConfig?.ca1Max, 20),

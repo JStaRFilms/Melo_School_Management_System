@@ -66,12 +66,13 @@ export default function AdminDashboardPage() {
   const activeSession = sessions?.find(item => item.isActive);
   const terms = useQuery(academic.listTermsBySession, activeSession ? { schoolId, sessionId: activeSession._id } : "skip");
   const activeTerm = terms?.find(item => item.isActive);
-  const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewClasses ? { schoolId } : "skip");
-  const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { schoolId, fromTimestamp: eventsFromTimestamp } : "skip");
+  const focus = getAdminHomeFocus(access);
+  const canViewAcademicTimeline = canViewClasses && focus !== "finance";
+  const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewAcademicTimeline ? { schoolId } : "skip");
+  const events = useQuery(api.functions.academic.events.listEvents, canViewAcademicTimeline ? { schoolId, fromTimestamp: eventsFromTimestamp } : "skip");
   const billing = useQuery(api.functions.billing.getBillingDashboard,
     // Home never renders payment attempts or gateway events; their counts still arrive in the summary.
     canViewBilling ? { schoolId, omitDiagnosticRows: true } : "skip");
-  const focus = getAdminHomeFocus(access);
   const admissionsSchoolId = focus === "admissions" && access?.state === "ready" && access.membership && canOpen("/admin/admissions") && can("enrollment.applications.list")
     ? access.branch.schoolId as Id<"schools"> : undefined;
   const applications = useQuery(listQueuePageRef, admissionsSchoolId ? { schoolId: admissionsSchoolId, state: "submitted", paginationOpts: { cursor: null, numItems: 4 } } : "skip");
@@ -128,7 +129,7 @@ export default function AdminDashboardPage() {
   ).filter(item => canOpen(item.href));
   const next = shortcuts[0];
   const billingLoading = canViewBilling && billing === undefined;
-  const academicLoading = (canViewClasses && (!classes || !sessions || !updates || !events || Boolean(activeSession && !terms))) ||
+  const academicLoading = (canViewClasses && (!classes || !sessions || (canViewAcademicTimeline && (!updates || !events)) || Boolean(activeSession && !terms))) ||
     (canViewTeachers && !teachers) || (canViewSubjects && !subjects);
   const loading = access?.state !== "ready" || billingLoading || academicLoading || Boolean(admissionsSchoolId && !applications);
   const context = (focus === "finance" ? [] : events ?? []).slice(0, 3);

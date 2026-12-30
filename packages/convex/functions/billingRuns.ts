@@ -221,19 +221,23 @@ export const advanceBillingRun = mutation({
         }
         const idempotencyKey = `billing-run:${run._id}:${row.studentId}`;
         // A charge and its row outcome commit together. Never make a new invoice for an existing key.
-        if (await ledgerByKey(ctx, schoolId, idempotencyKey) || await financeOperationByKey(ctx, schoolId, idempotencyKey)) {
+        const [existingLedger, existingOperation] = await Promise.all([
+          ledgerByKey(ctx, schoolId, idempotencyKey),
+          financeOperationByKey(ctx, schoolId, idempotencyKey),
+        ]);
+        if (existingLedger || existingOperation) {
           throw new ConvexError("An existing charge needs review before this bill run can continue.");
         }
-        const invoiceId = await ctx.db.insert("studentInvoices", {
+        const invoiceDoc = {
           schoolId, sessionId, termId, studentId: row.studentId, classId: group.classId,
-          origin: "adhoc", ledgerVersion: 0, invoiceNumber: "", feePlanNameSnapshot: run.name, currency: "NGN",
+          origin: "adhoc" as const, ledgerVersion: 0, invoiceNumber: "", feePlanNameSnapshot: run.name, currency: "NGN",
           lineItems, installmentSchedule: [], subtotal: 0, waiverAmount: 0, discountAmount: 0, totalAmount: 0,
-          amountPaid: 0, balanceDue: 0, status: "issued", dueDate: run.dueDate,
+          amountPaid: 0, balanceDue: 0, status: "issued" as const, dueDate: run.dueDate,
           issuedAt: now, issuedBy: actor.userId, createdAt: now, updatedAt: now,
           paymentInstructionsSnapshot: run.destination ?? undefined,
-        });
-        const invoice = await ctx.db.get("studentInvoices", invoiceId);
-        if (!invoice) throw new ConvexError("Invoice not found.");
+        };
+        const invoiceId = await ctx.db.insert("studentInvoices", invoiceDoc);
+        const invoice: Doc<"studentInvoices"> = { ...invoiceDoc, _id: invoiceId, _creationTime: now };
         await postLedgerEntry(ctx, { kind: "charge", schoolId, invoice, idempotencyKey,
           request: run.reviewedVersion, actor, amountMinor: run.amountMinor, reason: run.name });
         await ctx.db.patch("studentInvoices", invoiceId, {

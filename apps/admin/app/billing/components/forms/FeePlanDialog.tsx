@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { WorkspaceDialog, workspaceControlClass } from "@school/ui";
+import { WorkspaceDialog, workspaceControlClass, workspaceDangerTextClass } from "@school/ui";
 import { FeePlanForm } from "./FeePlanForm";
 
 type Props = Omit<ComponentProps<typeof FeePlanForm>, "discardAction" | "confirmingDiscard"> & {
@@ -43,7 +43,7 @@ export function FeePlanDialog({ dirty, onClose, onDiscard, busy, isCopy, ...form
     }
   }
 
-  return <WorkspaceDialog title={isCopy ? "Duplicate fee plan" : "New fee plan"} placement="directory"
+  return <WorkspaceDialog title={isCopy ? "Duplicate fee plan" : "New fee plan"} placement="directory" scrollBody
     description={isCopy ? "Copies aren’t saved automatically. Saving this plan does not issue invoices." : "Saving this plan does not issue invoices."}
     closeDisabled={busy || discarding} onClose={onClose}
     beforeClose={async () => {
@@ -54,14 +54,15 @@ export function FeePlanDialog({ dirty, onClose, onDiscard, busy, isCopy, ...form
     }}>
     <FeePlanForm {...form} isCopy={isCopy} busy={busy || discarding} confirmingDiscard={confirming}
       discardAction={confirming ? <section aria-label="Discard this draft?" className="w-full space-y-2">
-        <p className="text-sm font-extrabold">Discard this draft?</p>
-        <p className="text-xs text-ui-fg-muted">You’ll lose the edits in this draft.</p>
+        <p className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-2 text-sm text-status-warning-fg">
+          <strong>Discard this draft?</strong> You’ll lose the edits in this draft.
+        </p>
         {discardFailed && <p role="alert" className="text-xs">The draft wasn’t discarded. Check your connection and try again.</p>}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button ref={keepEditing} type="button" className={workspaceControlClass} disabled={discarding} onClick={cancelDiscard}>Keep editing</button>
-          <button type="button" className={workspaceControlClass} disabled={discarding} onClick={() => void discard()}>{discarding ? "Discarding…" : "Discard draft"}</button>
+          <button type="button" className={workspaceDangerTextClass} disabled={discarding} onClick={() => void discard()}>{discarding ? "Discarding…" : "Discard changes"}</button>
         </div>
-      </section> : <button ref={discardButton} type="button" className={workspaceControlClass} disabled={busy}
+      </section> : <button ref={discardButton} type="button" className={workspaceDangerTextClass} disabled={busy}
         onClick={() => dirty ? confirmDiscard() : onClose()}>Discard draft</button>} />
   </WorkspaceDialog>;
 }

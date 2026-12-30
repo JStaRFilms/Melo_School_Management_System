@@ -1,6 +1,6 @@
 # Melo V2 — Team & Agent Onboarding Guide
 
-Welcome to **Melo V2**. This guide gets every developer, designer, and AI coding agent running in under 15 minutes without stepping on Production (`master`) or Preview (`preview`).
+Use this guide for team ownership and first-time setup. It is not required reading for every task. [AGENTS.md](../../AGENTS.md) defines task-specific reading, authority tiers, and release safeguards.
 
 ---
 
@@ -8,7 +8,7 @@ Welcome to **Melo V2**. This guide gets every developer, designer, and AI coding
 
 | Person | Role | V2 Ownership |
 | --- | --- | --- |
-| **John (Ipinrere)** | CEO / Technical Direction | Final architecture & high-risk approvals, `v2 -> preview -> master` promotions, core backend/PR reviews |
+| **John (Ipinrere)** | CEO / Technical Direction | Final architecture & high-risk approvals, reviewed Pilot, Preview, and Production promotions, core backend/PR reviews |
 | **Sharon** | COO / HR | Daily ops, task assignments, deadlines, handovers, Thursday progress collection → Friday team recap |
 | **Monjola** | Brand & Comms | Public brand voice, `apps/www` messaging, client acquisition, pilot school onboarding |
 | **Justina** | Frontend / Backend / AI Eng | Primary UI/frontend implementation (`@school/ui`, `apps/www`, `apps/admin`), transitioning into Convex backend & AI seams |
@@ -30,7 +30,8 @@ origin/master (Production — live schools, hotfixes only)
       │      ├──► feat/v2-admin-shell       ──► PR into v2
       │      └──► feat/v2-collections       ──► PR into v2
       │
-      └──► preview (Preview 1 — expert-giraffe-253; ONLY receives reviewed pilot milestones from v2)
+      ├──► pilot (separate reviewed release target)
+      └──► preview (copied-data Preview — verify expert-giraffe-253)
 ```
 
 ### Daily Rules for Teammates & Agents
@@ -41,13 +42,13 @@ origin/master (Production — live schools, hotfixes only)
    ```
 2. **Keep feature branches small and scoped** to one slice from the [Takomi Master Plan](../tasks/orchestrator-sessions/orch-melo-v2-foundation/master_plan.md).
 3. **Sync from `origin/v2` regularly** before opening a PR so schema and `@school/ui` stays current.
-4. **Never push directly to `v2`, `preview`, or `master`.** Always open a PR targeting `v2`.
+4. **Never push directly to `v2`, `pilot`, `preview`, or `master`.** V2 feature PRs target `v2`; release promotions use separately reviewed PRs.
 5. **Before opening a PR**, run:
    - `pnpm --filter @school/ui typecheck && pnpm --filter @school/ui test` (and affected app/package checks)
    - `node scripts/audit-theme-colors.mjs` (for touched school-facing UI files)
    - The **`.agents/skills/melo-v2-guard/SKILL.md`** compliance audit!
 6. **Master hotfix syncs:** John (or a designated agent) periodically merges `origin/master -> v2` so V2 never drifts far from live fixes.
-7. **Promotion to Preview & Prod (Exact Reviewed Commit-Set Rule):** `origin/preview` carries Preview-only commits diverged from `origin/master`. Never blindly fast-forward or wholesale-merge `v2 -> preview`. Promote only an **exact reviewed commit set** (following `docs/testing/PreviewWorkflow.md`), deploy staged indexes before dependent readers, prove payment writes on synthetic QA fixtures in Paystack TEST mode, and require separate review/approval before any write to copied-data Preview (`expert-giraffe-253`) or Production (`master`).
+7. **Promotion to Preview & Prod (Exact Reviewed Commit-Set Rule):** `origin/preview` carries Preview-only commits diverged from `origin/master`. Never blindly fast-forward or wholesale-merge `v2 -> preview`. Promote only an **exact reviewed commit set** (following the [Preview workflow](../testing/PreviewWorkflow.md)), deploy staged indexes before dependent readers, prove payment writes on synthetic QA fixtures in Paystack TEST mode, and require separate review/approval before any write to copied-data Preview (`expert-giraffe-253`) or Production (`master`).
 
 ---
 
@@ -85,8 +86,8 @@ Every developer works against their **own free personal Convex development deplo
 ## 4. Setting Up Your AI Coding Agent for Success
 
 This repo ships everything your agent (Claude Code, Codex, Cursor, Antigravity, Takomi, etc.) needs **inside the repository**:
-- **`AGENTS.md` & `CLAUDE.md`** at the repo root enforce V2 architecture, `@school/ui` reuse, Convex additive-only rules, MCP readiness, and the Deviation Log.
-- **`.agents/skills/`** permanently bundles all required skills so nobody has to hunt or install them separately:
+- **[AGENTS.md](../../AGENTS.md)** is the source of truth; [CLAUDE.md](../../CLAUDE.md) imports it. Load just the references that match your task.
+- **`.agents/skills/`** contains bundled skills. Load them when relevant:
   - `melo-v2-guard` (mandatory pre-PR & PR compliance auditor)
   - `delivery-loops` (`full-send`, `full-stop`, `sol-loop`, `council`)
   - `unslop-gpt-ui` (UI copy hygiene)
@@ -100,4 +101,4 @@ This repo ships everything your agent (Claude Code, Codex, Cursor, Antigravity, 
 
 - **Direct collaboration:** Teammates coordinate directly across WhatsApp / GitHub while keeping Sharon informed of capacity or deadline changes.
 - **Thursday update → Friday recap:** Drop a short text summary of completed work + blockers to Sharon every Thursday.
-- **PR Evidence:** Include test output, affected routes/roles, any `docs/v2/DEVIATIONS.md` entries, and `melo-v2-guard` audit results in every PR description.
+- **PR evidence:** Include test output, affected routes/roles, applicable deviation entries, and the guard verdict. For local `sol-loop` reviews, record the actual round count, model, and verdict. Normally use no more than two rounds; unresolved blockers go to the owner rather than being waived. Keep applicable CI, human, and bot review requirements.

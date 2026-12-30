@@ -15,8 +15,10 @@ vi.mock("convex/react", () => ({
     saveMemberPermissions: mocks.save, setDelegationCeiling: mocks.delegate, createRoleTemplateVersion: mocks.create,
   })[getFunctionName(ref).split(":")[1]],
 }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: {
-  state: "ready", branch: { schoolId: mocks.schoolId, name: "Demo School" }, effectiveCapabilities: mocks.capabilities,
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: allowed === undefined ? undefined : {
+  state: "ready", branch: { schoolId: mocks.schoolId, name: "Demo School" },
+  effectiveCapabilities: allowed ? mocks.capabilities : mocks.capabilities.filter(c => c !== "staff.permissions.manage"),
+  compatibility: { permissionManaged: true },
 } }) }));
 
 let allowed: boolean | undefined;

@@ -135,4 +135,66 @@ describe("portal selection ownership (consolidation P9)", () => {
     const explicit = await f.archivedIdentity.query(api.functions.portal.getPortalShellContext, { studentId: f.archivedStudent });
     expect(explicit.selectedStudentId).toEqual(f.archivedStudent);
   });
+
+  it("getPortalBootstrap collapses portal access, shell context, and school branding identically", async () => {
+    const f = await fixture();
+
+    // Unauthenticated -> denied without throwing
+    expect(await f.t.query(api.functions.portal.getPortalBootstrap, {})).toEqual({
+      canAccessPortal: false,
+      shellContext: null,
+      schoolBranding: null,
+    });
+
+    // Parent default selection matches getPortalShellContext + getCurrentSchoolBranding
+    const bootstrapDefault = await f.parent.query(api.functions.portal.getPortalBootstrap, {});
+    const expectedShell = await f.parent.query(api.functions.portal.getPortalShellContext, {});
+    const expectedBranding = await f.parent.query(
+      api.functions.academic.schoolBranding.getCurrentSchoolBranding,
+      { schoolId: expectedShell.schoolId },
+    );
+    expect(bootstrapDefault).toEqual({
+      canAccessPortal: true,
+      shellContext: expectedShell,
+      schoolBranding: expectedBranding,
+    });
+
+    // Explicit child selection
+    const bootstrapExplicit = await f.parent.query(api.functions.portal.getPortalBootstrap, {
+      studentId: f.active2,
+    });
+    expect(bootstrapExplicit.canAccessPortal).toBe(true);
+    expect(bootstrapExplicit.shellContext).toMatchObject({
+      selectedStudentId: f.active2,
+      schoolId: f.schoolA,
+      viewerRole: "parent",
+    });
+    expect(bootstrapExplicit.schoolBranding).toEqual(expectedBranding);
+
+    // Cross-school student still rejected
+    await expect(
+      f.parent.query(api.functions.portal.getPortalBootstrap, { studentId: f.foreign }),
+    ).rejects.toThrow("Student not found");
+
+    // Transferred-out archived student gets shellContext and null schoolBranding (matching getCurrentSchoolBranding)
+    const archivedBootstrap = await f.archivedIdentity.query(
+      api.functions.portal.getPortalBootstrap,
+      { studentId: f.archivedStudent },
+    );
+    const archivedBranding = await f.archivedIdentity.query(
+      api.functions.academic.schoolBranding.getCurrentSchoolBranding,
+      { schoolId: f.schoolA },
+    );
+    expect(archivedBootstrap).toEqual({
+      canAccessPortal: true,
+      shellContext: {
+        schoolId: f.schoolA,
+        selectedStudentId: f.archivedStudent,
+        viewerName: "Arch",
+        viewerRole: "student",
+      },
+      schoolBranding: archivedBranding,
+    });
+    expect(archivedBootstrap.schoolBranding).toBeNull();
+  });
 });

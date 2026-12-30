@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -25,18 +27,17 @@ export function RecentSchoolBalances({ onSelectSchool }: { onSelectSchool: (scho
   const summary = useQuery(split.getPlatformReceivablesSummary, { limit: 50 });
   return <WorkspacePanel compact title="Recent school balances" description="Active schools among the 50 newest school records. Period and payment mode vary by school.">
     {!summary ? <p className="p-4 text-sm text-ui-fg-muted" role="status">Loading recent school balances…</p> : !summary.rows.length ? <p className="p-4 text-sm text-ui-fg-muted">No active schools in this list. Use the school chooser to look up another school.</p> : <ul className="divide-y divide-ui-border border-t border-ui-border">
-      {summary.rows.map(row => <li key={row.schoolId}>
-        <button type="button" className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-3 text-left hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:px-4" onClick={() => onSelectSchool({ schoolId: row.schoolId, name: row.schoolName, status: "active" })}>
+      {summary.rows.map(row => <li key={row.schoolId} className="relative grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-3 hover:bg-ui-surface-subtle sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:px-4">
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            <strong className="block text-sm">{row.schoolName}</strong>
-            <span className="block text-xs text-ui-fg-muted">{row.periodLabel} · {routingLabel(row.routingMode)}</span>
+            <strong id={`balance-${row.schoolId}`} className="relative z-10 text-sm"><PlatformRedactable id={`${row.schoolId}:recent-balance`} kind="name" value={row.schoolName} /></strong>
+            <span id={`period-${row.schoolId}`} className="block text-xs text-ui-fg-muted">{row.periodLabel} · {routingLabel(row.routingMode)}</span>
           </span>
-          <span className="flex justify-end sm:justify-start"><StatusBadge label={modeLabel(row.activeMode)} tone={row.activeMode === "live" ? "info" : "neutral"} borderStyle={row.activeMode === "test" ? "dashed" : "solid"} /></span>
+          <span id={`mode-${row.schoolId}`} className="flex justify-end sm:justify-start"><StatusBadge label={modeLabel(row.activeMode)} tone={row.activeMode === "live" ? "info" : "neutral"} borderStyle={row.activeMode === "test" ? "dashed" : "solid"} /></span>
           <span className="col-span-2 flex min-w-0 items-center justify-between gap-2 sm:col-span-1 sm:text-right">
-            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="block text-xs text-ui-fg-muted">Balance owed to Melo</span><strong className="tabular-nums">{formatNaira(row.netBalanceOwedKobo)}</strong></span>
+            <span id={`amount-${row.schoolId}`} className="min-w-0 [overflow-wrap:anywhere]"><span className="block text-xs text-ui-fg-muted">Balance owed to Melo</span><strong className="tabular-nums">{formatNaira(row.netBalanceOwedKobo)}</strong></span>
             <ChevronRight className="size-4 shrink-0 text-ui-accent-fg" aria-hidden="true" />
           </span>
-        </button>
+        <button type="button" aria-label="Open school balance" aria-describedby={`balance-${row.schoolId} period-${row.schoolId} mode-${row.schoolId} amount-${row.schoolId}`} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg" onClick={() => onSelectSchool({ schoolId: row.schoolId, name: row.schoolName, status: "active" })} />
       </li>)}
     </ul>}
   </WorkspacePanel>;

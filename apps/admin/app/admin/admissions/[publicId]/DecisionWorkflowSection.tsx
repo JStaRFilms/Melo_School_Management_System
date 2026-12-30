@@ -31,6 +31,7 @@ function decisionStateFromValue(value: string): DecisionState { return value ===
 
 export function readinessBlockerMessage(blocker: string) {
   if (blocker === "CURRENT_SNAPSHOT_UNAVAILABLE") return "The current submitted snapshot is unavailable.";
+  if (blocker === "SENSITIVE_REVIEW_REQUIRED") return "A reviewer with sensitive access must sign in again and reveal sensitive details to check readiness.";
   if (blocker === "READINESS_EVIDENCE_UNAVAILABLE") return "The evidence needed for a readiness check is unavailable.";
   if (blocker === "FINANCIAL_HOLD") return "A financial hold must be resolved before a decision.";
   if (blocker.startsWith("DOCUMENT_REVIEW_PENDING:")) return "A required document is awaiting a completed review.";
@@ -57,11 +58,12 @@ export function getDecisionControlVisibility(input: {
   };
 }
 
-export function DecisionWorkflowSection({ schoolId, applicationId, applicationState, workflow, canReviewDocuments, canDecide, canReopenFinalDecision, onFeedback }: {
+export function DecisionWorkflowSection({ schoolId, applicationId, applicationState, workflow, revealAuditId, canReviewDocuments, canDecide, canReopenFinalDecision, onFeedback }: {
   schoolId: Id<"schools">;
   applicationId: Id<"admissionsApplications">;
   applicationState: string;
   workflow: DecisionWorkflow;
+  revealAuditId?: Id<"admissionsAuditEvents">;
   canReviewDocuments: boolean;
   canDecide: boolean;
   canReopenFinalDecision: boolean;
@@ -129,7 +131,7 @@ export function DecisionWorkflowSection({ schoolId, applicationId, applicationSt
 
   function submitDecision() {
     setConfirmDecision(false);
-    void run("Decision record", () => recordDecision({ schoolId, applicationId, state: effectiveDecisionState, reasonCode: decisionReason.trim(), guardianMessage: guardianMessage.trim() }));
+    void run("Decision record", () => recordDecision({ schoolId, applicationId, revealAuditId, state: effectiveDecisionState, reasonCode: decisionReason.trim(), guardianMessage: guardianMessage.trim() }));
   }
 
   const blockers = [...new Set(workflow.readiness.blockers.map(readinessBlockerMessage))];
@@ -151,7 +153,7 @@ export function DecisionWorkflowSection({ schoolId, applicationId, applicationSt
         {effectiveEvaluationState === "completed" ? <><label className="text-xs font-semibold text-ui-fg">Result code<input required maxLength={100} className={`${inputClass} mt-1`} value={resultCode} onChange={(event) => setResultCode(event.target.value)} /></label><label className="text-xs font-semibold text-ui-fg">Score (optional)<input type="number" min="0" max="100" step="0.01" className={`${inputClass} mt-1`} value={score} onChange={(event) => setScore(event.target.value)} /></label></> : null}
         <button className={buttonClass} disabled={busy}>{effectiveEvaluationState === "scheduled" ? "Schedule evaluation" : `Record ${effectiveEvaluationState} evaluation`}</button>
       </form> : null}
-      {visibility.markReady ? <button className={buttonClass} disabled={busy} onClick={() => void run("Ready for decision", () => markReady({ schoolId, applicationId }))}>Mark ready for decision</button> : null}
+      {visibility.markReady ? <button className={buttonClass} disabled={busy} onClick={() => void run("Ready for decision", () => markReady({ schoolId, applicationId, revealAuditId }))}>Mark ready for decision</button> : null}
       {visibility.decision ? <form className="grid gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); setConfirmDecision(true); }}>
         <h3 className="text-sm font-bold text-ui-fg sm:col-span-2">Record decision</h3>
         <label className="text-xs font-semibold text-ui-fg">Outcome<select className={`${inputClass} mt-1`} value={effectiveDecisionState} onChange={(event) => setDecisionState(decisionStateFromValue(event.target.value))}>{legalDecisionStates.map((state) => <option key={state} value={state}>{label(state)}</option>)}</select></label>

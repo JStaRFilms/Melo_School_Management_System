@@ -8,7 +8,7 @@ import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { SettingsNavigationTabs } from "../components/SettingsNavigationTabs";
-import { getUserFacingErrorMessage, appToast } from "@school/shared";
+import { getUserFacingErrorMessage, hasEffectiveCapability, appToast } from "@school/shared";
 import {
   Hash,
   Save,
@@ -96,10 +96,10 @@ export default function AdmissionNumberingPage() {
       ? (workspaceAccess.branch.schoolId as Id<"schools">)
       : undefined;
 
-  const allowed = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "enrollment.intakes.manage" } : "skip",
-  );
+  const allowed =
+    workspaceAccess?.state === "ready"
+      ? hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage")
+      : undefined;
 
   const data = useQuery(
     api.functions.academic.admissionNumbers.getAdmissionNumberPolicy,

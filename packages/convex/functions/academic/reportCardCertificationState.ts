@@ -87,8 +87,9 @@ export async function buildReportCardCertificationState(
       const inclusion = await publicationInclusionFor(ctx, release, studentId);
       const isIncluded = Boolean(inclusion && inclusion.issuedReportCardId === active?._id &&
         periodInclusions.length === 1 && periodInclusions[0]._id === inclusion._id);
+      // A pending student in a partial release is still corrected before its own wave.
       canPrepareExcludedReport = !inclusion && !periodInclusions.length &&
-        Boolean(await frozenManualExclusionFor(ctx, release, studentId));
+        (release.releaseMode === "partial" || Boolean(await frozenManualExclusionFor(ctx, release, studentId)));
       publication = {
         publicationId: release._id, releasedAt: inclusion?.releasedAt ?? release.releasedAt, isIncluded,
         amendmentCount: inclusion?.amendmentCount ?? 0,

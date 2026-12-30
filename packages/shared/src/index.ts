@@ -12,7 +12,6 @@ export * from "./workspace-route-registry";
 export * from "./audit-export";
 export * from "./components/AuditExplorerView";
 export * from "./report-card-routes";
-export * from "./report-card-pdf";
 export * from "./planning-routes";
 export * from "./planning-context";
 export * from "./toast";
@@ -32,8 +31,6 @@ export { evaluateReportCardReadiness } from "./report-card-readiness";
 export { ReportCardDigitalView } from "./components/ReportCardDigitalView";
 export { ReportCardSignatures } from "./components/ReportCardSignatures";
 export { ReportCardPreview } from "./components/ReportCardPreview";
-export { ReportCardPdfPrintView } from "./components/ReportCardPdfPrintView";
-export type { ReportCardPdfPrintViewProps } from "./components/ReportCardPdfPrintView";
 export { ReportCardToolbar, ReportCardPrintBlockedNotice } from "./components/ReportCardToolbar";
 export { ReportScoringPrintWarning } from "./components/ReportScoringPrintWarning";
 export { ReportCardBatchNavigator } from "./components/ReportCardBatchNavigator";
@@ -49,21 +46,6 @@ export { Avatar, getInitials } from "./components/Avatar";
 export type { AvatarDensity, AvatarProps } from "./components/Avatar";
 export { EmptyState } from "./components/EmptyState";
 export type { EmptyStateProps } from "./components/EmptyState";
-export {
-  KnowledgeMaterialUploadForm,
-  MAX_KNOWLEDGE_MATERIAL_UPLOAD_BYTES,
-  MAX_KNOWLEDGE_MATERIAL_PDF_PAGES,
-  inferKnowledgeMaterialContentType,
-  validateKnowledgeMaterialPdfSelection,
-  resolveKnowledgeMaterialUploadEndpoint,
-} from "./components/KnowledgeMaterialUploadForm";
-export type {
-  KnowledgeMaterialUploadInput,
-  KnowledgeMaterialUploadIntent,
-  KnowledgeMaterialUploadOption,
-  KnowledgeMaterialUploadReadiness,
-  KnowledgeMaterialUploadSubject,
-} from "./components/KnowledgeMaterialUploadForm";
 export { ChangePasswordModal } from "./components/ChangePasswordModal";
 export type { ChangePasswordModalProps } from "./components/ChangePasswordModal";
 export { SchoolSuspendedLockScreen } from "./components/SchoolSuspendedLockScreen";
@@ -86,6 +68,7 @@ export type {
   WizardSection,
 } from "./components/MobileProgressIndicator";
 export { useAutoAnimate } from "@formkit/auto-animate/react";
+export { useDebouncedValue } from "./hooks/useDebouncedValue";
 
 // Theme & Branding Primitives (F6 / MX-05)
 export * from "./theme";
@@ -99,6 +82,4 @@ export * from "./cumulative-results";
 export * from "./subject-aggregation";
 export * from "./admissions-foundation";
 export * from "./academic-timeline";
-export * from "./migration";
-export * from "./components/migration";
 export * from "./components/InvoicePaymentInstructions";

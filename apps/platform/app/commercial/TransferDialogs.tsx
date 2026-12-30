@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
@@ -67,7 +69,7 @@ export function RecordTransferDialog({ schoolId, schoolName, fromTest, onClose }
     }
   }
 
-  return <WorkspaceDialog title={entry ? "Review Live transfer" : "Record a bank transfer received"} description={`${schoolName} · Live · NGN`} onClose={onClose} closeDisabled={pending}>
+  return <WorkspaceDialog title={entry ? "Review Live transfer" : "Record a bank transfer received"} description={<><PlatformRedactable id={`${schoolId}:record-transfer`} kind="name" value={schoolName} /> · Live · NGN</>} onClose={onClose} closeDisabled={pending}>
     {!entry ? <form onSubmit={review} className="space-y-4">
       <p className="text-sm text-ui-fg-muted">Enter the amount and reference from Melo&apos;s bank statement. Only record a transfer Melo has received.</p>
       {fromTest && <p className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">You opened this from a Test balance. This credit goes to the school&apos;s Live records.</p>}
@@ -79,7 +81,7 @@ export function RecordTransferDialog({ schoolId, schoolName, fromTest, onClose }
     </form> : <form ref={reviewForm} tabIndex={-1} aria-label="Review Live transfer details" onSubmit={submit} className="space-y-4">
       {!preview ? <p role="status" className="text-sm text-ui-fg-muted">Checking the Live period and balance…</p> : !reviewed ? <p role="alert" className={errorClass}>This preview does not match the transfer. Go back and review the entry again.</p> : !billingPeriodKey ? <p role="alert" className={errorClass}>This school has no active billing period for Live payments. You can’t record this credit until there is a period to review.</p> : <>
         <WorkspaceDetail title="Credit to record" rows={[
-          ["School", preview.schoolName], ["Apply credit to", preview.periodLabel], ["Payment records", "Live · NGN"],
+          ["School", <PlatformRedactable key="school" id={`${schoolId}:transfer-review`} kind="name" value={preview.schoolName} />], ["Apply credit to", preview.periodLabel], ["Payment records", "Live · NGN"],
           ["Verified amount received", formatNaira(entry.amountKobo)], ["Bank transfer reference", entry.reference],
           ["Balance before", formatNaira(preview.currentOwedKobo)], ["Balance after", formatNaira(preview.afterOwedKobo)],
           ...((preview.overpaymentCreditKobo ?? 0) > 0 ? [["Overpayment credit", formatNaira(preview.overpaymentCreditKobo)] as [string, string]] : []),
@@ -131,7 +133,7 @@ export function ReverseTransferDialog({ schoolId, schoolName, periodLabel, payme
     }
   }
 
-  return <WorkspaceDialog title="Undo recorded credit" description={`${schoolName} · Live · ${periodLabel}`} onClose={onClose} closeDisabled={pending}>
+  return <WorkspaceDialog title="Undo recorded credit" description={<><PlatformRedactable id={`${schoolId}:reverse-transfer`} kind="name" value={schoolName} /> · Live · {periodLabel}</>} onClose={onClose} closeDisabled={pending}>
     <form onSubmit={submit} className="space-y-4">
       <WorkspaceDetail title="Original transfer" rows={[["Reference", payment.reference], ["Credit to reverse", formatNaira(payment.amountKobo)], ["Payment records", "Live · NGN"]]} />
       <p className="text-sm text-ui-fg-muted">The original transfer stays in history. This does not send a bank refund.</p>

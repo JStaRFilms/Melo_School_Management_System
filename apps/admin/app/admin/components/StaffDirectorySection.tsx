@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { Archive, X } from "lucide-react";
 import { WorkspacePanel } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
@@ -36,12 +36,12 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
     api.functions.academic.academicSetup.setStaffAccountArchive,
   );
   const canOnboard = hasEffectiveCapability(workspaceAccess, "staff.onboard");
-  const canReviewPermissions = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    canOnboard && session?.user.id && workspaceAccess?.state === "ready" && workspaceAccess.branch.schoolId === schoolId
-      ? { schoolId, capability: "staff.permissions.manage" }
-      : "skip",
-  );
+  const canReviewPermissions =
+    canOnboard &&
+    Boolean(session?.user.id) &&
+    workspaceAccess?.state === "ready" &&
+    workspaceAccess.branch.schoolId === schoolId &&
+    hasEffectiveCapability(workspaceAccess, "staff.permissions.manage");
   const canArchive = hasEffectiveCapability(
     workspaceAccess,
     "staff.account.suspend",

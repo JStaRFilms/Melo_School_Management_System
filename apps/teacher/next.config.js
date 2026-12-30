@@ -3,8 +3,6 @@ const { withObservabilityNextConfig } = require("@school/observability/next-conf
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Emit the tenant icon in the initial document head, not streamed metadata.
-  htmlLimitedBots: /.*/,
   transpilePackages: [
     "@convex-dev/better-auth",
     "@school/auth",
@@ -14,6 +12,27 @@ const nextConfig = {
     "@school/ui",
     "better-auth",
   ],
+  experimental: {
+    optimizePackageImports: [
+      "@school/shared",
+      "@school/ui",
+      "lucide-react",
+      "@formkit/auto-animate",
+    ],
+  },
+  async headers() {
+    return [
+      {
+        source: "/:file(melo-favicon\\.png|apple-icon\\.png|favicon\\.ico)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 module.exports = withObservabilityNextConfig(nextConfig, { app: "teacher" });

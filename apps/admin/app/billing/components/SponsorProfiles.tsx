@@ -2,6 +2,7 @@ import { useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { useDebouncedValue } from "@school/shared";
 import type { SponsorProfileStatus } from "@school/shared/sponsor-profiles";
 import { StatusBadge, WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor } from "../utils";
@@ -18,10 +19,11 @@ export function SponsorProfiles({ schoolId, canManage, canSearchRoster, invoices
   schoolId: Id<"schools">; canManage: boolean; canSearchRoster: boolean; invoices: InvoiceRow[];
 }) {
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [status, setStatus] = useState<SponsorProfileStatus>("active");
   const [selected, setSelected] = useState<Id<"sponsorProfiles"> | "new">();
   const [profileOutcome, setProfileOutcome] = useState("");
-  const page = usePaginatedQuery(profiles.listSponsorProfiles, { schoolId, status, search: search.trim() || undefined }, { initialNumItems: pageSize });
+  const page = usePaginatedQuery(profiles.listSponsorProfiles, { schoolId, status, search: debouncedSearch.trim() || undefined }, { initialNumItems: pageSize });
 
   function saved(id: Id<"sponsorProfiles">, nextStatus?: SponsorProfileStatus) {
     if (nextStatus) setStatus(nextStatus);

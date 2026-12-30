@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { ADMIN_AGENT_CONTROL_PATH } from "@school/shared";
 import { StaffWorkspace } from "@/StaffWorkspace";
 
 /**
@@ -31,7 +32,7 @@ function matchesPrefix(pathname: string | null | undefined, prefixes: readonly s
 }
 
 export function isAdminWorkspaceShellRoute(pathname: string | null | undefined): boolean {
-  return matchesPrefix(pathname, ADMIN_WORKSPACE_PREFIXES);
+  return pathname === ADMIN_AGENT_CONTROL_PATH || matchesPrefix(pathname, ADMIN_WORKSPACE_PREFIXES);
 }
 
 export function isAdminWorkspaceFullBleedRoute(pathname: string | null | undefined): boolean {

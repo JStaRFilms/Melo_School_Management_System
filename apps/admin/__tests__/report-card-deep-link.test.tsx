@@ -27,8 +27,10 @@ vi.mock("convex/react", () => ({ useQuery: (ref: string | FunctionReference<"que
 }, useMutation: () => vi.fn() }));
 vi.mock("@school/shared", async (importOriginal) => ({
   ...await importOriginal<typeof import("@school/shared")>(),
-  ReportCardPdfPrintView: () => null,
   buildReportCardExtrasHref: () => "#" }));
+vi.mock("@school/shared/components/ReportCardPdfPrintView", () => ({
+  ReportCardPdfPrintView: () => null,
+}));
 vi.mock("../app/assessments/report-cards/components/NarrativeReview", () => ({ NarrativeReview: () => <p>Narrative review</p> }));
 vi.mock("../app/assessments/report-cards/components/ReportCardAdminPanel", () => ({ ReportCardAdminPanel: () => null }));
 vi.mock("../app/assessments/report-cards/components/ReportCardLauncher", () => ({ ReportCardLauncher: () => null }));

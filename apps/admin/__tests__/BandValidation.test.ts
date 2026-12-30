@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateBandsClient } from "../lib/exam-helpers";
+import { STANDARD_DEFAULT_GRADING_BANDS, validateBandsClient } from "../lib/exam-helpers";
 import type { GradingBandDraft } from "../lib/types";
 
 describe("validateBandsClient", () => {
@@ -128,4 +128,15 @@ describe("validateBandsClient", () => {
     const errors = validateBandsClient(bands);
     expect(errors.some((e) => e.type === "duplicate_range" && e.message.includes("45–49"))).toBe(true);
   });
+});
+
+it("validates the standard bands and rejects an invalid custom hex", () => {
+  expect(validateBandsClient(STANDARD_DEFAULT_GRADING_BANDS)).toEqual([]);
+  expect(
+    validateBandsClient(
+      STANDARD_DEFAULT_GRADING_BANDS.map((b, i) =>
+        i ? b : { ...b, colorHex: "blue" },
+      ),
+    ),
+  ).not.toEqual([]);
 });

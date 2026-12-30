@@ -13,12 +13,12 @@ function StudentPhoto({ student, large = false }: { student: GateStudent; large?
   const [unavailablePhoto, setUnavailablePhoto] = useState<string>();
   return <div onErrorCapture={() => setUnavailablePhoto(student.photoUrl ?? undefined)}>
     <StudentStatusAvatar name={student.firstName} status="neutral"
-      photoUrl={student.photoUrl === unavailablePhoto ? null : student.photoUrl} className={large ? "size-28 text-xl md:size-24" : "size-11"} />
+      photoUrl={student.photoUrl === unavailablePhoto ? null : student.photoUrl} className={large ? "size-28 text-xl lg:size-24" : "size-11"} />
   </div>;
 }
 
 function Clearance({ student, expired }: { student: GateStudent; expired: boolean }) {
-  if (expired) return <StatusBadge label="Clearance unavailable" tone="neutral" borderStyle="dotted" />;
+  if (expired) return <StatusBadge label="Clearance expired" tone="neutral" borderStyle="dotted" />;
   return student.entryStatus === "cleared"
     ? <StatusBadge label="Cleared" tone="success" borderStyle="solid" />
     : <StatusBadge label="Hold" tone="warning" borderStyle="dashed" />;
@@ -56,7 +56,7 @@ export function GateAttendance({ scope, online, canReveal }: {
   }, []);
 
   useLayoutEffect(() => {
-    const media = window.matchMedia?.("(min-width: 768px)"); // Match the layout's md breakpoint.
+    const media = window.matchMedia?.("(min-width: 1024px)"); // Match the layout's lg breakpoint.
     if (!media) return;
     function update(event: MediaQueryList | MediaQueryListEvent) {
       if (!event.matches && confirmation.current) {
@@ -133,7 +133,7 @@ export function GateAttendance({ scope, online, canReveal }: {
       })}
     </div>
 
-    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div ref={rosterPane} hidden={phoneConfirmation}>
         <WorkspacePanel title="Student roster" description="Check the student’s face before recording attendance.">
           <div className="p-3 sm:p-4">
@@ -166,7 +166,7 @@ export function GateAttendance({ scope, online, canReveal }: {
         </WorkspacePanel>
       </div>
 
-      {(wide || student) && <div className={student ? undefined : "hidden md:block"}>
+      {(wide || student) && <div className={student ? undefined : "hidden lg:block"}>
         {phoneConfirmation && <button ref={back} type="button" className="mb-2 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-bold text-ui-accent-fg hover:bg-ui-surface-subtle"
           onClick={() => {
             focusTarget.current = "roster";

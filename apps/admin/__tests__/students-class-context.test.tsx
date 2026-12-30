@@ -3,6 +3,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudentsPage from "../app/academic/students/page";
 import StudentEditorPage from "../app/academic/students/edit/page";
+import StudentsLayout from "../app/academic/students/layout";
 
 const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), queries: vi.fn(), paginatedQuery: vi.fn(), mutate: vi.fn(),
   requestDeparture: vi.fn(), isMobile: false, schoolId: "school", selectedSchoolId: undefined as string | undefined }));
@@ -226,8 +227,10 @@ it.each(["mobile", "desktop"])("opens the same read-only profile drawer from the
   const dialog = screen.getByRole("dialog", { name: "Student profile" });
   expect(dialog).toHaveAttribute("open");
   expect(table).toBeInTheDocument();
-  expect(within(dialog).getByRole("link", { name: "Edit student profile" })).toHaveAttribute("href",
-    "/academic/students/edit?schoolId=school&classId=p4&sessionId=old&termId=first&studentId=learner");
+  const editHref = new URL(within(dialog).getByRole("link", { name: "Edit student profile" }).getAttribute("href") ?? "", window.location.href);
+  expect(editHref.pathname).toBe("/academic/students/edit");
+  expect(editHref.searchParams.get("studentId")).toBe("learner");
+  expect(editHref.searchParams.get("returnTo")).toBe("/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first&view=subjects");
   expect(within(dialog).queryByLabelText("First name")).not.toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -269,6 +272,48 @@ it("keeps the roster usable and lets Clear selection recover from a stale studen
     expect(window.location.search).toBe(`?${scope}`);
   } finally {
     errSpy.mockRestore();
+  }
+});
+
+it("returns from the directory and student editor to the same filtered subject assignments", () => {
+  const query = mocks.query.getMockImplementation();
+  const twoStudents = { ...matrix, students: [...matrix.students, { _id: "other", studentName: "Lami Taro", admissionNumber: "456", selectedSubjectIds: [] }] };
+  mocks.query.mockImplementation((ref, args) => typeof ref === "string" && ref.endsWith(":getClassStudentSubjectMatrix") && args !== "skip"
+    ? twoStudents : query?.(ref, args));
+  const wrap = (editor: boolean) => <StudentsLayout>{editor ? <StudentEditorPage /> : <StudentsPage />}</StudentsLayout>;
+  const view = render(wrap(false));
+  function follow(link: HTMLElement, editor = false) {
+    const url = new URL(link.getAttribute("href") ?? "", window.location.href);
+    expect(url.search).not.toContain("Kuro");
+    routeTo(url.searchParams.toString());
+    view.rerender(wrap(editor));
+    return url;
+  }
+  follow(screen.getByRole("link", { name: "Subject assignments" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find in class" }), { target: { value: "Kuro" } });
+  expect(within(screen.getByRole("table")).queryByText("Lami Taro")).not.toBeInTheDocument();
+  follow(screen.getByRole("link", { name: "Directory" }), true);
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a student" }), { target: { value: "123" } });
+  fireEvent.change(screen.getByLabelText("Enrollment status"), { target: { value: "suspended" } });
+  follow(screen.getByRole("link", { name: "Back to subject assignments" }));
+  expect(screen.getByRole("searchbox", { name: "Find in class" })).toHaveValue("Kuro");
+  fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: /Naya Kuro/ }));
+  const edit = follow(within(screen.getByRole("dialog")).getByRole("link", { name: "Edit student profile" }), true);
+  expect(edit.searchParams.get("studentId")).toBe("learner");
+  expect(screen.getByRole("searchbox", { name: "Find a student" })).toHaveValue("123");
+  expect(screen.getByLabelText("Enrollment status")).toHaveValue("suspended");
+  const returned = follow(screen.getByRole("link", { name: "Back to subject assignments" }));
+  expect(Object.fromEntries(returned.searchParams)).toEqual({ schoolId: "school", classId: "p4", sessionId: "old", termId: "first", view: "subjects" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("searchbox", { name: "Find in class" })).toHaveValue("Kuro");
+});
+
+it("does not use an editor return link from another branch or outside Students", () => {
+  const view = render(<StudentEditorPage />);
+  for (const target of ["/academic/students?schoolId=other&view=subjects", "//test.invalid/academic/students?schoolId=school"]) {
+    routeTo(`${scope}&returnTo=${encodeURIComponent(target)}`);
+    view.rerender(<StudentEditorPage />);
+    expect(screen.getByRole("link", { name: "Back to class" })).toHaveAttribute("href", "/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first");
   }
 });
 

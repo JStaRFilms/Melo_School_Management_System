@@ -135,11 +135,12 @@ function SupplementalUpload({ canUpload, topicId, studentId }: {
   return (
     <WorkspacePanel title="Upload a supplemental resource" compact>
       <form onSubmit={handleSubmit} className="space-y-3 border-t border-ui-border px-4 py-4 sm:px-5">
-        {canUpload ? (
-          <p className="text-sm text-ui-fg-muted">Your resource must be approved before it appears for your class.</p>
-        ) : (
+        <p className="text-sm text-ui-fg-muted">
+          Approved resources remain available. Your upload must be reviewed before it appears for your class.
+        </p>
+        {!canUpload && (
           <p role="status" className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm text-status-warning-fg">
-            File uploads are currently unavailable.
+            Uploads are currently unavailable.
           </p>
         )}
         <fieldset hidden={!canUpload} disabled={!canUpload || busy} className="min-w-0 space-y-3">
@@ -185,12 +186,15 @@ export function TopicPage({ topicId }: { topicId: string }) {
   const { topic, className, approvedMaterials, canUploadSupplemental } = topicData;
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:py-10">
-      <PageHeader tone="first-bell" eyebrow={`Learning · ${className}`} title={topic.title} description={topic.summary ?? undefined}
-        className="[overflow-wrap:anywhere]" actions={
-          <Link href={buildPortalHref("/learning/topics", { studentId })} className={workspaceControlClass}>
-            <ArrowLeft aria-hidden="true" className="size-4" /> Back to topics
-          </Link>
-        } />
+      <div className="space-y-2">
+        <PageHeader tone="first-bell" eyebrow="Family portal / Learning" title={topic.title} description={`${topic.level} · ${className}`}
+          className="[overflow-wrap:anywhere]" actions={
+            <Link href={buildPortalHref("/learning/topics", { studentId })} className={workspaceControlClass}>
+              <ArrowLeft aria-hidden="true" className="size-4" /> Back to topics
+            </Link>
+          } />
+        {topic.summary && <p className="max-w-2xl text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{topic.summary}</p>}
+      </div>
       <WorkspacePanel title="Approved resources" compact action={approvedMaterials.length > 0 && (
         <p className="shrink-0 text-xs tabular-nums text-ui-fg-muted">
           {approvedMaterials.length} {approvedMaterials.length === 1 ? "resource" : "resources"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { AuditRow } from "../audit-export";
 
 export interface AuditFilters {
@@ -35,6 +35,8 @@ export function AuditExplorerView({
   canPdf,
   scopeConfigured,
   scopeNote,
+  renderIdentity,
+  wrapIdentityFilter = (_label, field) => field,
 }: {
   rows: AuditRow[];
   loading: boolean;
@@ -48,6 +50,8 @@ export function AuditExplorerView({
   canPdf: boolean;
   scopeConfigured: boolean;
   scopeNote: string;
+  renderIdentity?: (value: string, field: "actor" | "target" | "summary" | "before" | "after", row: AuditRow) => ReactNode;
+  wrapIdentityFilter?: (label: string, field: ReactNode) => ReactNode;
 }) {
   const [filters, setFilters] = useState(EMPTY_AUDIT_FILTERS);
   const [exporting, setExporting] = useState(false);
@@ -117,7 +121,8 @@ export function AuditExplorerView({
           className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4"
         >
           <legend className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">Filter audit history</legend>
-          <label className="block min-w-0 text-xs font-bold text-slate-700 sm:col-span-2">
+          {wrapIdentityFilter("summary search",
+            <label className="block min-w-0 text-xs font-bold text-slate-700 sm:col-span-2">
             Search safe summaries
             <input
               className={control}
@@ -129,6 +134,7 @@ export function AuditExplorerView({
               placeholder="Summary, action or affected record"
             />
           </label>
+          )}
           <label className="block min-w-0 text-xs font-bold text-slate-700">
             Module
             <select
@@ -180,7 +186,8 @@ export function AuditExplorerView({
               }
             />
           </label>
-          <label className="block min-w-0 text-xs font-bold text-slate-700">
+          {wrapIdentityFilter("actor filter",
+            <label className="block min-w-0 text-xs font-bold text-slate-700">
             Actor ID contains
             <input
               className={control}
@@ -192,7 +199,9 @@ export function AuditExplorerView({
               placeholder="User or admin ID"
             />
           </label>
-          <label className="block min-w-0 text-xs font-bold text-slate-700">
+          )}
+          {wrapIdentityFilter("affected record filter",
+            <label className="block min-w-0 text-xs font-bold text-slate-700">
             Affected record contains
             <input
               className={control}
@@ -204,6 +213,7 @@ export function AuditExplorerView({
               placeholder="Record ID or reference"
             />
           </label>
+          )}
         </fieldset>
         <div className="mt-4 flex flex-wrap gap-3">
           <button
@@ -311,7 +321,7 @@ export function AuditExplorerView({
               </div>
               <h3 className="mt-2 text-sm font-bold text-slate-900 break-words">{row.action}</h3>
               <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-600">
-                {row.summary}
+                {renderIdentity?.(row.summary, "summary", row) ?? row.summary}
               </p>
               <details className="mt-3 group">
                 <summary className="cursor-pointer text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline">
@@ -319,16 +329,16 @@ export function AuditExplorerView({
                 </summary>
                 <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                    {[
-                      ["Actor", row.actor],
+                    {([
+                      ["Actor", renderIdentity?.(row.actor, "actor", row) ?? row.actor],
                       ["Branch", row.schoolId],
-                      ["Target", `${row.targetType} · ${row.targetId}`],
+                      ["Target", <span key="target">{row.targetType} · {renderIdentity?.(row.targetId, "target", row) ?? row.targetId}</span>],
                       ["Correlation", row.correlationId],
-                      ["Before", row.before ?? "Not recorded"],
-                      ["After", row.after ?? "Not recorded"],
+                      ["Before", row.before ? (renderIdentity?.(row.before, "before", row) ?? row.before) : "Not recorded"],
+                      ["After", row.after ? (renderIdentity?.(row.after, "after", row) ?? row.after) : "Not recorded"],
                       ["Group snapshot", row.groupId ?? "Not recorded"],
                       ["Retention", row.retentionClass],
-                    ].map(([label, value]) => (
+                    ] satisfies [string, ReactNode][]).map(([label, value]) => (
                       <div key={label} className="bg-white p-2 rounded border border-slate-100">
                         <dt className="font-bold text-[10px] uppercase tracking-wider text-slate-400">{label}</dt>
                         <dd className="mt-0.5 whitespace-pre-wrap break-words text-slate-700 font-mono text-[11px]">

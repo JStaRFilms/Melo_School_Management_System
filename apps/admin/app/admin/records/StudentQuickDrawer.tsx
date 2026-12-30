@@ -22,7 +22,7 @@ import {
 
 type Summary = NonNullable<FunctionReturnType<typeof api.functions.academic.studentEnrollment.getStudentRecordSummary>>;
 type RecordProps = StudentScope & { initialPeriod?: StudentPeriodSelection; report?: StudentReportContext };
-type DrawerProps = RecordProps & { context: StudentDrawerContext; contextClassName?: string; onClose: () => void };
+type DrawerProps = RecordProps & { context: StudentDrawerContext; contextClassName?: string; editorReturnTo?: string; onClose: () => void };
 const unavailable = "This student record isn’t available.";
 
 export function StudentQuickDrawer(props: DrawerProps) {
@@ -59,8 +59,8 @@ function FullRecordReader(props: RecordProps & { initialTab?: string | null; bac
   return <StudentRecordView {...props} student={student} />;
 }
 
-function StudentRecordView({ schoolId, studentId, student, initialPeriod, initialTab, onClose, report, back, contextClassName }: RecordProps & {
-  student: Summary | null | undefined; initialTab?: string | null; onClose?: () => void; back?: string | null; contextClassName?: string;
+function StudentRecordView({ schoolId, studentId, student, initialPeriod, initialTab, onClose, report, back, contextClassName, editorReturnTo }: RecordProps & {
+  student: Summary | null | undefined; initialTab?: string | null; onClose?: () => void; back?: string | null; contextClassName?: string; editorReturnTo?: string;
 }) {
   const { workspaceAccess, selectedSchoolId } = useAuth();
   const sections = useAdminSections();
@@ -119,7 +119,7 @@ function StudentRecordView({ schoolId, studentId, student, initialPeriod, initia
   const panels = permissions.tabs.map(item => <section key={item.value} hidden={tab !== item.value} role="tabpanel" tabIndex={0} id={`${id}-${item.value}-panel`}
     aria-labelledby={`${id}-${item.value}`} className="min-w-0 space-y-3 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
     {tab === item.value && <QueryErrorBoundary key={`${schoolId}:${studentId}:${tab}`} message={`Couldn’t load ${item.label.toLowerCase()}.`}>
-      {tab === "overview" && (permissions.enrollment && student.status !== "archived" ? <StudentOverview {...{ scope, selection }} className={student.className} />
+      {tab === "overview" && (permissions.enrollment && student.status !== "archived" ? <StudentOverview {...{ scope, selection }} className={student.className} editorReturnTo={editorReturnTo} />
         : <WorkspaceDetail title="Student details" rows={[["Admission no.", student.admissionNumber], ["Class", className], ["Enrollment", status]]} />)}
       {tab === "fees" && <StudentFees {...periodProps} />}
       {(tab === "results" || tab === "attendance") && <StudentAcademicPeriod {...periodProps}>{period => {

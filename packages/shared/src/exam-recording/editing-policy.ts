@@ -24,6 +24,33 @@ function formatDateTime(timestamp: number): string {
   }).format(new Date(timestamp));
 }
 
+export function getNextAssessmentEditingTransitionAt(
+  policy: AssessmentEditingPolicy | null,
+  now: number,
+): number | null {
+  if (!policy) return null;
+  const effectiveRange = getEffectivePolicyRange(policy);
+  if (!effectiveRange.enabled) return null;
+  const candidates: number[] = [];
+  if (
+    typeof effectiveRange.startsAt === "number" &&
+    Number.isFinite(effectiveRange.startsAt) &&
+    effectiveRange.startsAt > now
+  ) {
+    candidates.push(effectiveRange.startsAt);
+  }
+  if (
+    typeof effectiveRange.endsAt === "number" &&
+    Number.isFinite(effectiveRange.endsAt)
+  ) {
+    const closeAt = Math.floor(effectiveRange.endsAt) + 1;
+    if (closeAt > now) {
+      candidates.push(closeAt);
+    }
+  }
+  return candidates.length > 0 ? Math.min(...candidates) : null;
+}
+
 export function resolveAssessmentEditingState(
   policy: AssessmentEditingPolicy | null,
   now: number

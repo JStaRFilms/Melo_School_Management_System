@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { BookOpen, GraduationCap, UserCog, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { workspaceControlClass } from "@school/ui";
 
 import { humanNameFinalStrict } from "@/human-name";
 import { getInitials } from "@school/shared";
@@ -34,43 +34,19 @@ export function SubjectSelectionMobileEditor({
   onViewAttestation,
   openSubjectEditor,
 }: SubjectSelectionMobileEditorProps) {
-  const [editorStudentId, setEditorStudentId] = useState<string | null>(
-    selectedStudentId ?? matrix.students[0]?._id ?? null
-  );
-
-  useEffect(() => {
-    if (!matrix.students.length) {
-      setEditorStudentId(null);
-      return;
-    }
-
-    setEditorStudentId((current) => {
-      if (selectedStudentId && matrix.students.some((student) => student._id === selectedStudentId)) {
-        return selectedStudentId;
-      }
-      return current && matrix.students.some((student) => student._id === current)
-        ? current
-        : matrix.students[0]?._id ?? null;
-    });
-  }, [matrix, selectedStudentId]);
-
   const promotionStudentIdSet = new Set(promotionStudentIds);
 
   return (
-    <div className="space-y-4 p-2 sm:p-3">
+    <div className="divide-y divide-ui-border">
       {matrix.students.map((student) => {
         const selectedCount = student.selectedSubjectIds.length;
-        const isActive = editorStudentId === student._id;
+        const isActive = selectedStudentId === student._id;
         const isSelectedForPromotion = promotionStudentIdSet.has(student._id);
 
         return (
           <article
             key={student._id}
-            className={`rounded-2xl border p-4 shadow-xl transition-all duration-300 ring-1 ${
-              isActive
-                ? "border-ui-border bg-ui-surface scale-[1.01] shadow-[color:var(--melo-border)] ring-ui-border"
-                : "border-ui-border bg-ui-surface backdrop-blur-sm shadow-none ring-ui-border"
-            } ${isSelectedForPromotion ? "ring-2 ring-ui-accent-fg" : ""}`}
+            className={`p-3 sm:p-4 ${isActive || isSelectedForPromotion ? "bg-[color:var(--melo-nav-selected)]" : "bg-ui-surface"}`}
           >
             <div className="flex items-start gap-4">
               {student.photoUrl ? (
@@ -90,7 +66,7 @@ export function SubjectSelectionMobileEditor({
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <button type="button" className="min-h-11 text-left text-[15px] font-bold text-ui-accent-fg underline underline-offset-2"
+                    <button type="button" className="min-h-11 break-words text-left text-sm font-bold text-ui-accent-fg underline underline-offset-2 [overflow-wrap:anywhere]"
                       onClick={() => onSelectStudent?.(student._id)}>{humanNameFinalStrict(student.studentName)}</button>
                     <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
                       ID: {student.admissionNumber}
@@ -174,37 +150,33 @@ export function SubjectSelectionMobileEditor({
                   </div>
                 ) : null}
                 
-                <div className="mt-5 grid grid-cols-[auto_1fr] gap-2">
-                  <button
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {isPromotionMode && <button
                     type="button"
                     onClick={() => onTogglePromotionStudent?.(student._id)}
-                    className={`h-11 rounded-xl border px-3 text-[10px] font-black uppercase tracking-wider transition-all active:scale-[0.98] ${
-                      isSelectedForPromotion
-                        ? "border-ui-border bg-[color:var(--melo-nav-selected)] text-ui-accent-fg"
-                        : "border-ui-border bg-ui-surface text-ui-fg-muted"
-                    }`}
+                    className={workspaceControlClass}
                     aria-pressed={isSelectedForPromotion}
                   >
                     {isSelectedForPromotion ? "Selected" : "Select"}
-                  </button>
+                  </button>}
                   {totalSubjects > 0 ? (
                     <button
                       type="button"
                       onClick={() => openSubjectEditor(student._id)}
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ui-accent px-4 text-xs font-bold text-ui-accent-contrast shadow-lg shadow-[color:var(--melo-border)] transition-all active:scale-[0.98]"
+                      className={workspaceControlClass}
+                      aria-label={`Edit subjects for ${student.studentName}, ${selectedCount} of ${totalSubjects} selected`}
                     >
-                      <BookOpen className="h-4 w-4" />
-                      <span>Subjects</span>
-                      <span className="ml-1 opacity-40 font-black">({selectedCount}/{totalSubjects})</span>
+                      <BookOpen className="size-4" aria-hidden="true" />
+                      Subjects ({selectedCount}/{totalSubjects})
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => onSelectStudent?.(student._id)}
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ui-accent px-4 text-xs font-bold text-ui-accent-contrast shadow-lg shadow-[color:var(--melo-border)] transition-all active:scale-[0.98]"
+                      className={workspaceControlClass}
                     >
-                      <UserCog className="h-4 w-4" />
-                      <span>View Profile</span>
+                      <UserCog className="size-4" aria-hidden="true" />
+                      View profile
                     </button>
                   )}
                 </div>

@@ -257,7 +257,7 @@ export async function activeTermAcademicsPulse(
   async function readRows<T extends Record<string, Value>>(query: AsyncIterable<T>, limit: number) {
     const rows: T[] = [];
     for await (const row of query) {
-      if (!withinReadBudget(row) || rows.length === limit) return null;
+      if (bytesRemaining < 0 || !withinReadBudget(row) || rows.length === limit) return null;
       rows.push(row);
     }
     return rows;
@@ -281,24 +281,24 @@ export async function activeTermAcademicsPulse(
     };
   }
 
-  const modeRows = await readRows(ctx.db
-    .query("classSessionReportModes")
-    .withIndex("by_schoolId_and_sessionId", (q) =>
-      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId),
-    ), MAX_CLASS_MODES);
-  if (!modeRows) return limitReached;
-  const publications = await readRows(ctx.db
-    .query("classResultPublications")
-    .withIndex("by_school_and_session_and_term_and_class", (q) =>
-      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
-    ).filter(q => q.neq(q.field("releaseKind"), "midterm_ca")), MAX_PUBLICATIONS);
-  if (!publications) return limitReached;
-  const receipts = await readRows(ctx.db
-    .query("resultViewReceipts")
-    .withIndex("by_school_session_term", (q) =>
-      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
-    ), MAX_SCHOOL_RECEIPTS);
-  if (!receipts) return limitReached;
+  const [modeRows, publications, receipts] = await Promise.all([
+    readRows(ctx.db
+      .query("classSessionReportModes")
+      .withIndex("by_schoolId_and_sessionId", (q) =>
+        q.eq("schoolId", schoolId).eq("sessionId", term.sessionId),
+      ), MAX_CLASS_MODES),
+    readRows(ctx.db
+      .query("classResultPublications")
+      .withIndex("by_school_and_session_and_term_and_class", (q) =>
+        q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
+      ).filter(q => q.neq(q.field("releaseKind"), "midterm_ca")), MAX_PUBLICATIONS),
+    readRows(ctx.db
+      .query("resultViewReceipts")
+      .withIndex("by_school_session_term", (q) =>
+        q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
+      ), MAX_SCHOOL_RECEIPTS),
+  ]);
+  if (!modeRows || !publications || !receipts) return limitReached;
 
   const narrativeClassIds = new Set<Id<"classes">>();
   for (const mode of modeRows) {
@@ -330,54 +330,140 @@ export async function activeTermAcademicsPulse(
   let totalParentOpened = 0;
   const releasedReportCardIds = new Set<Id<"issuedReportCards">>();
   let reportAverageLimitReached = false;
-  let rosterRowsRemaining = MAX_SCHOOL_ROSTER_ROWS;
+  let rosterRowsRead = 0;
 
+  type ClassReadTask =
+    | { kind: "narrative"; klass: Doc<"classes"> }
+    | { kind: "graded"; klass: Doc<"classes">; pub: Doc<"classResultPublications"> };
+
+  const classReadTasks: ClassReadTask[] = [];
   for (const klass of activeClasses) {
-    const rosterLimit = Math.min(MAX_CLASS_ROSTER, rosterRowsRemaining);
-    const openedInClass = parentOpenedByClass.get(klass._id);
     if (narrativeClassIds.has(klass._id)) {
-      const students = new Set<Id<"students">>();
-      const narratives = ctx.db.query("issuedNarrativeReports")
-        .withIndex("by_classId_and_sessionId_and_termId", (q) =>
-          q.eq("classId", klass._id).eq("sessionId", term.sessionId).eq("termId", term._id),
-        );
-      let rowsRead = 0;
-      for await (const row of narratives) {
-        if (!withinReadBudget(row) || ++rowsRead > rosterLimit) return limitReached;
-        if (row.schoolId === schoolId) students.add(row.studentId);
-      }
-      rosterRowsRemaining -= rowsRead;
-      if (students.size > 0) {
-        releasedClasses += 1;
-        totalReleasedStudents += students.size;
-        for (const studentId of students) {
-          if (openedInClass?.has(studentId)) totalParentOpened += 1;
-        }
-      }
-      continue;
+      classReadTasks.push({ kind: "narrative", klass });
+    } else {
+      const pub = releasedPubByClass.get(klass._id);
+      if (pub) classReadTasks.push({ kind: "graded", klass, pub });
     }
+  }
 
-    const pub = releasedPubByClass.get(klass._id);
-    if (!pub) continue;
-    const inclusions = await readRows(ctx.db
-      .query("classResultPublicationStudents")
-      .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id)), rosterLimit);
-    if (!inclusions) return limitReached;
-    rosterRowsRemaining -= inclusions.length;
-    const students = new Set<Id<"students">>();
-    for (const row of inclusions) {
-      students.add(row.studentId);
-      if (!reportAverageLimitReached) {
-        releasedReportCardIds.add(row.issuedReportCardId);
-        if (releasedReportCardIds.size > MAX_PUBLISHED_REPORTS) {
-          reportAverageLimitReached = true;
+  // Group into bounded chunks (up to 10 classes per chunk, at most 4 narrative classes
+  // per chunk because narrative snapshots carry full per-subject comments) so byte and
+  // row budgets are checked between chunks and early exit bounds reads accurately.
+  const CLASS_CHUNK_SIZE = 10;
+  const MAX_CONCURRENT_NARRATIVE_CLASSES = 4;
+  const chunks: ClassReadTask[][] = [];
+  let currentChunk: ClassReadTask[] = [];
+  let narrativeInChunk = 0;
+  for (const task of classReadTasks) {
+    const isNarrative = task.kind === "narrative";
+    if (
+      currentChunk.length >= CLASS_CHUNK_SIZE ||
+      (isNarrative && narrativeInChunk >= MAX_CONCURRENT_NARRATIVE_CLASSES)
+    ) {
+      chunks.push(currentChunk);
+      currentChunk = [];
+      narrativeInChunk = 0;
+    }
+    currentChunk.push(task);
+    if (isNarrative) narrativeInChunk += 1;
+  }
+  if (currentChunk.length > 0) chunks.push(currentChunk);
+
+  for (const chunk of chunks) {
+    if (bytesRemaining < 0 || rosterRowsRead > MAX_SCHOOL_ROSTER_ROWS) {
+      return limitReached;
+    }
+    let chunkLimitReached = false;
+    const chunkResults = await Promise.all(
+      chunk.map(async (task) => {
+        if (task.kind === "narrative") {
+          const students = new Set<Id<"students">>();
+          const narratives = ctx.db
+            .query("issuedNarrativeReports")
+            .withIndex("by_classId_and_sessionId_and_termId", (q) =>
+              q
+                .eq("classId", task.klass._id)
+                .eq("sessionId", term.sessionId)
+                .eq("termId", term._id),
+            );
+          let classRowsRead = 0;
+          for await (const row of narratives) {
+            if (
+              chunkLimitReached ||
+              !withinReadBudget(row) ||
+              ++classRowsRead > MAX_CLASS_ROSTER ||
+              ++rosterRowsRead > MAX_SCHOOL_ROSTER_ROWS
+            ) {
+              chunkLimitReached = true;
+              return null;
+            }
+            if (row.schoolId === schoolId) students.add(row.studentId);
+          }
+          return {
+            kind: "narrative" as const,
+            classId: task.klass._id,
+            students,
+          };
+        }
+
+        const inclusions: Doc<"classResultPublicationStudents">[] = [];
+        const query = ctx.db
+          .query("classResultPublicationStudents")
+          .withIndex("by_publication_and_student", (q) =>
+            q.eq("publicationId", task.pub._id),
+          );
+        let classRowsRead = 0;
+        for await (const row of query) {
+          if (
+            chunkLimitReached ||
+            !withinReadBudget(row) ||
+            ++classRowsRead > MAX_CLASS_ROSTER ||
+            ++rosterRowsRead > MAX_SCHOOL_ROSTER_ROWS
+          ) {
+            chunkLimitReached = true;
+            return null;
+          }
+          inclusions.push(row);
+        }
+        return {
+          kind: "graded" as const,
+          classId: task.klass._id,
+          inclusions,
+        };
+      }),
+    );
+
+    if (chunkLimitReached) return limitReached;
+
+    for (const entry of chunkResults) {
+      if (!entry) return limitReached;
+      const openedInClass = parentOpenedByClass.get(entry.classId);
+      if (entry.kind === "narrative") {
+        if (entry.students.size > 0) {
+          releasedClasses += 1;
+          totalReleasedStudents += entry.students.size;
+          for (const studentId of entry.students) {
+            if (openedInClass?.has(studentId)) totalParentOpened += 1;
+          }
+        }
+        continue;
+      }
+
+      const students = new Set<Id<"students">>();
+      for (const row of entry.inclusions) {
+        students.add(row.studentId);
+        if (!reportAverageLimitReached) {
+          releasedReportCardIds.add(row.issuedReportCardId);
+          if (releasedReportCardIds.size > MAX_PUBLISHED_REPORTS) {
+            reportAverageLimitReached = true;
+          }
         }
       }
-    }
-    releasedClasses += 1;
-    totalReleasedStudents += students.size;
-    for (const studentId of students) {
-      if (openedInClass?.has(studentId)) totalParentOpened += 1;
+      releasedClasses += 1;
+      totalReleasedStudents += students.size;
+      for (const studentId of students) {
+        if (openedInClass?.has(studentId)) totalParentOpened += 1;
+      }
     }
   }
 
@@ -407,21 +493,43 @@ export async function activeTermAcademicsPulse(
 
   let scoreSum = 0;
   let gradedReportCount = 0;
-  for (const id of releasedReportCardIds) {
-    const card = await ctx.db.get(id);
-    if (!card) continue;
-    if (!withinReadBudget(card)) {
-      return { publishedReportAverage: limitReached.publishedReportAverage, closeoutPulse };
+  const reportCardIds = [...releasedReportCardIds];
+  const MAX_REPORT_CARD_CHUNK = 25;
+  const INITIAL_PROBE_CHUNK = 4;
+  let observedMaxCardBytes = 0;
+  let offset = 0;
+  while (offset < reportCardIds.length) {
+    const chunkSize =
+      observedMaxCardBytes === 0
+        ? Math.min(INITIAL_PROBE_CHUNK, reportCardIds.length - offset)
+        : Math.max(
+            1,
+            Math.min(
+              MAX_REPORT_CARD_CHUNK,
+              Math.floor(bytesRemaining / Math.max(observedMaxCardBytes * 2, 16 * 1024)),
+            ),
+          );
+    const chunk = reportCardIds.slice(offset, offset + chunkSize);
+    offset += chunk.length;
+    const cards = await Promise.all(chunk.map((id) => ctx.db.get(id)));
+    for (const card of cards) {
+      if (!card) continue;
+      const cardBytes = getDocumentSize(card);
+      if (cardBytes > observedMaxCardBytes) observedMaxCardBytes = cardBytes;
+      bytesRemaining -= cardBytes;
+      if (bytesRemaining < 0) {
+        return { publishedReportAverage: limitReached.publishedReportAverage, closeoutPulse };
+      }
+      if (
+        card.schoolId !== schoolId ||
+        card.supersededByReportCardId !== undefined ||
+        card.report.summary.averageScore === null
+      ) {
+        continue;
+      }
+      scoreSum += card.report.summary.averageScore;
+      gradedReportCount += 1;
     }
-    if (
-      card.schoolId !== schoolId ||
-      card.supersededByReportCardId !== undefined ||
-      card.report.summary.averageScore === null
-    ) {
-      continue;
-    }
-    scoreSum += card.report.summary.averageScore;
-    gradedReportCount += 1;
   }
 
   const publishedReportAverage: PublishedReportAveragePulse =

@@ -75,7 +75,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, plans = [], is
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || saveBlocked) return;
+    if (busy || saveBlocked || confirmingDiscard) return;
     const issue = classError ?? feePlanValidation(draft);
     if (issue) { setValidationError(issue); return; }
     onSubmit(event);
@@ -221,22 +221,27 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, plans = [], is
             </fieldset>)}
           </div>
           <button type="button" className={workspaceControlClass} onClick={() => update({ lineItems: [...draft.lineItems, createDraftLineItem()] })}>
-            <Plus aria-hidden="true" className="size-4" />Add item
+            <Plus aria-hidden="true" className="size-4" />Add fee item
           </button>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-ui-fg-muted">Add preset:</span>
             {presets.map(preset => <button key={preset.label} type="button" className={workspaceControlClass}
               onClick={() => update({ lineItems: [...draft.lineItems, createDraftLineItem(preset)] })}>+ {preset.label}</button>)}
           </div>
+          <div className="grid gap-1.5 border-t border-ui-border pt-3 text-xs">
+            <div className="flex flex-wrap justify-between gap-x-3 font-extrabold">
+              <span>Required total per student</span>
+              <span className="tabular-nums">{formatMoney(total(false), draft.currency)}</span>
+            </div>
+            {hasOptionalFees && <>
+              <p className="text-ui-fg-muted">Optional fees: {formatMoney(total(true), draft.currency)}</p>
+              <p className="text-ui-fg-muted">Optional fees are only charged if a family or staff member adds them.</p>
+            </>}
+          </div>
         </fieldset>
       </fieldset>
 
-      <footer className="sticky bottom-0 z-[5] -mx-4 -mb-4 grid gap-2 border-t border-ui-border bg-ui-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4">
-        <div className="flex flex-wrap justify-between gap-x-3 text-xs font-semibold">
-          <span>Required total per student: <strong>{formatMoney(total(false), draft.currency)}</strong></span>
-          {hasOptionalFees && <span className="text-ui-fg-muted">Optional fees: {formatMoney(total(true), draft.currency)}</span>}
-        </div>
-        {hasOptionalFees && <p className="text-xs text-ui-fg-muted">Optional fees are only charged if a family or staff member adds them.</p>}
+      <footer className="sticky bottom-0 z-[5] -mx-4 -mb-4 grid gap-2 border-t border-ui-border bg-ui-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {(validationError || saveError) && <p role="alert" className="text-xs font-semibold">{validationError || saveError}</p>}
         {saveBlocked ? <p role="status" className="text-xs text-ui-fg-muted">{saveBlocked}</p> : draftStatus === "saved" ?
           <p role="status" className="text-xs text-ui-fg-muted">Draft saved. No fee plan created yet.</p> : draftStatus === "saving" ?

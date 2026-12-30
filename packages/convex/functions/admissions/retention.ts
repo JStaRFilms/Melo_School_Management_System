@@ -166,6 +166,8 @@ function parseCursor(value: string | undefined) {
   }
 }
 
+const MAX_DOCS_PER_JOB_BATCH = 25;
+
 export const processRetentionCleanup = internalMutation({
   args: { now: v.optional(v.number()), limit: v.optional(v.number()) },
   returns: v.object({ inspected: v.number(), archived: v.number(), deleted: v.number(), blocked: v.number() }),
@@ -178,7 +180,8 @@ export const processRetentionCleanup = internalMutation({
     let inspected = 0, archived = 0, deleted = 0, blocked = 0;
     let continuationRequired = false;
     for (const job of jobs) {
-      if (inspected >= limit) break;
+      const jobBudget = Math.min(MAX_DOCS_PER_JOB_BATCH, limit - inspected);
+      if (jobBudget <= 0) break;
       const policyVersion = Number(job.policyVersion);
       const policy = Number.isSafeInteger(policyVersion) && policyVersion > 0
         ? await ctx.db.query("admissionsRetentionPolicies").withIndex("by_school_id_and_version", (q) => q.eq("schoolId", job.schoolId).eq("version", policyVersion)).unique()
@@ -187,33 +190,54 @@ export const processRetentionCleanup = internalMutation({
         await ctx.db.patch(job._id, { state: "cancelled", updatedAt: now });
         continue;
       }
-      const cursor = parseCursor(job.cursor);
-      let selected: Doc<"admissionsDocuments"> | null = null;
-      let selectedStateIndex = cursor.stateIndex;
-      for (let stateIndex = cursor.stateIndex; stateIndex < RETENTION_STATES.length; stateIndex += 1) {
+      let cursor = parseCursor(job.cursor);
+      let jobInspected = 0;
+      let hitBudget = false;
+      for (let stateIndex = cursor.stateIndex; stateIndex < RETENTION_STATES.length && !hitBudget; stateIndex += 1) {
         const state = RETENTION_STATES[stateIndex];
         const sameState = stateIndex === cursor.stateIndex;
-        if (sameState && cursor.updatedAt > 0) {
-          selected = await ctx.db.query("admissionsDocuments").withIndex("by_school_and_state_and_updated_at", (q) => q.eq("schoolId", job.schoolId).eq("state", state).eq("updatedAt", cursor.updatedAt).gt("_creationTime", cursor.creationTime)).first();
+        const remaining = jobBudget - jobInspected;
+        const sameTimestampDocs = sameState && cursor.updatedAt > 0
+          ? await ctx.db
+              .query("admissionsDocuments")
+              .withIndex("by_school_and_state_and_updated_at", (q) =>
+                q.eq("schoolId", job.schoolId).eq("state", state).eq("updatedAt", cursor.updatedAt).gt("_creationTime", cursor.creationTime),
+              )
+              .take(remaining)
+          : [];
+        const stillNeeded = remaining - sameTimestampDocs.length;
+        const laterDocs = stillNeeded > 0
+          ? await ctx.db
+              .query("admissionsDocuments")
+              .withIndex("by_school_and_state_and_updated_at", (q) =>
+                q.eq("schoolId", job.schoolId).eq("state", state).gt("updatedAt", sameState ? cursor.updatedAt : 0),
+              )
+              .take(stillNeeded)
+          : [];
+        const batch = [...sameTimestampDocs, ...laterDocs];
+        for (const selected of batch) {
+          inspected += 1;
+          jobInspected += 1;
+          const originalUpdatedAt = selected.updatedAt;
+          const result = state === "archived"
+            ? await deleteDocument(ctx, selected, now, policy._id)
+            : await archiveDocument(ctx, selected, now, policy._id);
+          if (result.changed && result.state === "archived") archived += 1;
+          else if (result.changed && result.state === "deleted") deleted += 1;
+          else if (result.blocker) blocked += 1;
+          cursor = { stateIndex, updatedAt: originalUpdatedAt, creationTime: selected._creationTime };
+          if (jobInspected >= jobBudget) {
+            hitBudget = true;
+            break;
+          }
         }
-        if (!selected) {
-          const after = sameState ? cursor.updatedAt : 0;
-          selected = await ctx.db.query("admissionsDocuments").withIndex("by_school_and_state_and_updated_at", (q) => q.eq("schoolId", job.schoolId).eq("state", state).gt("updatedAt", after)).first();
-        }
-        if (selected) { selectedStateIndex = stateIndex; break; }
       }
-      if (!selected) {
+      if (!hitBudget) {
         await ctx.db.patch(job._id, { cursor: JSON.stringify({ stateIndex: 0, updatedAt: 0 }), scheduledAt: now + 6 * 60 * 60 * 1_000, updatedAt: now });
-        continue;
+      } else {
+        await ctx.db.patch(job._id, { cursor: JSON.stringify(cursor), scheduledAt: now + 1, updatedAt: now });
+        continuationRequired = true;
       }
-      inspected += 1;
-      const originalUpdatedAt = selected.updatedAt;
-      const result = RETENTION_STATES[selectedStateIndex] === "archived" ? await deleteDocument(ctx, selected, now, policy._id) : await archiveDocument(ctx, selected, now, policy._id);
-      if (result.changed && result.state === "archived") archived += 1;
-      else if (result.changed && result.state === "deleted") deleted += 1;
-      else if (result.blocker) blocked += 1;
-      await ctx.db.patch(job._id, { cursor: JSON.stringify({ stateIndex: selectedStateIndex, updatedAt: originalUpdatedAt, creationTime: selected._creationTime }), scheduledAt: now + 1, updatedAt: now });
-      continuationRequired = true;
     }
     if (continuationRequired) await ctx.scheduler.runAfter(1, processRetentionCleanupRef, { limit });
     return { inspected, archived, deleted, blocked };

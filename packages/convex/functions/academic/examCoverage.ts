@@ -17,6 +17,7 @@ export async function buildExamCoverageSummary(ctx: QueryCtx, schoolId: Id<"scho
   ]);
   if (offerings.length > 512) throw new ConvexError("Class subject list exceeds the release review limit");
   const fallback = offerings.filter(row => row.schoolId === schoolId);
+  const inactive = new Set(fallback.filter(row => row.inactive).map(row => row.subjectId));
   const bySubject = new Map<Id<"subjects">, { total: number; entered: number }>();
   for (const { selections, records } of students) {
     // Duplicate assessment rows are resolved by the latest row, as in the entry sheet.
@@ -27,7 +28,7 @@ export async function buildExamCoverageSummary(ctx: QueryCtx, schoolId: Id<"scho
     }
     const subjectIds = new Set((selections.length ? selections : fallback).map(row => row.subjectId));
     for (const subjectId of subjectIds) {
-      if (derived.has(String(subjectId))) continue;
+      if (derived.has(String(subjectId)) || (inactive.has(subjectId) && !byId.has(subjectId))) continue;
       const count = bySubject.get(subjectId) ?? { total: 0, entered: 0 };
       count.total++;
       const record = byId.get(subjectId);

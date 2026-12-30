@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { validateKnowledgeMaterialPdfSelection } from "@school/shared";
+import { validateKnowledgeMaterialPdfSelection } from "@school/shared/components/KnowledgeMaterialUploadForm";
 import { LibrarySidebar } from "../LibrarySidebar";
 
 const props = {
@@ -33,7 +33,7 @@ const props = {
 };
 
 describe("LibrarySidebar upload availability", () => {
-  it("shows missing upload authority while keeping readiness visible", () => {
+  it("shows missing upload authority while keeping readiness visible", async () => {
     render(
       <LibrarySidebar
         {...props}
@@ -42,20 +42,20 @@ describe("LibrarySidebar upload availability", () => {
       />,
     );
 
-    expect(screen.getByText("! Upload permission")).toBeInTheDocument();
+    expect(await screen.findByText("! Upload permission")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose material file" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload material" })).toBeDisabled();
   });
 
-  it("renders upload controls only when upload authority is present", () => {
+  it("renders upload controls only when upload authority is present", async () => {
     render(<LibrarySidebar {...props} canUpload />);
 
-    expect(screen.getByRole("button", { name: "Choose material file" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Choose material file" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload material" })).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent("file, title, level, topic label, subject");
   });
 
-  it("shows an exhausted storage quota before submission", () => {
+  it("shows an exhausted storage quota before submission", async () => {
     render(
       <LibrarySidebar
         {...props}
@@ -68,7 +68,7 @@ describe("LibrarySidebar upload availability", () => {
       />,
     );
 
-    expect(screen.getByText("! Storage quota exhausted")).toBeInTheDocument();
+    expect(await screen.findByText("! Storage quota exhausted")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload material" })).toBeDisabled();
   });
 
@@ -85,6 +85,7 @@ describe("LibrarySidebar upload availability", () => {
         onUpload={onUpload}
       />,
     );
+    await screen.findByRole("button", { name: "Choose material file" });
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error("File input was not rendered");
     const file = new File(["assigned source"], "assigned-source.txt", {

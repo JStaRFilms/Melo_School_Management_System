@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformPrivateFields, PlatformRedactable } from "@/StreamPrivacy";
+
 import { useEffect, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronLeft, School, Search } from "lucide-react";
@@ -54,7 +56,7 @@ function Workbench() {
     {currentSchool && <section aria-label="Selected school" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5">
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-xs font-bold text-ui-fg-muted">Selected school</p>
-        <h2 ref={selectedSchoolHeading} tabIndex={-1} className="scroll-mt-20 font-extrabold">{directorySchool ? formatBranchName(directorySchool, schools.results) : currentSchool.name}</h2>
+        <h2 ref={selectedSchoolHeading} tabIndex={-1} className="scroll-mt-20 font-extrabold"><PlatformRedactable id={`${currentSchool.schoolId}:commercial-selection`} kind="name" value={directorySchool ? formatBranchName(directorySchool, schools.results) : currentSchool.name} /></h2>
         {section !== "balances" && (context ? <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ui-fg-muted">
           <span>{context.period.periodLabel} · NGN</span>
           <StatusBadge label={context.activeMode === "live" ? "Live" : "Test"} tone={context.activeMode === "live" ? "info" : "neutral"} borderStyle={context.activeMode === "test" ? "dashed" : "solid"} />
@@ -86,13 +88,15 @@ function SchoolChooser({ schools, onSelect, onClose }: {
   const term = search.trim().toLowerCase();
   const matches = schools.results.filter(row => row.name.toLowerCase().includes(term) || row.slug.toLowerCase().includes(term) || row.branchLabel?.toLowerCase().includes(term));
   return <WorkspaceDialog title="Choose a school" onClose={onClose} placement="right">
-    <label className="grid gap-1 text-sm font-bold">Search schools<input type="search" className={workspaceInputClass} value={search} onChange={event => setSearch(event.target.value)} /></label>
+    <PlatformPrivateFields label="school search"><label className="grid gap-1 text-sm font-bold">Search schools<input type="search" className={workspaceInputClass} value={search} onChange={event => setSearch(event.target.value)} /></label></PlatformPrivateFields>
     <p className="my-2 text-sm text-ui-fg-muted">{schools.status === "Exhausted" ? "Search by school name, branch label or slug." : "Search the schools loaded so far. Load more to check the rest."}</p>
     {schools.status === "LoadingFirstPage" ? <p role="status">Loading schools…</p> : matches.length === 0 ? <p role="status">No matching schools in the loaded list.</p> : <ul className="divide-y divide-ui-border border-y border-ui-border">
-      {matches.map(row => <li key={row.schoolId}><button type="button" onClick={() => onSelect(row)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
-        <School className="size-4 shrink-0 text-ui-accent-fg" aria-hidden="true" /><span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]"><strong className="block">{formatBranchName(row)}</strong><span className="text-xs text-ui-fg-muted">{row.slug}</span></span>
+      {matches.map(row => <li key={row.schoolId} className="relative flex min-h-11 items-center gap-2 px-2 py-2 hover:bg-ui-surface-subtle">
+        <School className="size-4 shrink-0 text-ui-accent-fg" aria-hidden="true" />
+        <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]"><strong id={`choose-${row.schoolId}`} className="relative z-10"><PlatformRedactable id={`${row.schoolId}:commercial-chooser`} kind="name" value={formatBranchName(row)} /></strong><span className="block text-xs text-ui-fg-muted"><span className="relative z-10"><PlatformRedactable id={`${row.schoolId}:commercial-chooser-slug`} kind="name" value={row.slug} /></span></span></span>
         {row.status !== "active" && <StatusBadge label={row.status === "suspended" ? "Suspended" : row.status === "pending" ? "Pending" : "Status unavailable"} />}
-      </button></li>)}
+        <button type="button" aria-label="Select school" aria-describedby={`choose-${row.schoolId}`} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg" onClick={() => onSelect(row)} />
+      </li>)}
     </ul>}
     {(schools.status === "CanLoadMore" || schools.status === "LoadingMore") && <button className={`${workspaceControlClass} mt-3`} type="button" disabled={schools.status === "LoadingMore"} onClick={() => schools.loadMore(25)}>{schools.status === "LoadingMore" ? "Loading more schools…" : "Load more schools"}</button>}
   </WorkspaceDialog>;

@@ -3,8 +3,6 @@ const { withObservabilityNextConfig } = require("@school/observability/next-conf
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Emit the tenant icon in the initial document head, not streamed metadata.
-  htmlLimitedBots: /.*/,
   reactStrictMode: true,
   transpilePackages: [
     "@convex-dev/better-auth",
@@ -16,6 +14,12 @@ const nextConfig = {
     "better-auth",
   ],
   experimental: {
+    optimizePackageImports: [
+      "@school/shared",
+      "@school/ui",
+      "lucide-react",
+      "@formkit/auto-animate",
+    ],
     serverActions: {
       // Tailscale CGNAT range (100.64.0.0/10) + tailnet DNS
       allowedOrigins: [
@@ -25,6 +29,19 @@ const nextConfig = {
         "127.0.0.1:3002",
       ],
     },
+  },
+  async headers() {
+    return [
+      {
+        source: "/:file(melo-favicon\\.png|apple-icon\\.png|favicon\\.ico)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+    ];
   },
 };
 

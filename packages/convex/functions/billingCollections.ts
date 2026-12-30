@@ -233,17 +233,26 @@ export const getStudentTermFees = query({
         className: classDoc?.schoolId === schoolId ? formatClassDisplayName(classDoc) : null,
         billedMinor: nairaToMinor(invoice.totalAmount), dueMinor: nairaToMinor(invoice.balanceDue) };
     }));
-    for (const invoice of issued) {
-      const [applied, anchored] = await Promise.all([
-        ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
-        ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
-      ]);
-      remainingRows -= applied.length + anchored.length;
-      if (remainingRows < 0) throw new ConvexError("Too many payment records to summarize for this term.");
-      for (const row of applied) if (row.schoolId === schoolId) {
-        allocations.set(row.paymentId, (allocations.get(row.paymentId) ?? 0) + nairaToMinor(row.amountApplied));
+    const TERM_FEE_CHUNK_SIZE = 16;
+    for (let i = 0; i < issued.length; i += TERM_FEE_CHUNK_SIZE) {
+      const chunk = issued.slice(i, i + TERM_FEE_CHUNK_SIZE);
+      const limit = remainingRows + 1;
+      const chunkResults = await Promise.all(
+        chunk.map((invoice) =>
+          Promise.all([
+            ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(limit),
+            ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(limit),
+          ]),
+        ),
+      );
+      for (const [applied, anchored] of chunkResults) {
+        remainingRows -= applied.length + anchored.length;
+        if (remainingRows < 0) throw new ConvexError("Too many payment records to summarize for this term.");
+        for (const row of applied) if (row.schoolId === schoolId) {
+          allocations.set(row.paymentId, (allocations.get(row.paymentId) ?? 0) + nairaToMinor(row.amountApplied));
+        }
+        for (const row of anchored) if (row.schoolId === schoolId) receipts.set(row._id, row);
       }
-      for (const row of anchored) if (row.schoolId === schoolId) receipts.set(row._id, row);
     }
     const paymentIds = new Set([...allocations.keys(), ...receipts.keys()]);
     const payments = (await Promise.all([...paymentIds].map(async id => {

@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   options: [{ id: "art", name: "Art" }] as { id: string; name: string }[] | undefined,
   gradedOptions: [{ id: "art", name: "Art" }] as { id: string; name: string }[] | undefined,
   assignedClasses: [{ _id: "class", name: "Nursery" }] as { _id: string; name: string }[] | undefined,
+  refreshBoundaries: [] as number[],
   calls: [] as Array<{ name: string; args: unknown }>,
 }));
 vi.mock("@/lib/convex-runtime", () => ({ isConvexConfigured: () => true }));
@@ -25,49 +26,75 @@ vi.mock("convex/react", () => ({
     if (name.endsWith("getTeacherAssignableClasses")) return state.assignedClasses;
     if (name.endsWith("getTermsBySession")) return [{ id: "term", name: "First" }];
     if (name.endsWith("getTeacherAssignableSubjectsByClass")) return state.gradedOptions;
+    if (name.endsWith("getExamEntrySheet")) {
+      const asOf = (args as { asOf?: number }).asOf ?? Date.now();
+      const nextRefreshAt = state.refreshBoundaries.find((boundary) => boundary > asOf) ?? null;
+      return {
+        roster: [],
+        settings: null,
+        gradingBands: [],
+        editingState: { hasPolicy: state.refreshBoundaries.length > 0, canEdit: true, lockReason: null, message: "Open", isWithinEditingWindow: true, isFinalized: false, evaluatedAt: asOf },
+        nextRefreshAt,
+      };
+    }
     return [];
   },
   useMutation: () => vi.fn(),
 }));
 vi.mock("../app/assessments/exams/entry/components/ExamEntryWorkspace", () => ({ ExamEntryWorkspace: ({ subjectUnavailable, isLoadingSubjects }: { subjectUnavailable?: boolean; isLoadingSubjects?: boolean }) => <div><p>Graded entry</p>{subjectUnavailable ? <p role="status">Choose an available subject</p> : isLoadingSubjects ? <p role="status">Loading available subjects</p> : null}</div> }));
-afterEach(() => { cleanup(); state.calls.length = 0; state.options = [{ id: "art", name: "Art" }]; state.gradedOptions = [{ id: "art", name: "Art" }]; state.assignedClasses = [{ _id: "class", name: "Nursery" }]; });
+afterEach(() => { cleanup(); state.calls.length = 0; state.options = [{ id: "art", name: "Art" }]; state.gradedOptions = [{ id: "art", name: "Art" }]; state.assignedClasses = [{ _id: "class", name: "Nursery" }]; state.refreshBoundaries = []; });
 
-it("refreshes the actual score-sheet query key each minute without writes and cleans up its timer", () => {
+it("keeps a stable asOf timestamp and refreshes only at server nextRefreshAt boundaries with timer cleanup", () => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-10-11T12:30:00Z"));
-  const clearInterval = vi.spyOn(window, "clearInterval");
+  const baseTime = new Date("2026-10-11T12:30:00Z").getTime();
+  vi.setSystemTime(baseTime);
+  const clearTimeout = vi.spyOn(window, "clearTimeout");
   state.entry = { mode: "graded", canEnterNarrative: false };
+  state.refreshBoundaries = [baseTime + 120_000, baseTime + 300_001];
   const view = render(<ExamEntryPage />);
   const sheetArgs = () => state.calls.filter(call => call.name.endsWith("getExamEntrySheet")).at(-1)?.args;
   try {
     const initial = sheetArgs();
-    expect(initial).toEqual(expect.objectContaining({ schoolId: "school", sessionId: "session", termId: "term", classId: "class", subjectId: "art" }));
-    act(() => { vi.advanceTimersByTime(59_999); });
+    expect(initial).toEqual({
+      schoolId: "school",
+      asOf: baseTime,
+      sessionId: "session",
+      termId: "term",
+      classId: "class",
+      subjectId: "art",
+    });
+    // Does not poll on a 60s interval before the nextRefreshAt boundary.
+    act(() => { vi.advanceTimersByTime(119_999); });
     view.rerender(<ExamEntryPage />);
     expect(sheetArgs()).toEqual(initial);
+    // Fires right at nextRefreshAt and schedules the next deadline boundary.
     act(() => { vi.advanceTimersByTime(1); });
-    const refreshed = sheetArgs();
-    expect(JSON.stringify(refreshed)).not.toBe(JSON.stringify(initial));
-    expect(refreshed).toEqual(expect.objectContaining({ refreshKey: Math.floor(Date.now() / 60_000) }));
-    expect(refreshed).toEqual(expect.objectContaining({ sessionId: "session", termId: "term", classId: "class", subjectId: "art" }));
-    act(() => { vi.advanceTimersByTime(1); });
-    view.rerender(<ExamEntryPage />);
-    expect(sheetArgs()).toEqual(refreshed);
-    // Leaving graded mode stops the timer as well as skipping the query.
+    const afterStart = sheetArgs();
+    expect(afterStart).toEqual(expect.objectContaining({
+      schoolId: "school",
+      asOf: baseTime + 120_000,
+      sessionId: "session",
+      termId: "term",
+      classId: "class",
+      subjectId: "art",
+    }));
+    // Leaving graded mode cancels the pending deadline timer and skips the query.
     state.entry = { mode: "narrative", canEnterNarrative: false };
     view.rerender(<ExamEntryPage />);
     expect(sheetArgs()).toBe("skip");
-    expect(clearInterval).toHaveBeenCalledTimes(1);
+    expect(clearTimeout).toHaveBeenCalled();
+    // Returning to graded mode advances asOf immediately (never reusing a stale pre-deadline cache key), and unmount cleans up the timer.
+    act(() => { vi.advanceTimersByTime(60_000); });
     state.entry = { mode: "graded", canEnterNarrative: false };
     view.rerender(<ExamEntryPage />);
+    expect((sheetArgs() as { asOf: number }).asOf).toBeGreaterThan((afterStart as { asOf: number }).asOf);
+    const callsBeforeUnmount = state.calls.length;
     view.unmount();
-    expect(clearInterval).toHaveBeenCalledTimes(2);
-    const calls = state.calls.length;
-    act(() => { vi.advanceTimersByTime(120_000); });
-    expect(state.calls).toHaveLength(calls);
+    act(() => { vi.advanceTimersByTime(300_001); });
+    expect(state.calls).toHaveLength(callsBeforeUnmount);
   } finally {
     view.unmount();
-    clearInterval.mockRestore();
+    clearTimeout.mockRestore();
     vi.useRealTimers();
   }
 });

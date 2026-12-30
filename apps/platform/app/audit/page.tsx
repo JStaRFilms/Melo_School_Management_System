@@ -19,6 +19,7 @@ import {
 } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { ShieldCheck, School, Filter, Sparkles } from "lucide-react";
 
 const audit = api.functions.academic.audit;
@@ -70,6 +71,8 @@ function PlatformAuditWorkspace() {
   );
 
   const [schoolId, setSchoolId] = useState<Id<"schools">>();
+  const { enabled } = useStreamPrivacy();
+  const selectedSchool = schools.results.find(s => s.schoolId === schoolId);
 
   return (
     <div className="space-y-6">
@@ -115,12 +118,13 @@ function PlatformAuditWorkspace() {
             }
           >
             <option value="">All Schools (Platform Actions)</option>
-            {schools.results.map((s) => (
+            {schools.results.map((s, index) => (
               <option key={s.schoolId} value={s.schoolId}>
-                {formatBranchName(s)} ({s.slug})
+                {enabled ? `School ${index + 1}` : `${formatBranchName(s)} (${s.slug})`}
               </option>
             ))}
           </select>
+          {enabled && selectedSchool && <p className="mt-1 text-xs"><PlatformRedactable id={`${schoolId}:audit-filter`} kind="name" value={`${formatBranchName(selectedSchool)} (${selectedSchool.slug})`} /></p>}
         </div>
       </div>
 
@@ -144,6 +148,7 @@ function PlatformAuditWorkspace() {
 
 function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
   const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
+  const { enabled } = useStreamPrivacy();
   const scope = { kind: "platform" as const };
   const access = useQuery(audit.getAuditAccess, { scope });
   const client = useConvex();
@@ -192,9 +197,11 @@ function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
       modules={access.modules}
       onApply={setFilters}
       canCsv={access.canCsv}
-      canPdf={access.canPdf}
+      canPdf={access.canPdf && !enabled}
+      renderIdentity={(value, field, row) => value && <PlatformRedactable id={`${row.id}:${field}`} value={value} kind={/^\S+@\S+\.\S+$/.test(value) ? "email" : "name"} />}
+      wrapIdentityFilter={(label, field) => <PlatformPrivateFields label={label}>{field}</PlatformPrivateFields>}
       scopeConfigured={access.scopeConfigured}
-      scopeNote="Platform Audit Trail · Monitoring platform-level administrative events. School operational records remain confidential to their respective tenants."
+      scopeNote={enabled && access.canPdf ? "Printable PDF is unavailable while Stream privacy is on." : "Platform Audit Trail · Monitoring platform-level administrative events. School operational records remain confidential to their respective tenants."}
       onExport={(format) => {
         const correlationId = crypto.randomUUID();
         const endDate = Math.min(args.endDate ?? Date.now(), Date.now());

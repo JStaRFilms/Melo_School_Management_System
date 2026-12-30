@@ -215,8 +215,13 @@ export function ExamEntryWorkspace({
     return cleared;
   }, [draftScores, rosterById]);
 
+  const firstClear = clearedScores[0];
+  const recoveryMessage = !firstClear ? undefined : clearedScores.length === 1
+    ? `${getScoreFieldLabel(firstClear.field)} cleared for ${humanNameFinalStrict(firstClear.studentName)}. Restore ${firstClear.savedValue} or enter a score before saving.`
+    : `${clearedScores.length} saved scores cleared. Restore them or fill in the blank scores before saving.`;
+
   function handleRestoreClearedScores() {
-    if (!sheetData?.editingState.canEdit) return;
+    if (!sheetData?.editingState.canEdit || !firstClear) return;
     const next = new Map(draftScores);
     for (const { studentId, field } of clearedScores) {
       const rest = { ...next.get(studentId) };
@@ -236,12 +241,12 @@ export function ExamEntryWorkspace({
       }
       return next;
     });
-  }
 
-  const firstClear = clearedScores[0];
-  const recoveryMessage = !firstClear ? undefined : clearedScores.length === 1
-    ? `${getScoreFieldLabel(firstClear.field)} cleared for ${humanNameFinalStrict(firstClear.studentName)}. Restore ${firstClear.savedValue} or enter a score before saving.`
-    : `${clearedScores.length} saved scores cleared. Restore them or fill in the blank scores before saving.`;
+    const prefix = window.matchMedia?.("(min-width: 768px)").matches ? "score-desktop" : "mobile";
+    const input = document.getElementById(`${prefix}-${firstClear.studentId}-${firstClear.field}`);
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }
 
   const handleSave = useCallback(async () => {
     if (!isSheetReady || !sheetData) {
@@ -548,6 +553,7 @@ export function ExamEntryWorkspace({
       {isSheetReady && roster.length > 0 ? (
         <SaveActionBar
           recoveryMessage={recoveryMessage}
+          clearedCount={clearedScores.length}
           onRestore={handleRestoreClearedScores}
           hasUnsavedChanges={hasUnsavedChanges}
           hasValidationErrors={hasAnyErrors(validationErrors)}

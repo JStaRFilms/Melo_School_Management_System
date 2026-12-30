@@ -3,12 +3,12 @@ import {
   getUserFacingErrorMessage,
   InvoicePaymentInstructions,
   ReportCardDigitalView,
-  ReportCardPdfPrintView,
   ReportCardToolbar,
   ReportScoringPrintWarning,
   type ReportCardSheetData,
 } from "@school/shared";
 import { resolveGradeColor } from "@school/shared/exam-recording";
+import { usePortalBootstrap } from "@/PortalBootstrapContext";
 
 import type {
 PortalBillingData,
@@ -26,7 +26,7 @@ import { MidtermHistory, PublishedResults } from "./PublishedResults";
 import { ReleasedTermReports } from "./ReleasedTermReports";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { useResultView } from "./useResultView";
-import { InvoiceAddOns, PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
+import { InvoiceAddOns, PageHeader, StatusBadge, WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { OldestFirstCheckoutReview } from "./OldestFirstCheckoutReview";
 import { ProfileCorrections } from "./ProfileCorrections";
 import { OptionalContributions } from "./OptionalContributions";
@@ -34,9 +34,35 @@ import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalI
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { ArrowRight,ChevronRight } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
 import { useEffect,useMemo,useRef,useState } from "react";
+
+const ReportCardPdfPrintView = dynamic(
+  () =>
+    import("@school/shared/components/ReportCardPdfPrintView").then(
+      (mod) => mod.ReportCardPdfPrintView
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        className="mx-auto max-w-4xl rounded-xl border border-ui-border bg-ui-surface p-6 text-sm text-ui-fg-muted"
+      >
+        Preparing printable report view…
+      </div>
+    ),
+  }
+);
+
+const PORTAL_HISTORY_QUERY_LIMIT = 8;
+const EVENTS_BUCKET_MS = 300_000;
+
+function getEventsBucket(timestamp: number) {
+  return Math.floor(timestamp / EVENTS_BUCKET_MS) * EVENTS_BUCKET_MS;
+}
 
 function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]) {
   if (state === "revoked") {
@@ -109,38 +135,37 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
   const searchParams = useSearchParams();
   const initializePortalPayment = useAction(api.functions.billing.initializePortalOnlinePayment);
 
+  const bootstrap = usePortalBootstrap();
   const studentId = searchParams.get("studentId");
   const sessionId = searchParams.get("sessionId");
   const termId = searchParams.get("termId");
   const resultKind = searchParams.get("resultKind");
   const unsupportedKind = resultKind !== null && resultKind !== "end_of_term";
   const showEvents = !unsupportedKind && (mode === "dashboard" || mode === "notifications");
-  const [now, setNow] = useState<number | null>(null);
+  const [eventsNow, setEventsNow] = useState<number>(() => getEventsBucket(Date.now()));
   useEffect(() => {
-    if (!showEvents) {
-      setNow(null);
+    if (!showEvents) return;
+    const currentBucket = getEventsBucket(Date.now());
+    if (currentBucket !== eventsNow) {
+      setEventsNow(currentBucket);
       return;
     }
-    const refresh = () => setNow(Date.now());
-    refresh();
-    const interval = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [showEvents]);
+    const nextBoundary = currentBucket + EVENTS_BUCKET_MS;
+    const delayMs = Math.max(1_000, nextBoundary - Date.now());
+    const timeout = window.setTimeout(() => {
+      setEventsNow(getEventsBucket(Date.now()));
+    }, delayMs);
+    return () => window.clearTimeout(timeout);
+  }, [showEvents, eventsNow]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
   const [billingNotice, setBillingNotice] = useState<{ message: string; reference?: string; studentId: string } | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const paymentInitializingRef = useRef(false);
 
-  const historyLimit = mode === "results" ? 8 : mode === "report-cards" ? 6 : 4;
-
   const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
     unsupportedKind ? "skip" : {
-      ...buildQueryArgs(studentId, sessionId, termId, historyLimit),
+      ...buildQueryArgs(studentId, sessionId, termId, PORTAL_HISTORY_QUERY_LIMIT),
       ...(mode === "billing" ? { omitAcademicContent: true as const } : {}),
     }
   );
@@ -158,9 +183,15 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
     (!studentId || workspace.selectedStudentId === studentId) &&
     (!sessionId || workspace.selectedSessionId === sessionId) &&
     (!termId || workspace.selectedTermId === termId);
-  const eventStudentId = matchesSelection && !selectionPending ? workspaceData?.selectedStudentId : null;
+  const bootstrapStudentId =
+    bootstrap && (!studentId || bootstrap.selectedStudentId === studentId)
+      ? bootstrap.selectedStudentId
+      : null;
+  const eventStudentId = !selectionPending
+    ? (bootstrapStudentId ?? (matchesSelection ? workspaceData?.selectedStudentId ?? null : null))
+    : null;
   const events = useQuery(api.functions.portal.listUpcomingEvents,
-    showEvents && eventStudentId && now !== null ? { studentId: eventStudentId, now } : "skip");
+    showEvents && eventStudentId ? { studentId: eventStudentId, now: eventsNow } : "skip");
 
   useEffect(() => {
     if (pendingSelection && pendingSelection.from !== selectionKey) setPendingSelection(null);
@@ -262,7 +293,7 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
       <PortalReportCardLayout
         workspace={workspace}
         preferredKind={searchParams.get("releaseKind") === "midterm_ca" ? "midterm_ca" : "full_term"}
-
+        choosing={termId === null}
         onSelectHistoryItem={handleSelectHistoryItem}
         onSelectStudent={handleSelectStudent}
       />
@@ -539,22 +570,26 @@ function DashboardView({
   );
 }
 
-/* ──────────────────────────────────────────────────────────── */
-/*  Report Card Layout (PRESERVED — approved in prior session) */
-/* ──────────────────────────────────────────────────────────── */
+/* ─── Report Card Layout ───────────────────────────────────── */
 
 export function PortalReportCardLayout({
   workspace,
   onSelectHistoryItem,
   onSelectStudent,
   preferredKind = "full_term",
+  choosing = false,
 }: {
   workspace: PortalWorkspaceData;
   onSelectHistoryItem: (item: PortalHistoryItem) => void;
   onSelectStudent: (studentId: string) => void;
   preferredKind?: ReportReleaseKind;
+  /** No term chosen yet: show the child and term picker instead of a report. */
+  choosing?: boolean;
 }) {
   const { selectedStudentId, selectedSessionId, selectedTermId, selectedReportMode } = workspace;
+  // Keyed to the selection it was opened for, so a midterm link or URL change closes it.
+  const selectionKey = `${selectedStudentId}:${selectedSessionId}:${selectedTermId}`;
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
   const schoolId = workspace.school?.id;
   const period = schoolId && selectedStudentId && selectedSessionId && selectedTermId ? {
     schoolId: schoolId as Id<"schools">,
@@ -562,128 +597,111 @@ export function PortalReportCardLayout({
     sessionId: selectedSessionId as Id<"academicSessions">,
     termId: selectedTermId as Id<"academicTerms">,
   } : null;
-  const recordExport = useResultView(period && selectedReportMode === "narrative" && workspace.selectedNarrativeReport &&
+  const recordExport = useResultView(!choosing && period && selectedReportMode === "narrative" && workspace.selectedNarrativeReport &&
     !workspace.selectedReportNeedsReview && workspace.selectedResultState === "released" ? { ...period, reportKind: "narrative" } : null);
+  const selectedItem = workspace.history.find(item => item.sessionId === selectedSessionId && item.termId === selectedTermId);
+  const description = choosing ? "Choose a child and term to find their report."
+    : [workspace.selectedStudent?.name, selectedItem && `${selectedItem.termName} · ${selectedItem.sessionName}`].filter(Boolean).join(" · ") || undefined;
+  const choose = (item: PortalHistoryItem) => { setPickerFor(null); onSelectHistoryItem(item); };
+  const changeSelection = () => setPickerFor(selectionKey);
+  const unavailable = (title: string, message: string) => <ReportUnavailable title={title} message={message} onChange={changeSelection} />;
 
   return (
-    <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-ui-surface-subtle">
-      <div className="portal-report-shell flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden print:block print:overflow-visible">
-        {/* Sidebar Bucket - Management & Navigation */}
-        <aside className="portal-report-sidebar print:hidden lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-ui-border bg-ui-surface custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
-          <div className="space-y-8">
-            <div className="space-y-6 px-5">
-              <div>
-                <PageHeader tone="first-bell" eyebrow="Family portal" title="Report cards" />
-                <p className="mt-1 text-sm text-ui-fg-muted">
-                  Select a child and term to view their academic records.
-                </p>
-              </div>
-
-              {workspace.students.length > 1 && (
-                <div className="space-y-2">
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-ui-fg-muted">
-                    Select Child
-                  </p>
-                  <div className="grid gap-2">
-                    {workspace.students.map((student) => (
-                      <button
-                        key={student.studentId}
-                        onClick={() => onSelectStudent(student.studentId)}
-                        aria-pressed={student.isActive}
-                        className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition text-sm ${
-                          student.isActive
-                            ? "border-ui-border bg-ui-surface-subtle font-bold text-ui-fg shadow-sm"
-                            : "border-ui-border bg-ui-surface font-medium text-ui-fg-muted hover:border-ui-border"
-                        }`}
-                      >
-                        <span>
-                          <span className="block">{student.name}</span>
-                          <span className="mt-0.5 block text-xs font-medium text-ui-fg-muted">
-                            {student.schoolName} · {student.className} · {student.enrollmentState === "active" ? "Current enrollment" : "Historical enrollment"}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-ui-fg-muted">
-                  Full-term and narrative reports
-                </p>
-                <div className="grid gap-2">
-                  {workspace.history.map((item) => {
-                    const isActive =
-                      item.sessionId === workspace.selectedSessionId &&
-                      item.termId === workspace.selectedTermId;
-
-                    return (
-                      <button
-                        key={`${item.sessionId}-${item.termId}`}
-                        onClick={() => onSelectHistoryItem(item)}
-                        className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition text-sm ${
-                          isActive
-                            ? "border-ui-border bg-ui-surface-subtle shadow-sm"
-                            : "border-ui-border bg-ui-surface hover:border-ui-border"
-                        }`}
-                      >
-                        <div>
-                          <p className={`font-bold ${isActive ? "text-ui-fg" : "text-ui-fg"}`}>
-                            {item.sessionName} · {item.termName}
-                          </p>
-                          <p className="mt-0.5 text-xs text-ui-fg-muted">
-                            {item.mode === "needs_review" ? item.note : item.className}
-                          </p>
-                        </div>
-                        <span className={`rounded-xl px-2.5 py-1 text-[11px] font-extrabold ${
-                          isActive ? "bg-ui-surface-subtle text-ui-fg" : "bg-ui-surface-subtle text-ui-fg-muted"
-                        }`}>
-                          {item.mode === "needs_review" ? "Needs school review" : item.mode === "narrative" ? (item.issued ? "Report available" : "Not ready") : formatScore(item.averageScore)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {workspace.history.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle p-4 text-center text-sm text-ui-fg-muted">
-                      No full-term or narrative reports published yet.
-                    </div>
-                  )}
-                </div>
-              </div>
-              {selectedStudentId && selectedSessionId && <MidtermHistory studentId={selectedStudentId as Id<"students">} sessionId={selectedSessionId as Id<"academicSessions">} />}
+    <div className="portal-report-layout lg:h-full lg:overflow-y-auto print:h-auto print:overflow-visible bg-ui-surface-subtle custom-scrollbar">
+      <div className="portal-report-shell mx-auto max-w-5xl px-3.5 py-6 sm:px-6 lg:px-8 lg:py-8 print:p-0">
+        <PageHeader tone="first-bell" eyebrow="Family portal" title="Report cards" description={description}
+          className="rc-no-print print:hidden"
+          actions={!choosing && <button type="button" className={workspaceControlClass} onClick={changeSelection}>Change child or term</button>} />
+        {choosing ? (
+          <section aria-labelledby="portal-report-choice" className="mt-6 max-w-xl space-y-4 rounded-xl border border-ui-border bg-ui-surface p-4 sm:p-5">
+            <h2 id="portal-report-choice" className="text-base font-bold text-ui-fg">Child and term</h2>
+            <ReportPicker key={workspace.selectedStudentId ?? ""} workspace={workspace} onSelectStudent={onSelectStudent} onSelectHistoryItem={choose} />
+          </section>
+        ) : (
+          <section aria-label="Report preview" className="portal-report-preview mt-6 print:mt-0">
+            <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20 print:pb-0">
+              {workspace.selectedReportMode === "narrative" && !workspace.selectedReportNeedsReview ? (
+                workspace.selectedNarrativeReport ? <>
+                  <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className={workspacePrimaryClass} onClick={() => { recordExport(); window.print(); }}>Print issued report</button></div>
+                  <NarrativeReport report={workspace.selectedNarrativeReport} />
+                </> : unavailable("Report not ready", "The school has not published this term\u2019s progress report yet.")
+              ) : selectedStudentId && selectedSessionId && selectedTermId ? (
+                <ReleasedTermReports
+                  key={`${selectedStudentId}:${selectedSessionId}:${selectedTermId}:${preferredKind}`}
+                  studentId={selectedStudentId as Id<"students">}
+                  sessionId={selectedSessionId as Id<"academicSessions">}
+                  termId={selectedTermId as Id<"academicTerms">}
+                  preferredKind={preferredKind}
+                  renderFullTerm={report => <IssuedReportCard reportCard={report} receipt={period ? { ...period, reportKind: "graded" } : null} backHref={buildPortalHref("/results", { studentId: selectedStudentId })} />}
+                  empty={workspace.selectedReportNeedsReview ? <HistoricalReviewNotice /> : unavailable(unavailableTitle(workspace.selectedResultState), selectedResultMessage(workspace.selectedResultState))}
+                />
+              ) : unavailable(unavailableTitle(workspace.selectedResultState), selectedResultMessage(workspace.selectedResultState))}
             </div>
-          </div>
-        </aside>
-
-        {/* Main Content Bucket - The Report Card Sheet */}
-        <section aria-label="Report preview" className="portal-report-preview flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-3.5 sm:p-5 lg:p-8 lg:order-2">
-          <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20 print:pb-0">
-            {workspace.selectedReportMode === "narrative" && !workspace.selectedReportNeedsReview ? (
-              workspace.selectedNarrativeReport ? <>
-                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className={workspacePrimaryClass} onClick={() => { recordExport(); window.print(); }}>Print issued report</button></div>
-                <NarrativeReport report={workspace.selectedNarrativeReport} />
-              </> : <div className="mx-auto rounded-xl border border-ui-border bg-ui-surface p-6 text-ui-fg" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
-            ) : selectedStudentId && selectedSessionId && selectedTermId ? (
-              <ReleasedTermReports
-                key={`${selectedStudentId}:${selectedSessionId}:${selectedTermId}:${preferredKind}`}
-                studentId={selectedStudentId as Id<"students">}
-                sessionId={selectedSessionId as Id<"academicSessions">}
-                termId={selectedTermId as Id<"academicTerms">}
-                preferredKind={preferredKind}
-                renderFullTerm={report => <IssuedReportCard reportCard={report} receipt={period ? { ...period, reportKind: "graded" } : null} backHref={buildPortalHref("/results", { studentId: selectedStudentId })} />}
-                empty={workspace.selectedReportNeedsReview ? <HistoricalReviewNotice /> : <p className="p-4 text-ui-fg">{selectedResultMessage(workspace.selectedResultState)}</p>}
-              />
-            ) : (
-              <div className="mx-auto px-4 py-6 md:px-6" style={{ maxWidth: "210mm" }}>
-                <div className="rounded-2xl border border-ui-border bg-ui-surface p-4 text-base text-ui-fg">
-                  {selectedResultMessage(workspace.selectedResultState)}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
+          </section>
+        )}
       </div>
+      {pickerFor === selectionKey && (
+        <WorkspaceDialog title="Change child or term" onClose={() => setPickerFor(null)} dismissOnBackdrop>
+          <ReportPicker key={workspace.selectedStudentId ?? ""} workspace={workspace} onSelectStudent={onSelectStudent} onSelectHistoryItem={choose} />
+        </WorkspaceDialog>
+      )}
+    </div>
+  );
+}
+
+function unavailableTitle(state: PortalWorkspaceData["selectedResultState"]) {
+  return state === "revoked" ? "Report under review" : "Report not published";
+}
+
+function ReportUnavailable({ title, message, onChange }: { title: string; message: string; onChange: () => void }) {
+  return (
+    <div className="mx-auto max-w-xl space-y-3 rounded-xl border border-ui-border bg-ui-surface p-5 text-ui-fg">
+      <h2 className="text-base font-bold">{title}</h2>
+      <p className="text-sm text-ui-fg-muted">{message}</p>
+      <button type="button" className={workspaceControlClass} onClick={onChange}>Change selection</button>
+    </div>
+  );
+}
+
+const historyKey = (item: PortalHistoryItem) => `${item.sessionId}:${item.termId}`;
+
+function ReportPicker({ workspace, onSelectStudent, onSelectHistoryItem }: {
+  workspace: PortalWorkspaceData;
+  onSelectStudent: (studentId: string) => void;
+  onSelectHistoryItem: (item: PortalHistoryItem) => void;
+}) {
+  const terms = workspace.history.slice(0, 6);
+  const current = terms.find(item => item.sessionId === workspace.selectedSessionId && item.termId === workspace.selectedTermId);
+  const [termKey, setTermKey] = useState(() => current ? historyKey(current) : terms[0] ? historyKey(terms[0]) : "");
+  const chosen = terms.find(item => historyKey(item) === termKey);
+  const selectClass = "mt-1 block h-11 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg";
+  return (
+    <div className="space-y-4">
+      {workspace.students.length > 1 && (
+        <label className="block text-sm font-semibold text-ui-fg">Child
+          <select className={selectClass} value={workspace.selectedStudentId ?? ""} onChange={event => onSelectStudent(event.target.value)}>
+            {workspace.students.map(student => <option key={student.studentId} value={student.studentId}>
+              {student.name}{student.enrollmentState === "active" ? "" : " (past enrollment)"}
+            </option>)}
+          </select>
+        </label>
+      )}
+      {terms.length > 0 ? (
+        <label className="block text-sm font-semibold text-ui-fg">Term
+          <select className={selectClass} value={termKey} onChange={event => setTermKey(event.target.value)}>
+            {terms.map(item => <option key={historyKey(item)} value={historyKey(item)}>
+              {item.termName} · {item.sessionName}{item.mode === "needs_review" ? " · Needs school review" : item.issued ? "" : " · Not ready"}
+            </option>)}
+          </select>
+        </label>
+      ) : (
+        <p className="rounded-lg border border-dashed border-ui-border p-4 text-sm text-ui-fg-muted">No full-term or narrative reports published yet.</p>
+      )}
+      <p className="text-xs text-ui-fg-muted">Only reports released by the school are shown.</p>
+      {chosen && <button type="button" className={workspacePrimaryClass} onClick={() => onSelectHistoryItem(chosen)}>
+        {chosen.issued ? "Show report" : "Check report"}
+      </button>}
+      {workspace.selectedStudentId && workspace.selectedSessionId && <MidtermHistory studentId={workspace.selectedStudentId as Id<"students">} sessionId={workspace.selectedSessionId as Id<"academicSessions">} />}
     </div>
   );
 }
@@ -970,10 +988,9 @@ function BillingView({
                         {formatDate(payment.receivedAt)} · {methodLabel}
                       </p>
                     </div>
-                    <div className="min-w-0 text-right [overflow-wrap:anywhere]">
-                      <p className="font-bold text-status-success-fg tabular-nums">{formatMoney(payment.amountApplied, summaryCurrency)}</p>
-                      <p className="mt-1 text-xs text-ui-fg-muted">Applied to school fees</p>
-                    </div>
+                    <p className="min-w-0 text-right font-bold text-ui-fg [overflow-wrap:anywhere]">
+                      <span className="tabular-nums">{formatMoney(payment.amountApplied, summaryCurrency)}</span> applied
+                    </p>
                   </div>
                   {serviceFee > 0 && (
                     <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ui-fg-muted">
@@ -987,10 +1004,14 @@ function BillingView({
                         <dt>Portal service fee:</dt>
                         <dd className="font-semibold text-ui-fg tabular-nums">{formatMoney(serviceFee / 100, summaryCurrency)}</dd>
                       </div>
+                      <div className="flex flex-wrap gap-x-1">
+                        <dt>Applied to school fees:</dt>
+                        <dd className="font-semibold text-ui-fg tabular-nums">{formatMoney(payment.amountApplied, summaryCurrency)}</dd>
+                      </div>
                     </dl>
                   )}
                   {billCount > 0 && (
-                    <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-ui-accent-fg underline underline-offset-2"
+                    <Link className={`${workspaceControlClass} mt-3`}
                       href={buildPortalHref("/payments/paystack/return", { reference: payment.reference, studentId: billing.selectedStudentId })}>
                       View itemized receipt
                     </Link>
