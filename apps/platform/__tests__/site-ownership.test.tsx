@@ -133,23 +133,30 @@ it("combines Schools filters and returns to the same search after reviewing a do
   expect(phone).toHaveFocus();
 });
 
-it("masks identity in both Schools layouts without blocking branch label editing", () => {
+it("masks identity in both Schools layouts and the action sheet without blocking branch label editing", () => {
   const school = { _id: "schoolSynthetic01", name: "Private Academy", slug: "private-academy", branchLabel: "West Campus", status: "active", adminName: "Ada Example", adminEmail: "ada@example.test", currentStudentCount: 832, features: {}, createdAt: 0 };
   mocks.schools.mockReturnValue([school]);
   render(<><StreamPrivacyToggle /><SchoolsListPage /></>);
   try {
-    const [email] = screen.getAllByRole("button", { name: school.adminEmail });
-    fireEvent.click(email);
-    expect(screen.getAllByRole("button", { name: "Reveal hidden email" })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions for Private Academy, West Campus" })[1]);
+    const actions = within(screen.getByRole("dialog", { name: "School actions" }));
+    fireEvent.click(actions.getByRole("button", { name: school.adminEmail }));
+    expect(actions.getByRole("button", { name: "Reveal hidden email" })).toBeVisible();
     expect(document.body.innerHTML).not.toContain(school.adminEmail);
-    expect(screen.getAllByRole("button", { name: school.adminName })).toHaveLength(2);
+    expect(actions.getByRole("button", { name: school.adminName })).toBeVisible();
+    fireEvent.click(actions.getByRole("button", { name: "Close" }));
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search schools" }), { target: { value: school.name } });
     fireEvent.click(screen.getByRole("button", { name: "Stream privacy" }));
     for (const value of [school.name, school.slug, school.branchLabel, school.adminName, school.adminEmail]) {
       expect(document.body.innerHTML).not.toContain(value);
     }
-    fireEvent.click(screen.getAllByRole("button", { name: "Edit branch label" })[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions" })[1]);
+    const maskedActions = within(screen.getByRole("dialog", { name: "School actions" }));
+    expect(maskedActions.getByRole("button", { name: "Reveal hidden email" })).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(school.adminName);
+    expect(document.body.innerHTML).not.toContain(school.adminEmail);
+    fireEvent.click(maskedActions.getByRole("button", { name: "Edit branch label" }));
     const drawer = within(screen.getByRole("dialog", { name: "Edit branch label" }));
     expect(drawer.getByRole("button", { name: "Reveal hidden name" })).toBeVisible();
     expect(drawer.getByRole("button", { name: "Show branch label field" })).toBeVisible();

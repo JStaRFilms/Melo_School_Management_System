@@ -17,11 +17,11 @@ function mount() { return render(<DepartureGuardProvider><StudentLoginPolicy sch
 
 it("offers the default plus verified registry-owned/shared choices without implying mailbox creation", () => {
   mount();
-  expect(screen.getByRole("option", { name: "School-namespaced .local default" })).toBeInTheDocument();
-  expect(screen.getByRole("option", { name: /school.edu.*school-owned/ })).toBeInTheDocument();
-  expect(screen.getByRole("option", { name: /group.edu.*shared active-group/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "School’s default .local suffix" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /school.edu.*Branch-owned/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /group.edu.*Shared by group/ })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: /pending.edu/ })).not.toBeInTheDocument();
-  expect(screen.getByText(/Login IDs are not inboxes/)).toBeInTheDocument();
+  expect(screen.getByText(/login IDs are not inboxes/)).toBeInTheDocument();
   expect(mocks.save).not.toHaveBeenCalled();
 });
 

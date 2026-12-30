@@ -66,6 +66,10 @@ async function verifySnapshot(ctx: MutationCtx, operation: {
   if (await ctx.db.query("schoolGovernanceRequests").withIndex("by_school_and_key", (q) => q.eq("schoolId", id)).first()) {
     refuse("school governance history requires review");
   }
+  if (await ctx.db.query("groupBranchCreationRequests").withIndex("by_result_school", (q) => q.eq("result.schoolId", id)).first() ||
+      await ctx.db.query("groupBranchUnlinkRequests").withIndex("by_school_and_key", (q) => q.eq("schoolId", id)).first()) {
+    refuse("group branch governance history requires review");
+  }
   if (await ctx.db.query("studentTransfers").withIndex("by_source_school", (q) => q.eq("sourceSchoolId", id)).first() ||
       await ctx.db.query("studentTransfers").withIndex("by_destination_school", (q) => q.eq("destinationSchoolId", id)).first() ||
       await ctx.db.query("assetBranchShares").withIndex("by_owner", (q) => q.eq("ownerSchoolId", id)).first() ||

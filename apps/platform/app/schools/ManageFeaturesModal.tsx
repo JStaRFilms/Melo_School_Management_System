@@ -317,7 +317,7 @@ export function ManageFeaturesModal({
                     }`}
                   >
                     <div className="flex items-start gap-3 p-4">
-                      <div className="shrink-0 rounded-lg border border-ui-border bg-ui-surface p-2 shadow-xs">
+                      <div className="shrink-0 rounded-lg border border-ui-border bg-ui-surface p-2">
                         {getModuleIcon(module.iconName)}
                       </div>
                       <div className="min-w-0 flex-1">

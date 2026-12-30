@@ -86,6 +86,38 @@ test("school governance history blocks preflight and deletion of the linked audi
   expect(await f.t.run(ctx => ctx.db.get(auditEventId))).not.toBeNull();
 });
 
+test.each(["groupBranchCreationRequests", "groupBranchUnlinkRequests"] as const)("%s block reset after a branch is unlinked", async table => {
+  const f = await fixture();
+  const auditEventId = await f.t.run(async ctx => {
+    const audit = await ctx.db.query("auditEvents").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).unique();
+    if (!audit) throw new Error("Missing fixture audit event");
+    const proprietorPersonId = await ctx.db.insert("persons", {
+      email: "owner@example.test", name: "Owner", status: "active", createdAt: 1, updatedAt: 1,
+    });
+    const groupId = await ctx.db.insert("schoolGroups", {
+      name: "Group", slug: "group", status: "archived", proprietorPersonId, createdAt: 1, updatedAt: 1,
+    });
+    const actorPlatformAdminId = await ctx.db.insert("platformAdmins", {
+      authId: "operator", email: "operator@example.test", name: "Operator", isActive: true, createdAt: 1, updatedAt: 1,
+    });
+    const receipt = { groupId, actorPlatformAdminId, request: "fixture", idempotencyKey: "fixture" };
+    if (table === "groupBranchCreationRequests") {
+      const branchLinkId = await ctx.db.insert("schoolGroupBranches", {
+        groupId, schoolId: f.schoolId, isHeadquarters: false, linkedAt: 1,
+      });
+      await ctx.db.insert(table, { ...receipt, result: { schoolId: f.schoolId, branchLinkId, slug: "demo-school" } });
+      await ctx.db.delete(branchLinkId);
+    } else {
+      await ctx.db.insert(table, { ...receipt, schoolId: f.schoolId, archivedGroup: true, auditEventId: audit._id });
+    }
+    return audit._id;
+  });
+  const result = await f.t.query(internal.functions.academic.demoPreflight.inspectDemoLinksInternal, {});
+  expect(result.blockers).toContain(`${table}: governance history requires review before reset`);
+  await expect(f.run()).rejects.toThrow("group branch governance history requires review");
+  expect(await f.t.run(ctx => ctx.db.get(auditEventId))).not.toBeNull();
+});
+
 test("foreign transfer blocks the reviewed inventory", async () => {
   const f = await fixture();
   const other = await f.t.run((ctx) => ctx.db.insert("schools", { name: "Other", slug: "other", createdAt: 1, updatedAt: 1 }));
