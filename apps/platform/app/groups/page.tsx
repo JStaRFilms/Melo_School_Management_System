@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
+
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
@@ -84,6 +86,7 @@ function GroupWorkbench() {
   const [schoolId, setSchoolId] = useState<Id<"schools">>();
   const [ownerUserId, setOwnerUserId] = useState<Id<"users">>();
   const [ownerId, setOwnerId] = useState<Id<"persons">>();
+  const { enabled: privacyEnabled } = useStreamPrivacy();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
@@ -167,7 +170,7 @@ function GroupWorkbench() {
       });
 
       setGroupId(result.groupId);
-      setMessage(`Successfully created group "${name}".`);
+      setMessage("School group created.");
       setName("");
       setSlug("");
       setSlugManuallyEdited(false);
@@ -198,7 +201,7 @@ function GroupWorkbench() {
         confirmation: selectedBranchToLink.slug,
       });
 
-      setMessage(`Linked "${formatBranchName(selectedBranchToLink)} (${selectedBranchToLink.slug})" to the group.`);
+      setMessage("School linked to the group.");
       setBranchToLinkId(undefined);
       setIsLinkingBranch(false);
     } catch (error) {
@@ -329,33 +332,21 @@ function GroupWorkbench() {
               directory.results.map((g) => {
                 const isSelected = groupId === g._id;
                 return (
-                  <button
-                    key={g._id}
-                    type="button"
-                    onClick={() => {
-                      setGroupId(g._id);
-                      setIsLinkingBranch(false);
-                      setMessage("");
-                      setFailed(false);
-                    }}
-                    className={`w-full text-left p-3 rounded-lg transition-all my-1 flex items-center justify-between ${
-                      isSelected
-                        ? "bg-ui-surface-subtle border border-ui-border shadow-xs"
-                        : "hover:bg-ui-surface-subtle border border-transparent"
-                    }`}
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-ui-fg">{g.name}</div>
-                      <div className="text-[11px] text-ui-fg-muted font-mono mt-0.5">
-                        {g.slug}
-                      </div>
+                  <div key={g._id} className={`relative my-1 flex items-center justify-between rounded-lg border p-3 transition-colors ${isSelected ? "border-ui-border bg-ui-surface-subtle shadow-xs" : "border-transparent hover:bg-ui-surface-subtle"}`}>
+                    <div className="min-w-0">
+                      <div id={`group-${g._id}`} className="text-xs font-bold text-ui-fg"><span className="relative z-10"><PlatformRedactable id={`${g._id}:group-list`} kind="name" value={g.name} /></span></div>
+                      <div className="mt-0.5 font-mono text-[11px] text-ui-fg-muted"><span className="relative z-10"><PlatformRedactable id={`${g._id}:group-list-slug`} kind="name" value={g.slug} /></span></div>
                     </div>
-                    <ChevronRight
-                      className={`w-4 h-4 transition-transform ${
-                        isSelected ? "text-ui-accent-fg translate-x-0.5" : "text-ui-fg-muted"
-                      }`}
-                    />
-                  </button>
+                    <ChevronRight aria-hidden="true" className={`size-4 shrink-0 transition-transform ${isSelected ? "translate-x-0.5 text-ui-accent-fg" : "text-ui-fg-muted"}`} />
+                    <button type="button" aria-label="Open school group" aria-describedby={`group-${g._id}`} aria-pressed={isSelected}
+                      className="absolute inset-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg"
+                      onClick={() => {
+                        setGroupId(g._id);
+                        setIsLinkingBranch(false);
+                        setMessage("");
+                        setFailed(false);
+                      }} />
+                  </div>
                 );
               })
             )}
@@ -384,14 +375,14 @@ function GroupWorkbench() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h2 className="text-xl font-bold text-ui-fg">
-                        {overview?.group.name ?? "Loading..."}
+                        {overview ? <PlatformRedactable id={`${overview.group._id}:group-details`} kind="name" value={overview.group.name} /> : "Loading…"}
                       </h2>
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-status-success-bg text-status-success-fg border border-status-success-border">
                         Active
                       </span>
                     </div>
                     <p className="text-xs font-mono text-ui-fg-muted mt-1">
-                      slug: {overview?.group.slug}
+                      {overview && <>Slug: <PlatformRedactable id={`${overview.group._id}:group-details-slug`} kind="name" value={overview.group.slug} /></>}
                     </p>
                   </div>
 
@@ -435,9 +426,9 @@ function GroupWorkbench() {
                         className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium"
                       >
                         <option value="">Choose an available school…</option>
-                        {availableUnlinkedSchools.map((s) => (
+                        {availableUnlinkedSchools.map((s, index) => (
                           <option key={s.schoolId} value={s.schoolId}>
-                            {formatBranchName(s)} ({s.slug})
+                            {privacyEnabled ? `School ${index + 1}` : `${formatBranchName(s)} (${s.slug})`}
                           </option>
                         ))}
                       </select>
@@ -494,10 +485,10 @@ function GroupWorkbench() {
                               <td className="px-4 py-3 font-semibold text-ui-fg">
                                 <div className="flex items-center gap-2">
                                   <School className="w-3.5 h-3.5 text-ui-fg-muted" />
-                                  <span>{formatBranchName(b, overview.branches)}</span>
+                                  <PlatformRedactable id={`${b.schoolId}:group-campus`} kind="name" value={formatBranchName(b, overview.branches)} />
                                 </div>
                               </td>
-                              <td className="px-4 py-3 font-mono text-ui-fg-muted">{b.slug}</td>
+                              <td className="px-4 py-3 font-mono text-ui-fg-muted"><PlatformRedactable id={`${b.schoolId}:group-campus-slug`} kind="name" value={b.slug} /></td>
                               <td className="px-4 py-3">
                                 {b.isHeadquarters ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-fg font-bold text-[10px] border border-status-warning-border">
@@ -564,7 +555,7 @@ function GroupWorkbench() {
               </div>
 
               <form onSubmit={handleCreateGroup} className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+                <PlatformPrivateFields label="group name and slug fields"><div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-bold text-ui-fg mb-1">
                       Group Name <span className="text-status-error-fg">*</span>
@@ -596,7 +587,7 @@ function GroupWorkbench() {
                       className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg font-mono focus:outline-none focus:ring-2 focus:ring-ui-accent-fg placeholder:text-ui-fg-muted"
                     />
                   </div>
-                </div>
+                </div></PlatformPrivateFields>
 
                 <div>
                   <label className="block text-xs font-bold text-ui-fg mb-1">
@@ -614,9 +605,9 @@ function GroupWorkbench() {
                     className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium"
                   >
                     <option value="">Select an active school to serve as Headquarters…</option>
-                    {availableUnlinkedSchools.map((s) => (
+                    {availableUnlinkedSchools.map((s, index) => (
                       <option key={s.schoolId} value={s.schoolId}>
-                        {formatBranchName(s)} ({s.slug})
+                        {privacyEnabled ? `School ${index + 1}` : `${formatBranchName(s)} (${s.slug})`}
                       </option>
                     ))}
                   </select>
@@ -649,9 +640,9 @@ function GroupWorkbench() {
                           ? "Loading eligible administrators…"
                           : "Choose an administrator from this school…"}
                       </option>
-                      {candidates?.map((candidate) => (
+                      {candidates?.map((candidate, index) => (
                         <option key={candidate.userId} value={candidate.userId}>
-                          {candidate.name}
+                          {privacyEnabled ? `Administrator ${index + 1}` : candidate.name}
                         </option>
                       ))}
                     </select>
@@ -714,8 +705,8 @@ function GroupWorkbench() {
                   <div className="p-3.5 rounded-lg bg-ui-surface-subtle border border-ui-border text-xs text-ui-accent-fg flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-ui-accent-fg shrink-0" />
                     <span>
-                      Ready to establish <strong>{name || "Group"}</strong> with{" "}
-                      <strong>{formatBranchName(selectedHeadquartersSchool)} ({selectedHeadquartersSchool.slug})</strong> as Headquarters.
+                      Ready to establish <strong>{name ? <PlatformRedactable id="group-draft-review" kind="name" value={name} /> : "Group"}</strong> with{" "}
+                      <strong><PlatformRedactable id={`${selectedHeadquartersSchool.schoolId}:group-hq-review`} kind="name" value={`${formatBranchName(selectedHeadquartersSchool)} (${selectedHeadquartersSchool.slug})`} /></strong> as Headquarters.
                     </span>
                   </div>
                 )}

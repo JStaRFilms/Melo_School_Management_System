@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { render } from "./render-with-privacy";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -52,7 +53,7 @@ it("exposes the three workspaces before selecting a school and searches only loa
   fireEvent.click(dialog.getByRole("button", { name: "Load more schools" }));
   expect(mocks.loadSchools).toHaveBeenCalledWith(25);
   fireEvent.change(search, { target: { value: "juniper" } });
-  const result = dialog.getByRole("button", { name: /Juniper Steps/ });
+  const result = dialog.getByRole("button", { name: "Select school", description: "Juniper Steps" });
   result.focus();
   fireEvent.click(result);
   expect(chooser).not.toBeInTheDocument();
@@ -88,7 +89,7 @@ it("moves focus from the disappearing recent-school row to the selected school",
     { schoolId, schoolName: "Juniper Steps", periodLabel: "Term 1", activeMode: "live", routingMode: "mode_b_split", netBalanceOwedKobo: 0 },
   ] } : undefined);
   render(<CommercialPage />);
-  const row = screen.getByRole("button", { name: /Juniper Steps.*Term 1/ });
+  const row = screen.getByRole("button", { name: "Open school balance", description: /Juniper Steps.*Term 1/ });
   row.focus();
   expect(row).toHaveFocus();
   fireEvent.click(row);

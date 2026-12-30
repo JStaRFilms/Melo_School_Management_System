@@ -11,6 +11,7 @@ import { ConnectionIndicator, ThemeToggle, useThemePreference, WorkspaceDialog, 
 import { useAuth } from "@/AuthProvider";
 import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformRedactable, StreamPrivacyToggle } from "@/StreamPrivacy";
 
 const destinations = [
   { href: "/schools", label: "Schools", icon: School },
@@ -51,7 +52,8 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
     </div>;
   }
 
-  const userLabel = session?.user?.name ?? session?.user?.email ?? "Super Admin";
+  const user = session?.user;
+  const userLabel = user?.name || user?.email;
   const closeMenu = () => setMenuAt(undefined);
   const links = (inMenu: boolean) => destinations.map(({ href, label, icon: Icon }) => {
     const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -75,7 +77,7 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
         <nav className="hidden items-center gap-1 xl:flex" aria-label="Platform navigation">{links(false)}</nav>
         <div className="flex shrink-0 items-center gap-2">
           {configured && <PlatformConnection />}
-          <div className="hidden items-center gap-2 xl:flex"><ThemeToggle preference={preference} onChange={onChange} />{accountActions}</div>
+          <div className="hidden items-center gap-2 xl:flex"><ThemeToggle preference={preference} onChange={onChange} /><StreamPrivacyToggle />{accountActions}</div>
           <button className={`${workspaceControlClass} shrink-0 xl:hidden`} type="button" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuAt(pathname)}><Menu className="size-4" aria-hidden="true" /> Platform menu</button>
         </div>
       </div>
@@ -84,8 +86,8 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
       <nav className="grid gap-1" aria-label="Platform navigation">{links(true)}</nav>
       <Link href="/schools/create" className={`${workspaceControlClass} my-4`} onClick={closeMenu}><Plus className="size-4" aria-hidden="true" /> New school</Link>
       <section className="space-y-2 border-t border-ui-border pt-3" aria-label="Account">
-        <p className="font-extrabold">Account</p><p className="text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{userLabel}</p>
-        <div className="flex flex-wrap gap-2"><ThemeToggle preference={preference} onChange={onChange} placement="above-start" />{accountActions}</div>
+        <p className="font-extrabold">Account</p><p className="text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{userLabel ? <PlatformRedactable id="platform-account" kind={userLabel.includes("@") ? "email" : "name"} value={userLabel} /> : "Super Admin"}</p>
+        <div className="flex flex-wrap gap-2"><ThemeToggle preference={preference} onChange={onChange} placement="above-start" /><StreamPrivacyToggle />{accountActions}</div>
       </section>
     </WorkspaceDialog></div>}
     {pageOwnsMain ? children : <main className="mx-auto w-full max-w-7xl px-4 py-6 pb-12 sm:px-8 sm:py-8 lg:px-12">{children}</main>}

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import {
   SlidersHorizontal,
   KeyRound,
@@ -93,11 +94,15 @@ function formatDate(timestamp: number): string {
   });
 }
 
+function directoryName(school: SchoolItem) { return school.branchLabel ? `${school.name} — ${school.branchLabel}` : school.name; }
+
 type OpenSite = (school: SchoolItem, trigger: HTMLButtonElement) => void;
 
 function SchoolSiteButton({ school, onOpenSite }: { school: SchoolItem; onOpenSite: OpenSite }) {
+  const { isRedacted } = useStreamPrivacy();
+  const name = directoryName(school);
   return <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog"
-    aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}
+    aria-label={isRedacted(`name:${school._id}:directory`, name) ? undefined : `Site & domains for ${name}`}
     onClick={event => onOpenSite(school, event.currentTarget)}>Site &amp; domains</button>;
 }
 
@@ -150,7 +155,7 @@ function SchoolsTable({
             return (
               <tr key={school._id} className="hover:bg-ui-surface-subtle transition-colors">
                 <td className="px-5 py-4">
-                  <div className="break-words font-bold text-sm text-ui-fg leading-snug">{school.name}{school.branchLabel && ` — ${school.branchLabel}`}</div>
+                  <div className="break-words font-bold text-sm text-ui-fg leading-snug"><PlatformRedactable id={`${school._id}:directory`} kind="name" value={directoryName(school)} /></div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3">
                     <SchoolSiteButton school={school} onOpenSite={onOpenSite} />
                     <button type="button" className="min-h-8 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
@@ -158,7 +163,7 @@ function SchoolsTable({
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
                   <span className="inline-block rounded-md bg-ui-surface-subtle px-2 py-0.5 text-xs font-mono font-medium text-ui-fg-muted border border-ui-border">
-                    {school.slug}
+                    <PlatformRedactable id={`${school._id}:directory-slug`} kind="name" value={school.slug} />
                   </span>
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
@@ -185,8 +190,8 @@ function SchoolsTable({
                 <td className="px-4 py-4">
                   {school.adminEmail ? (
                     <div className="text-xs space-y-0.5">
-                      <div className="font-bold text-ui-fg leading-tight">{school.adminName || "Admin User"}</div>
-                      <div className="text-ui-fg-muted font-mono text-[11px]">{school.adminEmail}</div>
+                      <div className="font-bold text-ui-fg leading-tight">{school.adminName ? <PlatformRedactable id={`${school._id}:directory-admin`} kind="name" value={school.adminName} /> : "Admin User"}</div>
+                      <div className="text-ui-fg-muted font-mono text-[11px]"><PlatformRedactable id={`${school._id}:directory-admin`} kind="email" value={school.adminEmail} /></div>
                     </div>
                   ) : (
                     <span className="text-xs italic text-ui-fg-muted">Unassigned</span>
@@ -308,6 +313,7 @@ function SchoolsCards({
   onEditBranchLabel: (school: SchoolItem) => void;
   onOpenSite: OpenSite;
 }) {
+  const { isRedacted } = useStreamPrivacy();
   const [cardsRef] = useAutoAnimate<HTMLDivElement>({
     duration: 200,
     easing: "ease-out",
@@ -328,17 +334,17 @@ function SchoolsCards({
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0 flex-1">
                 <Avatar
-                  name={school.name}
+                  name={isRedacted(`name:${school._id}:directory`, directoryName(school)) ? undefined : school.name}
                   density="md"
                   fallback="SC"
                   className="shrink-0 bg-ui-surface-subtle text-ui-fg font-bold border border-ui-border shadow-2xs"
                 />
                 <div className="min-w-0 flex-1">
-                  <h3 className="break-words font-bold text-ui-fg text-sm leading-snug">{school.name}{school.branchLabel && ` — ${school.branchLabel}`}</h3>
+                  <h3 className="break-words font-bold text-ui-fg text-sm leading-snug"><PlatformRedactable id={`${school._id}:directory`} kind="name" value={directoryName(school)} /></h3>
                   <button type="button" className="min-h-11 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
                     <span className="rounded bg-ui-surface-subtle px-1.5 py-0.5 text-[10px] font-mono text-ui-fg-muted border border-ui-border truncate max-w-[160px]">
-                      {school.slug}
+                      <PlatformRedactable id={`${school._id}:directory-slug`} kind="name" value={school.slug} />
                     </span>
                     <span className="text-[11px] text-ui-fg-muted font-medium">
                       {formatDate(school.createdAt)}
@@ -380,8 +386,8 @@ function SchoolsCards({
                 <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Admin</span>
                 {school.adminEmail ? (
                   <div className="text-right truncate">
-                    <span className="font-bold text-ui-fg block truncate">{school.adminName || "Admin User"}</span>
-                    <span className="text-[10px] text-ui-fg-muted font-mono block truncate">{school.adminEmail}</span>
+                    <span className="font-bold text-ui-fg block truncate">{school.adminName ? <PlatformRedactable id={`${school._id}:directory-admin`} kind="name" value={school.adminName} /> : "Admin User"}</span>
+                    <span className="text-[10px] text-ui-fg-muted font-mono block truncate"><PlatformRedactable id={`${school._id}:directory-admin`} kind="email" value={school.adminEmail} /></span>
                   </div>
                 ) : (
                   <span className="text-ui-fg-muted italic">Unassigned</span>
@@ -555,7 +561,7 @@ function StatusConfirmModal({
     <PlatformSheet
       labelledBy="school-status-title"
       title={isSuspending ? "Suspend School Tenant?" : "Reactivate School Tenant?"}
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:status-dialog`} kind="name" value={school.name} />}
       closeLabel="Close school status dialog"
       dismissDisabled={isProcessing}
       onClose={onClose}
@@ -670,7 +676,7 @@ function SchoolsListPageWithConvex() {
       appToast.success(
         nextStatus === "suspended" ? "School suspended" : "School reactivated",
         {
-          description: `${statusModalSchool.name} is now ${nextStatus}.`,
+          description: `The school is now ${nextStatus}.`,
         }
       );
       setStatusModalSchool(null);
@@ -694,7 +700,7 @@ function SchoolsListPageWithConvex() {
   return (
     <>
       <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,1fr)]">
-        <label className="grid min-w-0 gap-1 text-sm font-bold">
+        <div><PlatformPrivateFields label="school search"><label className="grid min-w-0 gap-1 text-sm font-bold">
           Search schools
           <span className="relative">
             <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ui-fg-muted" />
@@ -706,7 +712,7 @@ function SchoolsListPageWithConvex() {
               className={`${workspaceInputClass} pl-9 max-sm:text-base`}
             />
           </span>
-        </label>
+        </label></PlatformPrivateFields></div>
 
         <label className="grid min-w-0 gap-1 text-sm font-bold">
           Tenant status
