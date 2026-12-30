@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import {
@@ -192,7 +194,7 @@ export function ManageFeaturesModal({
       } as never);
 
       appToast.success("Module access updated", {
-        description: `${school.name} now has the selected module access.`,
+        description: "The school now has the selected module access.",
       });
       onClose();
     } catch (error) {
@@ -208,7 +210,7 @@ export function ManageFeaturesModal({
     <PlatformSheet
       labelledBy="module-settings-title"
       title="Module access"
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:features-dialog`} kind="name" value={school.name} />}
       closeLabel="Close module settings"
       dismissDisabled={isSaving}
       onClose={onClose}
@@ -243,7 +245,7 @@ export function ManageFeaturesModal({
       }
     >
       <p className="mb-4 text-xs leading-5 text-ui-fg-muted">
-        Choose the optional products available to <span className="font-semibold text-ui-fg">{school.name}</span>. Staff permissions still control what each person can do.
+        Choose the optional products available to this school. Staff permissions still control what each person can do.
       </p>
           <section aria-labelledby="included-title" className="rounded-xl border border-ui-border bg-ui-surface-subtle">
             <div className="flex items-center gap-3 border-b border-ui-border px-4 py-3">

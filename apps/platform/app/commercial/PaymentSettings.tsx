@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformPrivateFields, PlatformRedactable } from "@/StreamPrivacy";
+
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
@@ -19,7 +21,7 @@ export function PaymentSettings({ schoolId, schoolName, onClose }: {
 }) {
   const routing = useQuery(split.getSchoolCommercialRouting, { schoolId });
   const [pending, setPending] = useState(false);
-  return <WorkspaceDialog title="School payment settings" description={schoolName} placement="right" wide onClose={onClose} closeDisabled={pending}>
+  return <WorkspaceDialog title="School payment settings" description={<PlatformRedactable id={`${schoolId}:payment-settings`} kind="name" value={schoolName} />} placement="right" wide onClose={onClose} closeDisabled={pending}>
     {!routing ? <p role="status">Loading payment settings…</p> : <SettingsForm routing={routing} pending={pending} setPending={setPending} onClose={onClose} />}
   </WorkspaceDialog>;
 }
@@ -32,6 +34,7 @@ function SettingsForm({ routing, pending, setPending, onClose }: {
 }) {
   const save = useMutation(split.updateSchoolCommercialRouting);
   const [confirmation, setConfirmation] = useState("");
+  const [accountName, setAccountName] = useState(routing.meloBankDetails?.accountName ?? "");
   const [error, setError] = useState("");
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -40,7 +43,7 @@ function SettingsForm({ routing, pending, setPending, onClose }: {
     const form = new FormData(event.currentTarget);
     const bankName = String(form.get("bankName")).trim();
     const accountNumber = String(form.get("accountNumber")).trim();
-    const accountName = String(form.get("accountName")).trim();
+    const trimmedAccountName = accountName.trim();
     const note = String(form.get("note")).trim();
     setError("");
     setPending(true);
@@ -53,7 +56,7 @@ function SettingsForm({ routing, pending, setPending, onClose }: {
         convenienceFeeBps: Math.round(Number(form.get("feePercent")) * 100),
         convenienceFeeCapKobo: Math.round(Number(form.get("feeCap")) * 100),
         allowPartialPayments: form.has("allowPartial"),
-        meloBankDetails: bankName && accountNumber && accountName ? { bankName, accountNumber, accountName, ...(note ? { note } : {}) } : null,
+        meloBankDetails: bankName && accountNumber && trimmedAccountName ? { bankName, accountNumber, accountName: trimmedAccountName, ...(note ? { note } : {}) } : null,
         confirmation,
       });
       appToast.success("Payment settings saved");
@@ -89,7 +92,7 @@ function SettingsForm({ routing, pending, setPending, onClose }: {
       <p className="text-sm text-ui-fg-muted sm:col-span-2">These optional details appear on the school&apos;s statement. If any of the first three fields are blank, the saved transfer instructions are removed.</p>
       <label className={label}>Bank name<input className={workspaceInputClass} name="bankName" defaultValue={routing.meloBankDetails?.bankName} /></label>
       <label className={label}>Account number<input className={workspaceInputClass} name="accountNumber" defaultValue={routing.meloBankDetails?.accountNumber} /></label>
-      <label className={label}>Account name<input className={workspaceInputClass} name="accountName" defaultValue={routing.meloBankDetails?.accountName} /></label>
+      <PlatformPrivateFields label="account name field"><label className={label}>Account name<input className={workspaceInputClass} value={accountName} onChange={event => setAccountName(event.target.value)} /></label></PlatformPrivateFields>
       <label className={label}>Transfer note<input className={workspaceInputClass} name="note" defaultValue={routing.meloBankDetails?.note} /></label>
     </fieldset>
     <label className={label}>Type CONFIRM to save<input className={workspaceInputClass} value={confirmation} onChange={event => setConfirmation(event.target.value)} required /></label>

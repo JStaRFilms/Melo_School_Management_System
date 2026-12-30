@@ -15,6 +15,14 @@ export const waitlistStatus = v.union(
 export const procurementDecision = v.union(v.literal("approved"), v.literal("rejected"));
 
 export const v2AdmissionsOps = {
+  admissionsRevealLeases: defineTable({
+    schoolId: v.id("schools"),
+    auditId: v.id("admissionsAuditEvents"),
+    expiresAt: v.number(),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_audit", ["auditId"]),
+
   classSeatCapacities: defineTable({
     ...capacityScope,
     termId: v.optional(v.id("academicTerms")),

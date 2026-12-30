@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -446,7 +448,7 @@ export default function PlatformServicesPage() {
                       return (
                         <tr key={campaign.campaignId} className="hover:bg-ui-surface-subtle">
                           <td className="px-5 py-3.5 font-semibold text-ui-fg">
-                            {campaign.schoolName ?? "Deleted school"}
+                            {campaign.schoolName ? <PlatformRedactable id={`${campaign.campaignId}:service-campaign`} kind="name" value={campaign.schoolName} /> : "Deleted school"}
                           </td>
                           <td className="px-4 py-3.5">
                             <span
@@ -548,7 +550,7 @@ export default function PlatformServicesPage() {
                     <li key={row.schoolId} className="px-5 py-3.5 space-y-1.5">
                       <div className="flex items-center justify-between gap-3 text-sm">
                         <span className="font-semibold text-ui-fg">
-                          {row.schoolName ?? "Deleted school"}
+                          {row.schoolName ? <PlatformRedactable id={`${row.schoolId}:service-delivery`} kind="name" value={row.schoolName} /> : "Deleted school"}
                         </span>
                         <span className="font-mono text-xs font-bold text-ui-fg">
                           {row.sentCount} {row.sentCount === 1 ? "email" : "emails"}

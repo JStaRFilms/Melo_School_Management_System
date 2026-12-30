@@ -17,6 +17,7 @@ interface FeePlanListProps {
   onDuplicatePlan?: (planId: string) => boolean;
   duplicateBlockReason?: string;
   onApplyPlan?: (planId: string) => void;
+  onBillStudent?: (planId: string) => void;
   onArchivePlan?: (planId: string) => Promise<boolean>;
   onRestorePlan?: (planId: string) => Promise<boolean>;
   onDeletePlan?: (planId: string, expectedName: string) => Promise<boolean>;
@@ -40,6 +41,7 @@ export function FeePlanList({
   onDuplicatePlan,
   duplicateBlockReason,
   onApplyPlan,
+  onBillStudent,
   onArchivePlan,
   onRestorePlan,
   onDeletePlan,
@@ -103,7 +105,7 @@ export function FeePlanList({
 
   return (
     <>
-      <WorkspacePanel compact title="Fee plans" description="Apply a plan to a class only when you are ready to issue invoices.">
+      <WorkspacePanel compact title="Fee plans" description="Use a fee plan to bill one student or a whole class.">
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-ui-border px-3.5 py-1.5">
           <div className="flex flex-wrap gap-1">
             <button type="button" aria-pressed={view === "active"} className={view === "active" ? workspacePrimaryClass : workspaceControlClass} onClick={() => setView("active")}>Active</button>
@@ -124,6 +126,7 @@ export function FeePlanList({
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setSelectedPlan(plan)}>Details</button>
+              {plan.isActive && onBillStudent && <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => onBillStudent(plan._id)}>Bill one student</button>}
               {plan.isActive && onApplyPlan && <button type="button" className={workspacePrimaryClass} onClick={() => onApplyPlan(plan._id)}>Bulk invoice a class</button>}
             </div>
           </li>)}

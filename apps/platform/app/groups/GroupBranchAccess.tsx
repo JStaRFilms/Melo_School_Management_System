@@ -6,6 +6,7 @@ import { api } from "../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../packages/convex/_generated/dataModel";
 import { GroupBranchAccessManager } from "@school/shared/group-branch-access";
 import { getErrorMessage } from "@school/shared/toast";
+import { PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 
 const groups = api.functions.academic.groups;
 
@@ -26,6 +27,7 @@ export default function GroupBranchAccess({
   groupSlug: string;
   branches: Branch[];
 }) {
+  const { enabled } = useStreamPrivacy();
   const [sourceSchoolId, setSourceSchoolId] = useState<Id<"schools">>();
   const [targetSchoolId, setTargetSchoolId] = useState<Id<"schools">>();
   const [pending, setPending] = useState(false);
@@ -55,6 +57,8 @@ export default function GroupBranchAccess({
   return (
     <GroupBranchAccessManager
       groupSlug={groupSlug}
+      hideOptionIdentities={enabled}
+      renderIdentity={(id, value, kind = "name") => <PlatformRedactable id={`${groupId}:${id}`} value={value} kind={kind} />}
       branches={branches}
       candidates={candidates.results}
       roleTemplates={roleTemplates ?? []}

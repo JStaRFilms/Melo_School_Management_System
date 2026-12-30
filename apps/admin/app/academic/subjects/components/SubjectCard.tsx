@@ -1,92 +1,32 @@
-"use client";
-
-import { AdminSurface } from "@/components/ui/AdminSurface";
-import { Avatar } from "@school/shared";
 import type { SubjectRecord } from "@/types";
-import { Archive } from "lucide-react";
+import { StatusBadge, workspaceControlClass, workspaceDangerTextClass } from "@school/ui";
 
 interface SubjectCardProps {
   subject: SubjectRecord;
-  isSelected?: boolean;
+  isSelected: boolean;
   onSelect: () => void;
   onArchive: () => void;
 }
 
-export function SubjectCard({
-  subject,
-  isSelected,
-  onSelect,
-  onArchive,
-}: SubjectCardProps) {
-  return (
-    <AdminSurface
-      id={`subject-${subject._id}`}
-      as="article"
-      intensity={isSelected ? "high" : "medium"}
-      rounded="lg"
-      className={`relative p-3.5 transition-all duration-300 cursor-pointer group ${
-        isSelected ? "ring-2 ring-ui-accent-fg shadow-md" : "hover:border-ui-border hover:shadow-md"
-      }`}
-      onClick={onSelect}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Avatar
-            name={subject.name}
-            density="md"
-            fallback=""
-            roundedClass="rounded-lg"
-            className={`text-xs font-bold transition-colors ${
-              isSelected ? "bg-ui-accent text-ui-accent-contrast shadow-sm" : "bg-ui-surface-subtle text-ui-fg-muted group-hover:bg-ui-surface-subtle"
-            }`}
-          />
-          <div className="min-w-0 space-y-0 text-left">
-            <h4 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold tracking-tight text-ui-fg truncate">
-              {subject.name}
-            </h4>
-            <div className="flex flex-col">
-               <p className="text-[11px] font-bold text-ui-fg-muted uppercase tracking-widest truncate">
-                {subject.code}
-              </p>
-            </div>
-          </div>
-        </div>
-        
-        <div className="hidden shrink-0 text-right sm:block">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
-            Added on
-          </p>
-          <p className="font-[family-name:var(--melo-font-ui)] text-[11px] font-bold text-ui-fg-muted">
-            {new Date(subject.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
-          </p>
-        </div>
-      </div>
+export function SubjectCard({ subject, isSelected, onSelect, onArchive }: SubjectCardProps) {
+  const added = new Date(subject.createdAt);
 
-      <div className="mt-2.5 flex items-center gap-3 border-t border-ui-border pt-2.5">
-        <div className="flex-1 min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
-            Status
-          </p>
-          <div className="mt-0.5 flex flex-wrap gap-1">
-            {/* Archived subjects are filtered out upstream by listSubjects(), so this view only renders active records. */}
-            <span className="inline-flex h-5 items-center px-1.5 rounded-md bg-status-success-bg border border-status-success-border text-[9px] font-bold uppercase tracking-widest text-status-success-fg">
-              Active
-            </span>
-          </div>
-        </div>
-        
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onArchive();
-          }}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-status-error-border bg-ui-surface px-2 text-[10px] font-bold uppercase tracking-widest text-status-error-fg transition-all hover:bg-status-error-bg"
-        >
-          <Archive className="h-3 w-3 opacity-60" />
-          Archive
-        </button>
+  return (
+    <article className={`flex min-w-0 flex-col gap-3 rounded-lg border p-3 ${isSelected ? "border-ui-accent-fg bg-ui-surface-subtle" : "border-ui-border bg-ui-surface"}`}>
+      <h3 className="text-sm font-extrabold leading-snug text-ui-fg [overflow-wrap:anywhere]">{subject.name}</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="min-w-0 rounded-md border border-ui-border bg-ui-surface-subtle px-2 py-1 font-mono text-xs font-semibold text-ui-fg-muted [overflow-wrap:anywhere]">{subject.code}</code>
+        <StatusBadge label="Active" tone="success" />
       </div>
-    </AdminSurface>
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-2 border-t border-ui-border pt-1.5">
+        <p className="text-xs text-ui-fg-muted">
+          Added <time dateTime={added.toISOString()}>{added.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</time>
+        </p>
+        <div className="flex gap-1">
+          <button type="button" className={workspaceControlClass} aria-label={`Edit ${subject.name}`} onClick={onSelect}>Edit</button>
+          <button type="button" className={workspaceDangerTextClass} aria-label={`Archive ${subject.name}`} onClick={onArchive}>Archive</button>
+        </div>
+      </footer>
+    </article>
   );
 }
