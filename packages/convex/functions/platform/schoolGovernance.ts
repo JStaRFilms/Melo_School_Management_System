@@ -91,6 +91,24 @@ export async function applyStandaloneGovernance(
   });
 }
 
+async function currentGovernanceAuthority(
+  ctx: QueryCtx,
+  member: Doc<"branchMemberships">,
+): Promise<Selection["startingAuthority"] | null> {
+  if ((await proprietorRoleAssignments(ctx, member)).length > 0) return "proprietor";
+  if (!member.permissionsManagedAt) return null;
+
+  const { roles, grants, restrictions } = await permissionRows(ctx, member._id);
+  if (!grants.some(row => normalizeCapability(row.capability) === managePermissions) ||
+    restrictions.some(row => normalizeCapability(row.capability) === managePermissions)) return null;
+
+  const roleCodes = await Promise.all(roles.map(async row => {
+    const template = await ctx.db.get(row.roleTemplateId);
+    return template?.code ?? row.roleTemplateKey;
+  }));
+  return primaryAdminRoles.every(code => roleCodes.includes(code)) ? "primary_admin" : null;
+}
+
 export const getSchoolGovernanceStaff = query({
   args: { schoolId: v.id("schools"), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { schoolId, cursor }) => {
@@ -106,7 +124,16 @@ export const getSchoolGovernanceStaff = query({
     return {
       groupManaged,
       active: school.status !== "pending" && school.status !== "suspended",
-      staff: page.page.map(({ _id, name, email, role }) => ({ _id, name, email, administrator: role === "admin" })),
+      staff: await Promise.all(page.page.map(async user => {
+        const { _id, name, email, role } = user;
+        const administrator = role === "admin";
+        const member = administrator ? await activeStaffMembership(ctx, user) : null;
+        return {
+          _id, name, email, administrator,
+          currentAuthority: member ? await currentGovernanceAuthority(ctx, member) : null,
+          displayTitle: member?.displayTitle ?? null,
+        };
+      })),
       nextCursor: page.isDone ? null : page.continueCursor,
     };
   },
