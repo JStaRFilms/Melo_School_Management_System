@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { usePaginatedQuery, useQueries } from "convex/react";
+import { useMemo, useState } from "react";
+import { usePaginatedQuery, useQueries, type RequestForQueries } from "convex/react";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
@@ -102,9 +102,12 @@ function GroupWorkspace({ groupId, onArchived }: { groupId: Id<"schoolGroups">; 
   const [unlinking, setUnlinking] = useState<{ campus: Campus; overview: GroupOverview }>();
   // An archive can invalidate the reactive overview before the unlink receipt is delivered.
   // Keep the review and its retry state mounted against the original campus snapshot.
-  const { overview: liveOverview }: { overview?: GroupOverview | Error } = useQueries(
-    unlinking ? {} : { overview: { query: groups.getGroupOverview, args: { groupId } } },
+  const overviewPaused = Boolean(unlinking);
+  const requests = useMemo(
+    (): RequestForQueries => overviewPaused ? {} : { overview: { query: groups.getGroupOverview, args: { groupId } } },
+    [groupId, overviewPaused],
   );
+  const { overview: liveOverview }: { overview?: GroupOverview | Error } = useQueries(requests);
   const overview = unlinking?.overview ?? liveOverview;
   if (overview instanceof Error) return <GroupError message={getErrorMessage(overview)} />;
   if (!overview) return <p role="status" className="text-sm text-ui-fg-muted">Loading group campuses…</p>;

@@ -11,6 +11,7 @@ import {
   type QueryCtx,
 } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
+import { ensureSchoolLeadAdminRecord } from "./adminLeadershipHelpers";
 import { recordAuditEventHelper } from "./audit";
 import { assertStaffActive, recordStaffServiceEvent } from "./staffServiceHistory";
 import { resolveActiveMembership, resolveLegacyViewer } from "./auth";
@@ -1557,7 +1558,7 @@ export const createGroupBranch = mutation({
       : factoryAuthority === "primary_admin" ? factoryAuthority
       : factoryAuthority ? await ensureFactoryRoleTemplateForAssignment(ctx, factoryAuthority) : null;
     const branch = await writeGroupBranch(ctx, review);
-    const membershipId = await joinNewGroupBranch(ctx, {
+    const { membershipId } = await joinNewGroupBranch(ctx, {
       schoolId: branch.schoolId, personId, authId: user.authId, authTokenIdentifier,
       names: resolveStoredUserNameFields({ fallbackName: user.name, fallbackFirstName: user.firstName, fallbackMiddleName: user.middleName, fallbackLastName: user.lastName }),
       email: person.email, phone: user.phone, role, displayTitle, isDefaultBranch: false,
@@ -1618,13 +1619,16 @@ export const createGroupBranchWithProvisionedAdminInternal = internalMutation({
       authTokenIdentifier, identityReconciliationState: "resolved", email: admin.email, ...admin.names,
       status: "active", primarySchoolId: branch.schoolId, createdAt: now, updatedAt: now,
     });
-    const membershipId = await joinNewGroupBranch(ctx, {
+    const { membershipId, userId } = await joinNewGroupBranch(ctx, {
       schoolId: branch.schoolId, personId, authId: args.authId, authTokenIdentifier,
       names: admin.names, email: admin.email, role: "admin", displayTitle: admin.displayTitle,
       isDefaultBranch: true, reason: "Initial group branch admin joining",
     });
     const authority = admin.startingAuthority === "primary_admin" ? "primary_admin" : await ensureFactoryRoleTemplateForAssignment(ctx, "principal");
     await assignInitialOperationalRole(ctx, membershipId, authority, admin.displayTitle);
+    await ensureSchoolLeadAdminRecord(ctx, {
+      schoolId: branch.schoolId, leadAdminUserId: userId, updatedBy: userId,
+    });
     await finishGroupBranchCreation(ctx, branch, review.group, operator,
       `Assigned new staff membership ${membershipId} as ${admin.startingAuthority}.`, request?.receipt, args.authId);
     return { ...branch, unusedProvisionedAuthAccount: false };
@@ -1644,7 +1648,7 @@ export const createGroupBranchWithNewAdmin = action({
     let authId: string;
     try {
       authId = await provisionSchoolAdminAuthUser(ctx, {
-        adminEmail: email, adminName: names.name, adminPassword: temporaryPassword, requireNewAccount: true,
+        adminEmail: email, adminName: names.name, adminPassword: temporaryPassword,
       });
     } catch (error) {
       // A concurrent retry may have committed between preflight and the auth lookup.

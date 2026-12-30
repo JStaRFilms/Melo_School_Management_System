@@ -1,4 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import type { RequestForQueries } from "convex/react";
 import { render } from "./render-with-privacy";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +18,13 @@ vi.mock("convex/react", () => {
   const client = { query: mocks.preview };
   return {
     useConvex: () => client,
-    useQueries: (requests: { overview?: { query: FunctionReference<"query">; args: unknown } }) =>
-      requests.overview && endpoint(requests.overview.query) === "getGroupOverview" ? { overview: mocks.overview(requests.overview.args) } : {},
+    useQueries(requests: RequestForQueries) {
+      // Match Convex's render-phase subscription update when the request map changes.
+      const [previous, setPrevious] = useState(requests);
+      if (previous !== requests) setPrevious(requests);
+      return requests.overview && endpoint(requests.overview.query) === "getGroupOverview"
+        ? { overview: mocks.overview(requests.overview.args) } : {};
+    },
     useQuery: (ref: FunctionReference<"query">, args: unknown) =>
       endpoint(ref) === "listProprietorCandidates" && args !== "skip" ? mocks.proprietorCandidates(args) : undefined,
     usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown, options: unknown) => {

@@ -692,48 +692,6 @@ export const assignSchoolAdminInternal = internalMutation({
   },
 });
 
-export const inspectProvisioningEmailInternal = internalQuery({
-  args: {
-    email: v.string(),
-    authId: v.string(),
-  },
-  returns: v.object({
-    schoolUserExists: v.boolean(),
-    platformAdminExists: v.boolean(),
-    canonicalPersonExists: v.boolean(),
-  }),
-  handler: async (ctx, args) => {
-    const normalizedEmail = args.email.trim().toLowerCase();
-
-    const [existingSchoolUser, existingPlatformAdmin, personByEmail, personByToken] =
-      await Promise.all([
-        ctx.db
-          .query("users")
-          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-          .first(),
-        ctx.db
-          .query("platformAdmins")
-          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-          .unique(),
-        ctx.db
-          .query("persons")
-          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-          .first(),
-        ctx.db
-          .query("persons")
-          .withIndex("by_token_identifier", (q) =>
-            q.eq("authTokenIdentifier", `${getBetterAuthIssuer()}|${args.authId}`),
-          )
-          .first(),
-      ]);
-    return {
-      schoolUserExists: Boolean(existingSchoolUser),
-      platformAdminExists: Boolean(existingPlatformAdmin),
-      canonicalPersonExists: Boolean(personByEmail || personByToken),
-    };
-  },
-});
-
 export const inspectProvisioningAuthIdInternal = internalQuery({
   args: {
     authId: v.string(),

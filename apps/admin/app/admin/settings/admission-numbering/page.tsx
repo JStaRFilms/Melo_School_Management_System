@@ -183,7 +183,9 @@ export default function AdmissionNumberingPage() {
 
   const isSequenceMovedBackwards = value.currentSequence < minSequenceAllowed;
 
-  const sessionYear = String(data.sessionYear ?? "2026");
+  const previewYear = String(
+    value.resetFrequency === "calendar" ? new Date().getUTCFullYear() : (data.sessionYear ?? "2026"),
+  );
   const sequence = String(value.currentSequence);
   const sequenceWidth = Number(value.pattern.match(/\{SEQ:([1-9])\}/)?.[1] ?? 4);
   const preview = value.pattern
@@ -191,7 +193,7 @@ export default function AdmissionNumberingPage() {
     .replaceAll("{CAMPUS}", value.campusCode || "MAIN")
     .replaceAll("{LEVEL}", "PRI")
     .replace(/\{YEAR(?::([1-4]))?\}/g, (_, width: string | undefined) =>
-      width ? sessionYear.slice(-Number(width)).padStart(Number(width), "0") : sessionYear,
+      width ? previewYear.slice(-Number(width)).padStart(Number(width), "0") : previewYear,
     )
     .replace(/\{SEQ:([1-9])\}/g, (_, width: string) =>
       sequence.padStart(Number(width), "0"),

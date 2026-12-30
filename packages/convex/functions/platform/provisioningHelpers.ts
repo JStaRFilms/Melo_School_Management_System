@@ -34,30 +34,6 @@ function formatUnknownErrorMessage(error: unknown) {
   return "Unknown auth error";
 }
 
-async function cleanupOrphanedBetterAuthUser(
-  ctx: ActionCtx,
-  existingAuth: ExistingAuthLookup | null
-) {
-  if (!existingAuth?.user?.id) {
-    return false;
-  }
-
-  const auth = createAuth(ctx);
-  const authContext = await auth.$context;
-
-  await authContext.internalAdapter.deleteSessions(existingAuth.user.id);
-
-  for (const account of existingAuth.accounts ?? []) {
-    if (!account?.id) {
-      continue;
-    }
-    await authContext.internalAdapter.deleteAccount(account.id);
-  }
-
-  await authContext.internalAdapter.deleteUser(existingAuth.user.id);
-  return true;
-}
-
 export async function cleanupProvisionedSchoolAdminAuthUser(
   ctx: ActionCtx,
   args: { authId: string; adminEmail: string },
@@ -73,7 +49,11 @@ export async function cleanupProvisionedSchoolAdminAuthUser(
   if (!existingAuth?.user?.id) return "already_absent";
   if (existingAuth.user.id !== args.authId) return "email_conflict";
 
-  await cleanupOrphanedBetterAuthUser(ctx, existingAuth);
+  await authContext.internalAdapter.deleteSessions(args.authId);
+  for (const account of existingAuth.accounts ?? []) {
+    if (account?.id) await authContext.internalAdapter.deleteAccount(account.id);
+  }
+  await authContext.internalAdapter.deleteUser(args.authId);
   const remaining = await authContext.internalAdapter.findUserByEmail(normalizedEmail);
   return remaining?.user?.id ? "email_conflict" : "cleaned";
 }
@@ -126,44 +106,16 @@ export async function provisionSchoolAdminAuthUser(
     adminEmail: string;
     adminName: string;
     adminPassword: string;
-    requireNewAccount?: boolean;
   }
 ) {
   const auth = createAuth(ctx);
   const authContext = await auth.$context;
   const normalizedEmail = args.adminEmail.trim().toLowerCase();
 
-  const existingAuth = (await authContext.internalAdapter.findUserByEmail(
-    normalizedEmail,
-    { includeAccounts: true }
-  )) as ExistingAuthLookup | null;
-
+  // An unlinked login may belong to another provisioning attempt that hasn't committed yet.
+  const existingAuth = await authContext.internalAdapter.findUserByEmail(normalizedEmail);
   if (existingAuth?.user?.id) {
-    // New branch provisioning must not reclaim a pre-existing or in-flight login.
-    if (args.requireNewAccount) {
-      throw new ConvexError("An account with this email already exists in authentication. Please use a different email.");
-    }
-    const existingEmailUsage = await ctx.runQuery(
-      internal.functions.platform.index.inspectProvisioningEmailInternal,
-      { email: normalizedEmail, authId: existingAuth.user.id }
-    );
-
-    if (
-      existingEmailUsage.schoolUserExists ||
-      existingEmailUsage.platformAdminExists ||
-      existingEmailUsage.canonicalPersonExists
-    ) {
-      throw new ConvexError(
-        "An account with this email already exists in the system. Please use a different email."
-      );
-    }
-
-    const deleted = await cleanupOrphanedBetterAuthUser(ctx, existingAuth);
-    if (!deleted) {
-      throw new ConvexError(
-        "This email already exists in authentication but is not linked to a school admin or platform admin record. It was likely created by an earlier partial provisioning attempt."
-      );
-    }
+    throw new ConvexError("An account with this email already exists in authentication. Please use a different email.");
   }
 
   const minPasswordLength = authContext.password.config.minPasswordLength;

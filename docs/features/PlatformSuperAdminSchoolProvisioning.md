@@ -173,8 +173,7 @@ After assignment:
 
 - A school must have at least one admin to become active
 - An admin can only be assigned to one school at a time (for v1)
-- If the email already exists and is already linked to a school or platform admin, the flow fails with a clear error
-- If the email only exists as an orphaned Better Auth record from an earlier partial attempt, the system cleans up that orphan and retries automatically
+- If the email already exists in Better Auth, provisioning stops without changing that login. An unlinked login may belong to provisioning that is still in progress; use a different email or have Platform support review the existing account.
 
 ### Change School Admin Email
 

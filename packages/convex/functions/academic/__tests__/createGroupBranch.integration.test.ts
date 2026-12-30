@@ -8,7 +8,7 @@ import "../../auth";
 
 const auth = vi.hoisted(() => ({
   findUserByEmail: vi.fn(), createUser: vi.fn(), linkAccount: vi.fn(),
-  deleteSessions: vi.fn(), deleteAccount: vi.fn(), deleteUser: vi.fn(),
+  updatePassword: vi.fn(), deleteSessions: vi.fn(), deleteAccount: vi.fn(), deleteUser: vi.fn(),
 }));
 vi.mock("../../../betterAuth", async importOriginal => ({
   ...await importOriginal<typeof import("../../../betterAuth")>(),
@@ -232,6 +232,13 @@ describe("Platform group branch creation", () => {
     const { schoolId } = await f.operator.mutation(internal.functions.academic.groups.createGroupBranchWithProvisionedAdminInternal, {
       ...f.branch, ...adminArgs, startingAuthority, authId: "new-admin",
     });
+    auth.findUserByEmail.mockResolvedValue({ user: { id: "new-admin" }, accounts: [{ id: "credential" }] });
+    await expect(f.operator.action(api.functions.platform.index.resetSchoolAdminPassword, {
+      schoolId, newPassword: "Replacement!456",
+    })).resolves.toMatchObject({ success: true, adminEmail: "new@example.test" });
+    expect(auth.updatePassword.mock.calls).toEqual([["new-admin", "mock-hash"]]);
+    expect(auth.deleteSessions.mock.calls).toEqual([["new-admin"]]);
+
     const session = f.signIn("new-admin");
     expect(await session.query(groups.listUserBranches, {})).toMatchObject([
       { schoolId, membershipRoleTitle: "Campus Head", legacyRole: "admin", isHeadquarters: false },
@@ -379,6 +386,29 @@ describe("group branch Better Auth provisioning", () => {
     await expect(f.operator.action(groups.createGroupBranchWithNewAdmin, { ...f.branch, ...adminArgs, temporaryPassword })).rejects.toThrow(/already exists in authentication/);
     expect(auth.createUser).not.toHaveBeenCalled();
     expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects standalone provisioning while the same login is being provisioned for a branch", async () => {
+    const f = await fixture();
+    const schoolId = await f.t.run(ctx => ctx.db.insert("schools", {
+      name: "Pending standalone school", slug: "standalone", status: "pending", ...stamp,
+    }));
+    const request = { ...f.branch, ...adminArgs, temporaryPassword, idempotencyKey: "in-flight-branch-admin" };
+    auth.linkAccount.mockImplementationOnce(async () => {
+      // Better Auth already has the login, but the branch mutation has not linked it yet.
+      auth.findUserByEmail.mockResolvedValue({ user: { id: "new-admin" }, accounts: [{ id: "credential" }] });
+      await expect(f.operator.action(api.functions.platform.index.provisionSchoolAdmin, {
+        schoolId, adminName: "Standalone Admin", adminEmail: "new@example.test", adminPassword: temporaryPassword,
+      })).rejects.toThrow(/already exists in authentication/);
+    });
+
+    const branch = await f.operator.action(groups.createGroupBranchWithNewAdmin, request);
+    expect(await f.operator.action(groups.createGroupBranchWithNewAdmin, request)).toEqual(branch);
+    expect(auth.createUser).toHaveBeenCalledTimes(1);
+    expect(auth.deleteSessions).not.toHaveBeenCalled();
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+    await expect(f.signIn("new-admin").query(viewerContext, {})).resolves.toMatchObject({ schoolId: branch.schoolId });
   });
 
   it("preserves a login that became linked to a canonical person before the final mutation", async () => {

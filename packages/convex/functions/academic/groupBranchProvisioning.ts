@@ -192,7 +192,7 @@ export async function joinNewGroupBranch(ctx: MutationCtx, args: {
   const user = await ctx.db.get("users", userId);
   if (!user) throw new ConvexError("Staff projection not found after branch joining");
   await recordStaffServiceEvent(ctx, user, { type: "joined", reason: args.reason });
-  return membershipId;
+  return { membershipId, userId };
 }
 
 export async function writeGroupBranch(
@@ -208,7 +208,7 @@ export async function writeGroupBranch(
   });
   await initializeSchoolEnrollmentCount(ctx, schoolId);
   const { user, person, membership, authTokenIdentifier } = proprietor;
-  const proprietorMembershipId = await joinNewGroupBranch(ctx, {
+  const { membershipId: proprietorMembershipId } = await joinNewGroupBranch(ctx, {
     schoolId, personId: person._id, authId: user.authId, authTokenIdentifier,
     names: { name: user.name, firstName: user.firstName, middleName: user.middleName, lastName: user.lastName },
     email: user.email, phone: user.phone, role: "admin", displayTitle: membership.displayTitle?.trim() || "Proprietor",
