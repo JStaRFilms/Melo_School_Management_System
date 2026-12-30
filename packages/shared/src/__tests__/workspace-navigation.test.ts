@@ -18,6 +18,21 @@ describe("admin curriculum navigation", () => {
   });
 });
 
+describe("admin School settings navigation", () => {
+  it("only matches the settings page being visited", () => {
+    const sections = getWorkspaceSections("admin").filter(section => section.task === "School settings");
+    for (const path of [
+      "/admin/settings",
+      "/admin/settings/site",
+      "/admin/settings/email-domains",
+      "/admin/settings/group-defaults",
+      "/admin/settings/admission-numbering",
+    ]) {
+      expect(sections.filter(section => isWorkspaceSectionActive(section, path)).map(section => section.href)).toEqual([path]);
+    }
+  });
+});
+
 describe("workspace switching origins", () => {
   it("uses each app's localhost port during local development", () => {
     expect(resolveWorkspaceSwitchHref("teacher", "http://localhost:3002")).toBe("http://localhost:3001/");
