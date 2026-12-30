@@ -3329,6 +3329,64 @@
     "storage": {},
     "shape": "909:29035b56:7e257414"
   },
+  "groupBranchCreationRequests": {
+    "ownership": "indirect",
+    "reason": "Group branch creation replay records refer to the school through the saved result. Block demo reset to preserve governance history.",
+    "references": [
+      {
+        "path": "actorPlatformAdminId",
+        "target": "platformAdmins",
+        "optional": false
+      },
+      {
+        "path": "groupId",
+        "target": "schoolGroups",
+        "optional": false
+      },
+      {
+        "path": "result.branchLinkId",
+        "target": "schoolGroupBranches",
+        "optional": false
+      },
+      {
+        "path": "result.schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": false,
+    "storage": {},
+    "shape": "689:8de92309:f1b78d1d"
+  },
+  "groupBranchUnlinkRequests": {
+    "ownership": "direct-unindexed",
+    "reason": "Group branch unlink replay records link to platform actors, archived groups and audit events. Block demo reset to preserve governance history.",
+    "references": [
+      {
+        "path": "actorPlatformAdminId",
+        "target": "platformAdmins",
+        "optional": false
+      },
+      {
+        "path": "auditEventId",
+        "target": "auditEvents",
+        "optional": false
+      },
+      {
+        "path": "groupId",
+        "target": "schoolGroups",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": false,
+    "storage": {},
+    "shape": "561:c53ca23:20f4d6e9"
+  },
   "groupSettingVersions": {
     "ownership": "indirect",
     "reason": "No direct schoolId; resolve typed references before touching this row, including shared owners",

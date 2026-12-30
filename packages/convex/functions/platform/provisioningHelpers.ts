@@ -16,6 +16,12 @@ type ExistingAuthLookup = {
   }>;
 };
 
+export function getBetterAuthIssuer(): string {
+  const issuer = process.env.CONVEX_SITE_URL?.trim();
+  if (!issuer) throw new ConvexError("Authentication issuer is not configured");
+  return issuer;
+}
+
 function formatUnknownErrorMessage(error: unknown) {
   if (error instanceof Error && error.message) {
     return error.message;
@@ -72,12 +78,55 @@ export async function cleanupProvisionedSchoolAdminAuthUser(
   return remaining?.user?.id ? "email_conflict" : "cleaned";
 }
 
+export async function cleanupUnusedSchoolAdminLogin(
+  ctx: ActionCtx,
+  args: { authId: string; authTokenIdentifier: string; adminEmail: string },
+) {
+  const { authId, authTokenIdentifier, adminEmail } = args;
+  const authUsage = await ctx.runQuery(
+    internal.functions.platform.index.inspectProvisioningAuthIdInternal,
+    { authId, authTokenIdentifier },
+  ).catch(() => {
+    throw new ConvexError(
+      "School administrator provisioning needs operator reconciliation; the authentication account state could not be verified",
+    );
+  });
+  if (authUsage.schoolUserId || authUsage.platformAdminId || authUsage.canonicalPersonId) {
+    throw new ConvexError(
+      "School administrator provisioning needs operator reconciliation; the authentication account remains linked",
+    );
+  }
+  const cleanupStatus = await cleanupProvisionedSchoolAdminAuthUser(ctx, { authId, adminEmail }).catch(() => {
+    throw new ConvexError(
+      "School administrator provisioning needs operator reconciliation; the authentication rollback could not be verified",
+    );
+  });
+  if (cleanupStatus === "email_conflict") {
+    throw new ConvexError(
+      "School administrator provisioning needs operator reconciliation; the email now belongs to a different authentication account",
+    );
+  }
+}
+
+export async function rollbackFailedSchoolAdminProvisioning(
+  ctx: ActionCtx,
+  args: Parameters<typeof cleanupUnusedSchoolAdminLogin>[1],
+  error: unknown,
+): Promise<never> {
+  await cleanupUnusedSchoolAdminLogin(ctx, args);
+  if (error instanceof ConvexError) throw error;
+  throw new ConvexError(
+    "School administrator provisioning failed after the authentication account was rolled back",
+  );
+}
+
 export async function provisionSchoolAdminAuthUser(
   ctx: ActionCtx,
   args: {
     adminEmail: string;
     adminName: string;
     adminPassword: string;
+    requireNewAccount?: boolean;
   }
 ) {
   const auth = createAuth(ctx);
@@ -90,6 +139,10 @@ export async function provisionSchoolAdminAuthUser(
   )) as ExistingAuthLookup | null;
 
   if (existingAuth?.user?.id) {
+    // New branch provisioning must not reclaim a pre-existing or in-flight login.
+    if (args.requireNewAccount) {
+      throw new ConvexError("An account with this email already exists in authentication. Please use a different email.");
+    }
     const existingEmailUsage = await ctx.runQuery(
       internal.functions.platform.index.inspectProvisioningEmailInternal,
       { email: normalizedEmail, authId: existingAuth.user.id }

@@ -1,6 +1,10 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
+import { internal } from "../../_generated/api";
 import {
+  action,
+  internalMutation,
+  internalQuery,
   mutation,
   query,
   type MutationCtx,
@@ -17,6 +21,29 @@ import {
 } from "./rbac";
 import { isTrustedLegacySubjectIssuer } from "./identityResolver";
 import { getReadableUserName, resolveStoredUserNameFields } from "./studentNameCompat";
+import { getAuthenticatedPlatformAdmin } from "../platform/auth";
+import { makeReviewToken } from "../platform/auditMaintenance";
+import { reviewGroupBranchUnlink } from "./groupBranchUnlink";
+import { applySchoolGovernance, assertOperationalSchoolRole } from "../platform/schoolGovernance";
+import { cleanupUnusedSchoolAdminLogin, getBetterAuthIssuer, provisionSchoolAdminAuthUser, rollbackFailedSchoolAdminProvisioning } from "../platform/provisioningHelpers";
+import { inspectGroupBranchRequest, makeBranchCredentialProof } from "./groupBranchRequests";
+import {
+  assertUnusedBranchAdminIdentity,
+  finishGroupBranchCreation,
+  existingBranchStaffStartingAuthority,
+  getInitialBranchRoleTemplate,
+  groupBranchFields,
+  groupBranchResult,
+  joinNewGroupBranch,
+  MAX_GROUP_BRANCHES,
+  newBranchAdminFields,
+  normalizeBranchLabel,
+  normalizeBranchStaffTitle,
+  normalizeNewBranchAdmin,
+  reviewBranchStaffSource,
+  reviewGroupBranchCreation,
+  writeGroupBranch,
+} from "./groupBranchProvisioning";
 
 import { schoolThemeValidator } from "../foundation/brandingContract";
 import {
@@ -603,8 +630,7 @@ export const updateBranchLabel = mutation({
     }
     const school = groupId ? (await requireActiveGroupBranch(ctx, groupId, schoolId)).school : await ctx.db.get("schools", schoolId);
     if (!school) throw new ConvexError("School not found.");
-    const label = branchLabel?.trim() || undefined;
-    if (label && label.length > 60) throw new ConvexError("Use 60 characters or fewer for the branch label.");
+    const label = normalizeBranchLabel(branchLabel);
     if (school.branchLabel === label) return null;
 
     await ctx.db.patch("schools", schoolId, { branchLabel: label, updatedAt: Date.now() });
@@ -738,6 +764,32 @@ export const listGroupStaffCandidates = query({
         currentRole: sourceUser.role,
         targetMembershipStatus: targetMembership?.status ?? null,
       });
+    }
+    return { ...page, page: candidates };
+  },
+});
+
+export const listGroupBranchCreationCandidates = query({
+  args: { groupId: v.id("schoolGroups"), sourceSchoolId: v.id("schools"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { groupId, sourceSchoolId, paginationOpts }) => {
+    await getAuthenticatedPlatformAdmin(ctx);
+    if (paginationOpts.numItems > 50) throw new ConvexError("Request at most 50 staff candidates per page");
+    const group = await ctx.db.get("schoolGroups", groupId);
+    if (group?.status !== "active") throw new ConvexError("School group is not active");
+    await requireActiveGroupBranch(ctx, groupId, sourceSchoolId);
+    const page = await ctx.db.query("branchMemberships").withIndex("by_school_and_status", q =>
+      q.eq("schoolId", sourceSchoolId).eq("status", "active")).paginate(paginationOpts);
+    const candidates = [];
+    for (const membership of page.page) {
+      if (membership.personId === group.proprietorPersonId) continue;
+      try {
+        const { person, user } = await reviewBranchStaffSource(ctx, sourceSchoolId, membership.personId, "Selected staff");
+        const name = getReadableUserName(user);
+        candidates.push({ personId: person._id, ...name, name: name.displayName, email: person.email,
+          currentRole: user.role, displayTitle: membership.displayTitle, identityReady: true });
+      } catch (error) {
+        if (!(error instanceof ConvexError)) throw error;
+      }
     }
     return { ...page, page: candidates };
   },
@@ -1330,8 +1382,8 @@ export const linkBranchToGroup = mutation({
     const links = await ctx.db
       .query("schoolGroupBranches")
       .withIndex("by_group", (q) => q.eq("groupId", group._id))
-      .take(100);
-    if (links.length >= 100)
+      .take(MAX_GROUP_BRANCHES);
+    if (links.length >= MAX_GROUP_BRANCHES)
       throw new ConvexError("Group exceeds supported directory size");
     const branchLinkId = await ctx.db.insert("schoolGroupBranches", {
       groupId: group._id,
@@ -1354,5 +1406,263 @@ export const linkBranchToGroup = mutation({
       alertTier: "tier1_critical",
     });
     return { success: true, branchLinkId };
+  },
+});
+
+const groupBranchUnlinkArgs = { groupId: v.id("schoolGroups"), schoolId: v.id("schools") };
+
+export const previewUnlinkBranchFromGroup = query({
+  args: groupBranchUnlinkArgs,
+  handler: async (ctx, args) => {
+    await getAuthenticatedPlatformAdmin(ctx);
+    // Pool windows have no materialized lifecycle. Expiry can only remove a
+    // blocker while a preview is cached; confirmation recomputes at write time.
+    const { impact, blockers, review } = await reviewGroupBranchUnlink(ctx, args, Date.now());
+    return { ...impact, blockers, canUnlink: blockers.length === 0, review };
+  },
+});
+
+export const unlinkBranchFromGroup = mutation({
+  args: {
+    ...groupBranchUnlinkArgs,
+    confirmation: v.string(),
+    reason: v.string(),
+    review: v.string(),
+    idempotencyKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const actor = await getAuthenticatedPlatformAdmin(ctx);
+    const reason = args.reason.trim();
+    if (reason.length < 8 || reason.length > 240) throw new ConvexError("Enter a reason of 8 to 240 characters.");
+    if (!/^[\w-]{8,100}$/.test(args.idempotencyKey) || !/^[a-f0-9]{64}$/.test(args.review)) {
+      throw new ConvexError("Use a unique request key and the branch unlink preview's review token.");
+    }
+
+    const { groupId, schoolId, idempotencyKey } = args;
+    const request = await makeReviewToken([schoolId, args.confirmation, args.reason, args.review]);
+    const existing = await ctx.db.query("groupBranchUnlinkRequests").withIndex("by_group_and_key", q =>
+      q.eq("groupId", groupId).eq("idempotencyKey", idempotencyKey)).unique();
+    if (existing) {
+      if (existing.actorPlatformAdminId !== actor.adminId || existing.request !== request) {
+        throw new ConvexError("This request key has already been used for another branch unlink.");
+      }
+      return { success: true as const, archivedGroup: existing.archivedGroup, auditEventId: existing.auditEventId };
+    }
+
+    const now = Date.now();
+    const plan = await reviewGroupBranchUnlink(ctx, args, now);
+    if (args.confirmation !== plan.impact.schoolSlug) throw new ConvexError("Confirm the target branch slug.");
+    if (plan.blockers.length) throw new ConvexError(plan.blockers.join("\n"));
+    if (plan.review !== args.review) {
+      throw new ConvexError("Group or branch state changed. Review the unlink check again before confirming.");
+    }
+    const owner = plan.owner;
+    if (!owner) throw new ConvexError("Branch ownership requires review before unlinking.");
+
+    await ctx.db.delete(plan.link._id);
+    const archivedGroup = plan.impact.willArchiveGroup;
+    if (archivedGroup) await ctx.db.patch(groupId, { status: "archived", updatedAt: now });
+    if (plan.ownerAssignments.length) {
+      for (const assignment of plan.ownerAssignments) {
+        if (!assignment.standaloneOwnership) await ctx.db.patch(assignment._id, { standaloneOwnership: true });
+      }
+    } else {
+      await applySchoolGovernance(ctx, owner, "proprietor", owner.displayTitle, reason);
+    }
+
+    const { docId: auditEventId } = await recordAuditEventHelper(ctx, {
+      schoolId, groupId, actorKind: "platform_admin", actorPlatformAdminId: actor.adminId,
+      actorEmailSnapshot: actor.email, module: "groups", outcome: "success",
+      action: archivedGroup ? "group.branch_unlink_and_archive" : "group.branch_unlink",
+      targetType: "schoolGroupBranches", targetId: plan.link._id,
+      safeSummary: `Unlinked branch ${plan.impact.schoolSlug}${archivedGroup ? " and archived its group" : ""}; reason: ${reason}`,
+      beforeSummary: JSON.stringify({ isHeadquarters: plan.impact.isHeadquarters, groupStatus: "active" }),
+      afterSummary: JSON.stringify({ archivedGroup, remainingBranchCount: plan.impact.remainingBranchCount,
+        standaloneProprietorMembershipId: owner._id }),
+      retentionClass: "permanent_statutory", alertTier: "tier1_critical", correlationId: idempotencyKey,
+    });
+    await ctx.db.insert("groupBranchUnlinkRequests", {
+      groupId, schoolId, actorPlatformAdminId: actor.adminId, idempotencyKey, request, archivedGroup, auditEventId,
+    });
+    return { success: true as const, archivedGroup, auditEventId };
+  },
+});
+
+async function assignInitialOperationalRole(
+  ctx: MutationCtx,
+  membershipId: Id<"branchMemberships">,
+  authority: Doc<"roleTemplates"> | "primary_admin" | null,
+  displayTitle?: string,
+) {
+  if (authority === "primary_admin") {
+    const member = await ctx.db.get("branchMemberships", membershipId);
+    if (!member) throw new ConvexError("School administrator membership is missing");
+    await applySchoolGovernance(ctx, member, "primary_admin", displayTitle, "Initial group branch administrator setup");
+    return;
+  }
+  if (!authority) return;
+  if (authority.code === "proprietor") {
+    throw new ConvexError("Proprietorship requires a separate transfer workflow");
+  }
+  assertOperationalSchoolRole(authority);
+  await ctx.db.insert("membershipRoleAssignments", {
+    membershipId, roleTemplateId: authority._id, roleTemplateKey: authority.code, assignedAt: Date.now(),
+  });
+}
+
+export const createGroupBranch = mutation({
+  args: {
+    ...groupBranchFields.fields,
+    initialAccess: v.union(
+      v.object({ kind: v.literal("proprietor_only") }),
+      v.object({
+        kind: v.literal("existing_staff"),
+        sourceSchoolId: v.id("schools"),
+        personId: v.id("persons"),
+        role: v.union(v.literal("admin"), v.literal("staff"), v.literal("teacher")),
+        startingAuthority: v.optional(existingBranchStaffStartingAuthority),
+        roleTemplateId: v.optional(v.id("roleTemplates")),
+        displayTitle: v.optional(v.string()),
+      }),
+    ),
+  },
+  returns: groupBranchResult,
+  handler: async (ctx, args) => {
+    const operator = await getAuthenticatedPlatformAdmin(ctx);
+    const { initialAccess } = args;
+    const intent = initialAccess.kind === "proprietor_only" ? [initialAccess.kind] : [
+      initialAccess.kind, initialAccess.sourceSchoolId, initialAccess.personId, initialAccess.role,
+      initialAccess.startingAuthority, initialAccess.roleTemplateId, initialAccess.displayTitle?.trim() || null,
+    ];
+    const request = await inspectGroupBranchRequest(ctx, args, operator.adminId, intent);
+    if (request?.existing) return request.existing.result;
+    const review = await reviewGroupBranchCreation(ctx, args);
+    if (initialAccess.kind === "proprietor_only") {
+      const branch = await writeGroupBranch(ctx, review);
+      return await finishGroupBranchCreation(ctx, branch, review.group, operator, "No additional staff access.", request?.receipt);
+    }
+
+    const { sourceSchoolId, personId, role, roleTemplateId, startingAuthority } = initialAccess;
+    if (roleTemplateId && startingAuthority) throw new ConvexError("Choose a starting authority or a role template, not both");
+    if (startingAuthority === "primary_admin" && role !== "admin") throw new ConvexError("Primary Admin requires the admin role");
+    if (personId === review.group.proprietorPersonId) {
+      throw new ConvexError("Choose a staff member other than the group proprietor");
+    }
+    await requireActiveGroupBranch(ctx, review.group._id, sourceSchoolId);
+    const { user, person, authTokenIdentifier } = await reviewBranchStaffSource(ctx, sourceSchoolId, personId, "Selected staff");
+    const displayTitle = normalizeBranchStaffTitle(initialAccess.displayTitle);
+    const defaultAuthority = role === "admin" ? "principal" : role === "staff" ? "staff_administrator" : null;
+    const factoryAuthority = startingAuthority ?? defaultAuthority;
+    const authority = roleTemplateId ? await getInitialBranchRoleTemplate(ctx, review.group._id, roleTemplateId)
+      : factoryAuthority === "primary_admin" ? factoryAuthority
+      : factoryAuthority ? await ensureFactoryRoleTemplateForAssignment(ctx, factoryAuthority) : null;
+    const branch = await writeGroupBranch(ctx, review);
+    const membershipId = await joinNewGroupBranch(ctx, {
+      schoolId: branch.schoolId, personId, authId: user.authId, authTokenIdentifier,
+      names: resolveStoredUserNameFields({ fallbackName: user.name, fallbackFirstName: user.firstName, fallbackMiddleName: user.middleName, fallbackLastName: user.lastName }),
+      email: person.email, phone: user.phone, role, displayTitle, isDefaultBranch: false,
+      reason: "Reviewed joining in another group branch",
+    });
+    await assignInitialOperationalRole(ctx, membershipId, authority, displayTitle);
+    const authorityCode = authority === "primary_admin" ? authority : authority?.code;
+    return await finishGroupBranchCreation(ctx, branch, review.group, operator,
+      `Assigned existing staff membership ${membershipId} as ${role}${authorityCode ? ` with ${authorityCode}` : ""}.`, request?.receipt);
+  },
+});
+
+const newAdminBranchRequest = v.object({
+  ...groupBranchFields.fields, ...newBranchAdminFields.fields, credentialProof: v.optional(v.string()),
+});
+
+async function inspectNewAdminBranchRequest(ctx: QueryCtx, args: Infer<typeof newAdminBranchRequest>, operatorId: Id<"platformAdmins">) {
+  const admin = normalizeNewBranchAdmin(args);
+  if (args.idempotencyKey !== undefined && !/^[a-f0-9]{64}$/.test(args.credentialProof ?? "")) {
+    throw new ConvexError("Provisioned branch requests with a key require a credential proof");
+  }
+  const request = await inspectGroupBranchRequest(ctx, args, operatorId, ["provisioned_new_admin", admin, args.credentialProof]);
+  return { admin, request };
+}
+
+export const preflightGroupBranchWithNewAdminInternal = internalQuery({
+  args: newAdminBranchRequest.fields,
+  returns: v.union(groupBranchResult, v.null()),
+  handler: async (ctx, args) => {
+    const operator = await getAuthenticatedPlatformAdmin(ctx);
+    const { admin, request } = await inspectNewAdminBranchRequest(ctx, args, operator.adminId);
+    if (request?.existing) return request.existing.result;
+    await Promise.all([reviewGroupBranchCreation(ctx, args), assertUnusedBranchAdminIdentity(ctx, admin.email)]);
+    return null;
+  },
+});
+
+const provisionedBranchResult = groupBranchResult.extend({ unusedProvisionedAuthAccount: v.boolean() });
+
+export const createGroupBranchWithProvisionedAdminInternal = internalMutation({
+  args: newAdminBranchRequest.extend({ authId: v.string() }).fields,
+  returns: provisionedBranchResult,
+  handler: async (ctx, args) => {
+    const operator = await getAuthenticatedPlatformAdmin(ctx);
+    const { admin, request } = await inspectNewAdminBranchRequest(ctx, args, operator.adminId);
+    if (!args.authId.trim()) throw new ConvexError("Provisioned admin login is required");
+    if (request?.existing) {
+      return { ...request.existing.result, unusedProvisionedAuthAccount: request.existing.adminAuthId !== args.authId };
+    }
+    const authTokenIdentifier = `${getBetterAuthIssuer()}|${args.authId}`;
+    const [review] = await Promise.all([
+      reviewGroupBranchCreation(ctx, args),
+      assertUnusedBranchAdminIdentity(ctx, admin.email, { authId: args.authId, authTokenIdentifier }),
+    ]);
+    const branch = await writeGroupBranch(ctx, review);
+    const now = Date.now();
+    const personId = await ctx.db.insert("persons", {
+      authTokenIdentifier, identityReconciliationState: "resolved", email: admin.email, ...admin.names,
+      status: "active", primarySchoolId: branch.schoolId, createdAt: now, updatedAt: now,
+    });
+    const membershipId = await joinNewGroupBranch(ctx, {
+      schoolId: branch.schoolId, personId, authId: args.authId, authTokenIdentifier,
+      names: admin.names, email: admin.email, role: "admin", displayTitle: admin.displayTitle,
+      isDefaultBranch: true, reason: "Initial group branch admin joining",
+    });
+    const authority = admin.startingAuthority === "primary_admin" ? "primary_admin" : await ensureFactoryRoleTemplateForAssignment(ctx, "principal");
+    await assignInitialOperationalRole(ctx, membershipId, authority, admin.displayTitle);
+    await finishGroupBranchCreation(ctx, branch, review.group, operator,
+      `Assigned new staff membership ${membershipId} as ${admin.startingAuthority}.`, request?.receipt, args.authId);
+    return { ...branch, unusedProvisionedAuthAccount: false };
+  },
+});
+
+export const createGroupBranchWithNewAdmin = action({
+  args: { ...groupBranchFields.fields, ...newBranchAdminFields.fields, temporaryPassword: v.string() },
+  returns: groupBranchResult,
+  handler: async (ctx, { temporaryPassword, ...args }): Promise<Infer<typeof groupBranchResult>> => {
+    const preflight = internal.functions.academic.groups.preflightGroupBranchWithNewAdminInternal;
+    const request = { ...args, credentialProof: await makeBranchCredentialProof(args, temporaryPassword) };
+    const replay = await ctx.runQuery(preflight, request);
+    if (replay) return replay;
+    const { names, email } = normalizeNewBranchAdmin(args);
+    const issuer = getBetterAuthIssuer();
+    let authId: string;
+    try {
+      authId = await provisionSchoolAdminAuthUser(ctx, {
+        adminEmail: email, adminName: names.name, adminPassword: temporaryPassword, requireNewAccount: true,
+      });
+    } catch (error) {
+      // A concurrent retry may have committed between preflight and the auth lookup.
+      if (args.idempotencyKey) {
+        const committed = await ctx.runQuery(preflight, request).catch(() => null);
+        if (committed) return committed;
+      }
+      throw error;
+    }
+    const provisioned = { authId, authTokenIdentifier: `${issuer}|${authId}`, adminEmail: email };
+    let result: Infer<typeof provisionedBranchResult>;
+    try {
+      result = await ctx.runMutation(internal.functions.academic.groups.createGroupBranchWithProvisionedAdminInternal, { ...request, authId });
+    } catch (error) {
+      return await rollbackFailedSchoolAdminProvisioning(ctx, provisioned, error);
+    }
+    const { unusedProvisionedAuthAccount, ...branch } = result;
+    if (unusedProvisionedAuthAccount) await cleanupUnusedSchoolAdminLogin(ctx, provisioned);
+    return branch;
   },
 });
