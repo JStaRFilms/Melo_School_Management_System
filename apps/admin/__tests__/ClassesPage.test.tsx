@@ -169,6 +169,42 @@ it("keeps the edit draft when a departure is cancelled, and retries only the unf
   expect(mocks.updateClass).toHaveBeenCalledTimes(1);
 });
 
+it("filters offered subjects by name or code without losing selections", async () => {
+  openPage();
+  clickIn(classRow(), "Edit");
+  const dialog = within(screen.getByRole("dialog", { name: "Edit Primary 1 - Blue" }));
+  const save = dialog.getByRole("button", { name: "Save class details" });
+  expect(save).toBeDisabled();
+  expect(save).toHaveClass("disabled:bg-ui-surface-subtle", "disabled:text-ui-fg-muted");
+  expect(dialog.getByRole("region", { name: "Related class settings" })).not.toContainElement(save);
+
+  fireEvent.click(dialog.getByText("Review offered subjects (1)"));
+  const search = dialog.getByRole("searchbox", { name: "Search offered subjects" });
+  fireEvent.change(search, { target: { value: "  eng  " } });
+  expect(dialog.getByRole("status")).toHaveTextContent("Showing 1 of 2 · 1 selected");
+  expect(dialog.queryByLabelText("Mathematics")).not.toBeInTheDocument();
+  expect(save).toBeDisabled();
+  fireEvent.click(dialog.getByLabelText("English"));
+
+  fireEvent.change(search, { target: { value: "mathematics" } });
+  expect(dialog.getByLabelText("Mathematics")).toBeChecked();
+  expect(dialog.queryByLabelText("English")).not.toBeInTheDocument();
+  expect(dialog.getByRole("status")).toHaveTextContent("Showing 1 of 2 · 2 selected");
+  expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+
+  fireEvent.change(search, { target: { value: "invalid" } });
+  expect(dialog.getByText("No subjects match your search.")).toBeVisible();
+  clickIn(dialog, "Clear");
+  expect(search).toHaveFocus();
+  expect(dialog.getByLabelText("English")).toBeChecked();
+
+  fireEvent.change(search, { target: { value: "MTH" } });
+  clickIn(dialog, "Save class details");
+  await waitFor(() => expect(mocks.setClassSubjects).toHaveBeenCalledWith({
+    schoolId: "school", classId: "class-1", subjectIds: ["math", "english"],
+  }));
+});
+
 it("waits for class offerings and does not rewrite them when only the class name changes", async () => {
   const query = mocks.query.getMockImplementation();
   mocks.query.mockImplementation((name, args) => name === "getClassSubjects" ? undefined : query?.(name, args));
