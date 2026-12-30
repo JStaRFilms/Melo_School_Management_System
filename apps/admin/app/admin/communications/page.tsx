@@ -5,24 +5,20 @@ import Link from "next/link";
 import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import {
   AlertTriangle,
-  CheckCircle2,
-  Clock,
   Eye,
   Loader2,
   Mail,
-  PauseCircle,
   RefreshCw,
   Send,
   Settings,
   X,
-  XCircle,
 } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
-import type { Id } from "@school/convex/_generated/dataModel";
+import type { Doc, Id } from "@school/convex/_generated/dataModel";
 import { hasEffectiveCapability } from "@school/shared";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
-import { MetricCard, PageHeader, StatusBadge, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
+import { MetricCard, PageHeader, StatusBadge, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass, type StatusBadgeProps, type UiStatusTone } from "@school/ui";
 import { isConvexConfigured } from "@/convex-runtime";
 import { formatDateTimeInTimezone } from "@/commsSchedule";
 
@@ -41,38 +37,20 @@ const TRIGGER_LABELS: Record<string, string> = {
   test: "Test email",
 };
 
-const STATUS_BADGES: Record<
-  string,
-  { label: string; className: string }
+const CAMPAIGN_FILTERS = ["All", "Active", "Paused", "Failed", "Completed"] as const;
+type CampaignFilter = (typeof CAMPAIGN_FILTERS)[number];
+
+const CAMPAIGN_STATUSES: Record<
+  Doc<"commsCampaigns">["status"],
+  { filter: CampaignFilter; badge: StatusBadgeProps }
 > = {
-  scheduled: {
-    label: "Scheduled",
-    className: "bg-ui-surface-subtle text-ui-accent-fg border-ui-border",
-  },
-  queued: {
-    label: "Queued",
-    className: "bg-ui-surface-subtle text-ui-fg border-ui-border",
-  },
-  sending: {
-    label: "Sending",
-    className: "bg-status-info-bg text-status-info-fg border-status-info-border",
-  },
-  paused_quota: {
-    label: "Paused (quota)",
-    className: "bg-status-warning-bg text-status-warning-fg border-status-warning-border",
-  },
-  completed: {
-    label: "Completed",
-    className: "bg-status-success-bg text-status-success-fg border-status-success-border",
-  },
-  completed_with_errors: {
-    label: "Completed with errors",
-    className: "bg-status-error-bg text-status-error-fg border-status-error-border",
-  },
-  cancelled: {
-    label: "Cancelled",
-    className: "bg-ui-surface-subtle text-ui-fg-muted border-ui-border",
-  },
+  scheduled: { filter: "Active", badge: { label: "Scheduled", tone: "info" } },
+  queued: { filter: "Active", badge: { label: "Queued", tone: "neutral" } },
+  sending: { filter: "Active", badge: { label: "Sending", tone: "info" } },
+  paused_quota: { filter: "Paused", badge: { label: "Paused (quota)", tone: "warning", borderStyle: "dashed" } },
+  completed: { filter: "Completed", badge: { label: "Completed", tone: "success" } },
+  completed_with_errors: { filter: "Failed", badge: { label: "Completed with errors", tone: "error", borderStyle: "dotted" } },
+  cancelled: { filter: "All", badge: { label: "Cancelled", tone: "neutral" } },
 };
 
 const DELIVERY_STATE_TONES: Record<string, UiStatusTone> = {
@@ -199,11 +177,16 @@ function CommunicationsOutbox({
     subject: string;
     billingNotice: boolean;
   } | null>(null);
+  const [campaignFilter, setCampaignFilter] = useState<CampaignFilter>("All");
   const [testTemplate, setTestTemplate] = useState<TemplateKey>("test");
   const [sendingTest, setSendingTest] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const timezone = commsSettings?.timezone ?? "Africa/Lagos";
+  const emailUnavailable = commsSettings?.emailConfigured === false;
+  const filteredCampaigns = (campaigns ?? []).filter(
+    (campaign) => campaignFilter === "All" || CAMPAIGN_STATUSES[campaign.status].filter === campaignFilter,
+  );
 
   const totals = (campaigns ?? []).reduce(
     (acc, row) => ({
@@ -225,7 +208,7 @@ function CommunicationsOutbox({
         });
       } else if (result.status === "paused_quota") {
         appToast.warning("Test email paused for quota", {
-          description: "Daily quota or rate limit was reached. Check its status in the outbox below.",
+          description: "The sending limit was reached. Check Delivery history for updates.",
         });
       } else if (result.status === "completed_with_errors") {
         appToast.error("Test email failed", {
@@ -235,7 +218,7 @@ function CommunicationsOutbox({
         });
       } else {
         appToast.success("Test email queued", {
-          description: "Check its delivery status in the outbox below.",
+          description: "Check Delivery history for updates.",
         });
       }
     } catch (error) {
@@ -287,236 +270,239 @@ function CommunicationsOutbox({
   };
 
   return (
-    <div className="min-h-full bg-ui-bg">
+    <>
       <main className={workspaceContentClass}>
-        <PageHeader tone="first-bell" eyebrow="Operations / Communications" title="Communications Outbox"
-          description={`Track parent email for results, report changes and school events. Times are shown in ${timezone}.`}
-          actions={<Link href="/admin/settings#communications" className={workspaceControlClass}>
-            <Settings className="h-4 w-4" aria-hidden="true" />
-            Configure email &amp; timezone settings
-          </Link>} />
+        <PageHeader
+          tone="first-bell"
+          className="sm:flex-wrap sm:items-center"
+          eyebrow="Operations / Communications"
+          title="Communications Outbox"
+          description="Track parent emails for results, report changes, school events and billing notices."
+          actions={
+            <Link href="/admin/settings#communications" className={workspaceControlClass}>
+              <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Configure email &amp; timezone settings
+            </Link>
+          }
+        />
 
         {campaigns !== undefined && (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" aria-label="Recent campaign totals">
+          <div role="group" aria-label="Recent campaign totals" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <MetricCard compact label="Recent campaigns" value={String(totals.campaigns)} />
-            <MetricCard compact label="Accepted by provider" value={String(totals.sent)} className="border-status-success-border" />
-            <MetricCard compact label="Paused (quota)" value={String(totals.paused)} className="border-dashed border-status-warning-border" />
-            <MetricCard compact label="Failed deliveries" value={String(totals.failed)} className="border-dotted border-status-error-border" />
+            <MetricCard compact label="Accepted by provider" value={String(totals.sent)} className={totals.sent > 0 ? "!border-status-success-border" : undefined} />
+            <MetricCard compact label="Paused (quota)" value={String(totals.paused)} className={totals.paused > 0 ? "border-dashed !border-status-warning-border" : undefined} />
+            <MetricCard compact label="Failed deliveries" value={String(totals.failed)} className={totals.failed > 0 ? "border-dotted !border-status-error-border" : undefined} />
           </div>
         )}
 
-        <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]">
-        {/* Campaigns Table */}
-        <WorkspacePanel compact title="Delivery history" description="Latest 50 campaigns">
-          <div className="min-w-0 border-t border-ui-border">
-          {campaigns === undefined ? (
-            <p role="status" className="p-8 text-center text-sm text-ui-fg-muted">
-              Loading campaigns...
-            </p>
-          ) : campaigns.length === 0 ? (
-            <div className="p-10 text-center space-y-2">
-              <Mail className="mx-auto h-7 w-7 text-ui-fg-muted" aria-hidden="true" />
-              <p className="text-sm font-semibold text-ui-fg">
-                No email campaigns yet
-              </p>
-              <p className="text-xs text-ui-fg-muted">
-                Parent notifications from result releases, report amendments, and calendar events
-                will appear here.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-ui-border text-left text-sm">
-                <thead className="bg-ui-surface-subtle text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
-                  <tr>
-                    <th className="px-5 py-3">Campaign</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Scheduled / Sent</th>
-                    <th className="px-4 py-3">Delivery counts</th>
-                    <th className="px-5 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ui-border">
-                  {campaigns.map((campaign) => {
-                    const badge = STATUS_BADGES[campaign.status] ?? {
-                      label: campaign.status,
-                      className: "bg-ui-surface-subtle text-ui-fg border-ui-border",
-                    };
-                    const canCancel =
-                      canSendParents &&
-                      campaign.audienceKind === "parents" &&
-                      ["scheduled", "queued", "paused_quota"].includes(campaign.status);
-                    const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" || campaign.triggerKind === "bill_cancelled" ||
-                      campaign.triggerKind === "required_contribution" || campaign.triggerKind === "optional_contribution";
-                    const canRetry =
-                      canSendParents &&
-                      campaign.audienceKind === "parents" && !billingNotice &&
-                      campaign.status === "completed_with_errors";
-                    const isBusy = busyId === campaign._id;
-
-                    return (
-                      <tr key={campaign._id} className="hover:bg-ui-surface-subtle">
-                        <td className="px-5 py-3.5 align-top">
-                          <p className="font-semibold text-ui-fg">
-                            {TRIGGER_LABELS[campaign.triggerKind] ?? campaign.triggerKind}
-                          </p>
-                          <p className="mt-0.5 text-xs text-ui-fg-muted line-clamp-1">
-                            {campaign.subject}
-                          </p>
-                          {campaign.lastErrorCode && (
-                            <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-status-error-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-error-fg">
-                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                              {campaign.lastErrorCode}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 align-top">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
-                          >
-                            {campaign.status === "completed" && (
-                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            {campaign.status === "paused_quota" && (
-                              <PauseCircle className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            {campaign.status === "scheduled" && (
-                              <Clock className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            {campaign.status === "cancelled" && (
-                              <XCircle className="h-3 w-3" aria-hidden="true" />
-                            )}
-                            <span>{badge.label}</span>
-                          </span>
-                          {campaign.status === "paused_quota" && campaign.pauseResumeAt && (
-                            <p className="mt-1 text-[11px] text-status-warning-fg">
-                              Auto-resumes {formatDateTimeInTimezone(campaign.pauseResumeAt, timezone)}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 align-top text-xs text-ui-fg-muted whitespace-nowrap">
-                          {formatDateTimeInTimezone(campaign.scheduledFor, timezone)}
-                        </td>
-                        <td className="px-4 py-3.5 align-top text-xs text-ui-fg">
-                          <div className="flex flex-wrap gap-x-3 gap-y-1">
-                            <span className="font-semibold text-status-success-fg">
-                              {campaign.sentCount}/{campaign.totalRecipients} {billingNotice ? "accepted by provider" : "sent"}
-                            </span>
-                            {campaign.pausedCount > 0 && (
-                              <span className="font-semibold text-status-warning-fg">
-                                {campaign.pausedCount} paused
-                              </span>
-                            )}
-                            {campaign.failedCount > 0 && (
-                              <span className="font-semibold text-status-error-fg">
-                                {campaign.failedCount} failed
-                              </span>
-                            )}
-                            {!!campaign.billingSkippedCount && (
-                              <span className="text-ui-fg-muted">{campaign.billingSkippedCount} skipped</span>
-                            )}
-                            {campaign.skippedNoEmailCount > 0 && (
-                              <span className="text-ui-fg-muted">
-                                {campaign.skippedNoEmailCount} skipped (no email)
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-5 py-3.5 align-top text-right">
-                          <div className="inline-flex flex-wrap justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedCampaign({
-                                  id: campaign._id,
-                                  subject: campaign.subject,
-                                  billingNotice,
-                                })
-                              }
-                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle"
-                            >
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>View recipients</span>
-                            </button>
-                            {canRetry && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleRetry(campaign._id)}
-                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-status-warning-border bg-status-warning-bg px-2.5 py-1 text-xs font-semibold text-status-warning-fg hover:bg-status-warning-bg disabled:opacity-50"
-                              >
-                                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Retry failed</span>
-                              </button>
-                            )}
-                            {canCancel && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleCancel(campaign._id)}
-                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-status-error-border bg-status-error-bg px-2.5 py-1 text-xs font-semibold text-status-error-fg hover:bg-status-error-bg disabled:opacity-50"
-                              >
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Cancel</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          </div>
-        </WorkspacePanel>
-        {/* Send Test Email Card */}
-        {canSendParents && (
-          <WorkspacePanel compact title="Test email">
-            <div className="space-y-3 border-t border-ui-border p-3.5">
-              <div>
-                <p className="text-sm text-ui-fg-muted">Send a test to your signed-in email address. No parent will receive it.</p>
-              </div>
-              <div className="space-y-2">
-                <label className="sr-only" htmlFor="test-email-template">
-                  Test email template
-                </label>
-                <select
-                  id="test-email-template"
-                  value={testTemplate}
-                  onChange={(e) => setTestTemplate(e.target.value as TemplateKey)}
-                  disabled={sendingTest}
-                  className={workspaceInputClass}
-                >
-                  <option value="test">General portal preview</option>
-                  <option value="result_release">Result release notice</option>
-                  <option value="result_amendment">Report amendment notice</option>
-                  <option value="calendar_event">Calendar event teaser</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={handleSendTest}
-                  disabled={sendingTest}
-                  className={workspacePrimaryClass}
-                >
-                  {sendingTest ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>Sending...</span>
-                    </>
+        <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+          <WorkspacePanel compact title="Delivery history" description="Latest 50 campaigns">
+            <div className="border-t border-ui-border">
+              {campaigns === undefined ? (
+                <p role="status" className="p-8 text-center text-sm text-ui-fg-muted">
+                  Loading campaigns...
+                </p>
+              ) : campaigns.length === 0 ? (
+                <div className="mx-auto max-w-md px-4 py-8 text-center sm:py-10">
+                  <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-ui-border bg-ui-surface-subtle">
+                    <Mail className="h-5 w-5 text-ui-fg-muted" aria-hidden="true" />
+                  </div>
+                  <h3 className="text-sm font-extrabold text-ui-fg">No email campaigns yet</h3>
+                  <p className="mt-1 text-sm text-ui-fg-muted">
+                    Emails about results, report changes, school events and billing will appear here.
+                  </p>
+                  <p className="mt-3 text-xs text-ui-fg-muted">
+                    Scheduled campaigns appear before they’re sent.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div role="group" aria-label="Filter campaigns by status" className="flex flex-wrap gap-1.5 px-3 py-2.5 sm:px-4">
+                    {CAMPAIGN_FILTERS.map((filter) => (
+                      <button
+                        key={filter}
+                        type="button"
+                        aria-pressed={campaignFilter === filter}
+                        className={campaignFilter === filter ? workspacePrimaryClass : workspaceControlClass}
+                        onClick={() => setCampaignFilter(filter)}
+                      >
+                        {filter}
+                      </button>
+                    ))}
+                  </div>
+                  {filteredCampaigns.length === 0 ? (
+                    <p role="status" className="border-t border-ui-border px-4 py-8 text-center text-sm text-ui-fg-muted">
+                      No campaigns match this filter.
+                    </p>
                   ) : (
-                    <>
-                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Send test email to me</span>
-                    </>
+                    <ul role="list" aria-label="Campaigns" className="divide-y divide-ui-border border-t border-ui-border">
+                      {filteredCampaigns.map((campaign) => {
+                        const canCancel =
+                          canSendParents &&
+                          campaign.audienceKind === "parents" &&
+                          ["scheduled", "queued", "paused_quota"].includes(campaign.status);
+                        const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" || campaign.triggerKind === "bill_cancelled" ||
+                          campaign.triggerKind === "required_contribution" || campaign.triggerKind === "optional_contribution";
+                        const canRetry =
+                          canSendParents &&
+                          campaign.audienceKind === "parents" && !billingNotice &&
+                          campaign.status === "completed_with_errors";
+                        const isBusy = busyId === campaign._id;
+
+                        return (
+                          <li key={campaign._id} className="grid grid-cols-2 items-start gap-x-3 gap-y-2 px-3 py-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-x-4 sm:px-4">
+                            <div className="col-span-2 min-w-0 sm:col-span-1">
+                              <p className="text-sm font-extrabold text-ui-fg">
+                                {TRIGGER_LABELS[campaign.triggerKind] ?? campaign.triggerKind}
+                              </p>
+                              <p className="mt-0.5 break-words text-xs text-ui-fg-muted">
+                                {campaign.subject}
+                              </p>
+                              {campaign.lastErrorCode && (
+                                <p className="mt-1 inline-flex max-w-full items-center gap-1 break-all rounded-md bg-status-error-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-error-fg">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  <span>{campaign.lastErrorCode}</span>
+                                </p>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <StatusBadge {...CAMPAIGN_STATUSES[campaign.status].badge} className="!whitespace-normal" />
+                              <p className="mt-1 text-xs text-ui-fg-muted">
+                                Scheduled {formatDateTimeInTimezone(campaign.scheduledFor, timezone)}
+                              </p>
+                              {campaign.status === "paused_quota" && campaign.pauseResumeAt && (
+                                <p className="mt-1 text-xs text-status-warning-fg">
+                                  Auto-resumes {formatDateTimeInTimezone(campaign.pauseResumeAt, timezone)}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-x-2 gap-y-1 pt-1 text-xs tabular-nums text-ui-fg-muted">
+                              <span className={campaign.sentCount > 0 ? "font-semibold text-status-success-fg" : undefined}>
+                                {campaign.sentCount}/{campaign.totalRecipients} {billingNotice ? "accepted by provider" : "sent"}
+                              </span>
+                              {campaign.pausedCount > 0 && (
+                                <span className="font-semibold text-status-warning-fg">{campaign.pausedCount} paused</span>
+                              )}
+                              {campaign.failedCount > 0 && (
+                                <span className="font-semibold text-status-error-fg">{campaign.failedCount} failed</span>
+                              )}
+                              {!!campaign.billingSkippedCount && <span>{campaign.billingSkippedCount} skipped</span>}
+                              {campaign.skippedNoEmailCount > 0 && (
+                                <span>{campaign.skippedNoEmailCount} skipped (no email)</span>
+                              )}
+                            </div>
+
+                            <div className="col-span-full flex flex-wrap gap-1.5 sm:justify-end">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCampaign({ id: campaign._id, subject: campaign.subject, billingNotice })}
+                                className={`${workspaceControlClass} sm:min-h-8`}
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                View recipients
+                              </button>
+                              {canRetry && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRetry(campaign._id)}
+                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-status-warning-border bg-status-warning-bg px-2.5 py-1 text-xs font-semibold text-status-warning-fg hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-status-warning-fg disabled:opacity-50 sm:min-h-8"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Retry failed
+                                </button>
+                              )}
+                              {canCancel && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleCancel(campaign._id)}
+                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-status-error-border bg-status-error-bg px-2.5 py-1 text-xs font-semibold text-status-error-fg hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-status-error-fg disabled:opacity-50 sm:min-h-8"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
-                </button>
-              </div>
+                </>
+              )}
             </div>
           </WorkspacePanel>
-        )}
 
+          <div className="grid min-w-0 gap-3.5">
+            <WorkspacePanel
+              compact
+              title="Sending setup"
+              action={emailUnavailable ? (
+                <StatusBadge label="Not configured" tone="warning" borderStyle="dashed" />
+              ) : commsSettings?.emailConfigured ? (
+                <StatusBadge label="Ready" tone="success" />
+              ) : (
+                <StatusBadge label="Checking…" tone="neutral" />
+              )}
+            >
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border-t border-ui-border p-3.5 text-xs leading-4 text-ui-fg-muted">
+                <dt>From</dt>
+                <dd className="min-h-8 break-words font-semibold text-ui-fg">{commsSettings?.effectiveFromPreview ?? (commsSettings ? "Not set" : "—")}</dd>
+                <dt>Reply-to</dt>
+                <dd className="break-words font-semibold text-ui-fg">{commsSettings?.effectiveReplyTo ?? (commsSettings ? "Not set" : "—")}</dd>
+                <dt>Timezone</dt>
+                <dd className="break-words font-semibold text-ui-fg">{commsSettings?.timezone ?? "—"}</dd>
+                <dt>Default release time</dt>
+                <dd className="font-semibold text-ui-fg">{commsSettings?.defaultReleaseTime ?? "—"}</dd>
+              </dl>
+            </WorkspacePanel>
+
+            {canSendParents && (
+              <WorkspacePanel compact title="Test email">
+                <div className="space-y-3 border-t border-ui-border p-3.5">
+                  <p className="text-sm text-ui-fg-muted">
+                    {emailUnavailable ? "Test emails are unavailable until sending is configured." : "Send a test to your account email. Parents won’t receive it."}
+                  </p>
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-ui-fg" htmlFor="test-email-template">
+                      Template
+                    </label>
+                    <select
+                      id="test-email-template"
+                      value={testTemplate}
+                      onChange={(e) => setTestTemplate(e.target.value as TemplateKey)}
+                      disabled={sendingTest || emailUnavailable}
+                      className={workspaceInputClass}
+                    >
+                      <option value="test">General portal preview</option>
+                      <option value="result_release">Result release notice</option>
+                      <option value="result_amendment">Report amendment notice</option>
+                      <option value="calendar_event">Calendar event teaser</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleSendTest}
+                      disabled={sendingTest || emailUnavailable}
+                      className={`${workspacePrimaryClass} w-full`}
+                    >
+                      {sendingTest ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          <span>Sending...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Send test email to me</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </WorkspacePanel>
+            )}
+          </div>
         </div>
       </main>
 
@@ -530,7 +516,7 @@ function CommunicationsOutbox({
           onClose={() => setSelectedCampaign(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -543,9 +529,11 @@ export default function CommunicationsPage() {
 
   if (!schoolId) {
     return (
-      <p role="status" className="p-6 text-sm text-ui-fg-muted">
-        Loading communications outbox...
-      </p>
+      <main className={workspaceContentClass}>
+        <p role="status" className="text-sm text-ui-fg-muted">
+          Loading communications outbox...
+        </p>
+      </main>
     );
   }
 
