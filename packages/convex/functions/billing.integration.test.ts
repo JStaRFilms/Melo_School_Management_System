@@ -58,6 +58,76 @@ describe("billing registered functions", () => {
     })).rejects.toThrow(/Manual extra fee plans cannot target classes/);
   });
 
+  it("issues a single fee-plan invoice in the selected branch and blocks duplicate bills even after a class move or cancellation", async () => {
+    const t = convexTest(schema, modules);
+    const { schoolId, homeId, classId, previousClassId, sessionId, termId, feePlanId, ada, bola } = await t.run(async ctx => {
+      const now = Date.now();
+      const timestamps = { createdAt: now, updatedAt: now };
+      const personId = await ctx.db.insert("persons", { ...timestamps, name: "School Owner", email: "admin@billing.test", authTokenIdentifier: adminIdentity.tokenIdentifier, status: "active" });
+      const groupId = await ctx.db.insert("schoolGroups", { ...timestamps, name: "Billing Group", slug: "billing-group", proprietorPersonId: personId, status: "active" });
+      async function branch(slug: string, isDefaultBranch: boolean) {
+        const schoolId = await ctx.db.insert("schools", { ...timestamps, name: slug, slug, status: "active" });
+        const userId = await ctx.db.insert("users", {
+          ...timestamps, schoolId, personId, name: "School Owner", email: "admin@billing.test", role: "admin",
+          authId: isDefaultBranch ? adminIdentity.subject : `owner-${slug}`,
+          authTokenIdentifier: isDefaultBranch ? adminIdentity.tokenIdentifier : undefined,
+        });
+        await ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId: userId, isDefaultBranch, status: "active", joinedAt: now, updatedAt: now });
+        await ctx.db.insert("schoolGroupBranches", { schoolId, groupId, isHeadquarters: isDefaultBranch, linkedAt: now });
+        return { schoolId, userId };
+      }
+      const home = await branch("billing-home", true);
+      const { schoolId, userId } = await branch("billing-second-branch", false);
+      const makeClass = (name: string) => ctx.db.insert("classes", { ...timestamps, schoolId, name, gradeName: name, level: "Primary" });
+      const classId = await makeClass("Primary 4");
+      const previousClassId = await makeClass("Primary 3");
+      const period = { ...timestamps, schoolId, startDate: now, endDate: now + 90 * 86_400_000, isActive: true };
+      const sessionId = await ctx.db.insert("academicSessions", { ...period, name: "2026/27" });
+      const termId = await ctx.db.insert("academicTerms", { ...period, sessionId, name: "First Term" });
+      const feePlanId = await ctx.db.insert("feePlans", {
+        ...timestamps, schoolId, name: "Tuition", currency: "NGN", lineItems: storedLineItems, isActive: true,
+        installmentPolicy: { enabled: false, installmentCount: 1, intervalDays: 0, firstDueDays: 14 }, createdBy: userId, updatedBy: userId,
+      });
+      async function student(name: string, admissionNumber: string, classId: Id<"classes">, enrollmentStatus: "active" | "withdrawn" = "active") {
+        const userId = await ctx.db.insert("users", { ...timestamps, schoolId, authId: `student-${admissionNumber}`, name, email: `${admissionNumber}@example.test`, role: "student" });
+        return await ctx.db.insert("students", { ...timestamps, schoolId, classId, userId, admissionNumber, enrollmentStatus });
+      }
+      await ctx.db.insert("schoolBillingSettings", { ...timestamps, schoolId, invoicePrefix: "BRANCH", defaultCurrency: "NGN",
+        defaultDueDays: 30, preferredProvider: "paystack", allowManualPayments: true, allowOnlinePayments: false, updatedBy: userId });
+      const ada = await student("Ada Cole", "A-1", previousClassId);
+      const bola = await student("Bola Bello", "A-2", classId);
+      await student("Chidi Eze", "A-3", classId, "withdrawn");
+      return { schoolId, homeId: home.schoolId, classId, previousClassId, sessionId, termId, feePlanId, ada, bola };
+    });
+    const billing = api.functions.billing;
+    const owner = t.withIdentity(adminIdentity);
+    const scope = { schoolId, classId, sessionId, termId, feePlanId };
+    await expect(t.query(billing.listFeePlanSingleStudentCandidates, scope)).rejects.toThrow(/Unauthorized/);
+    await expect(owner.query(billing.listFeePlanSingleStudentCandidates, { ...scope, schoolId: homeId })).rejects.toThrow(/Fee plan not found/);
+    await expect(owner.mutation(billing.createInvoiceFromFeePlan, { ...scope, schoolId: homeId, studentId: bola })).rejects.toThrow(/Fee plan not found/);
+    expect(await owner.query(billing.listFeePlanSingleStudentCandidates, scope)).toEqual([
+      { studentId: bola, name: "Bola Bello", admissionNumber: "A-2", alreadyBilled: false },
+    ]);
+
+    const invoice = await owner.mutation(billing.createInvoiceFromFeePlan, { ...scope, classId: previousClassId, studentId: ada });
+    expect(invoice).toMatchObject({ schoolId, studentId: ada, classId: previousClassId, status: "issued", dueDate: invoice.issuedAt + 14 * 86_400_000 });
+    await t.run(ctx => ctx.db.patch(ada, { classId }));
+    expect(await owner.query(billing.listFeePlanSingleStudentCandidates, scope)).toEqual(expect.arrayContaining([
+      { studentId: ada, name: "Ada Cole", admissionNumber: "A-1", alreadyBilled: true, invoiceNumber: invoice.invoiceNumber, invoiceCancelled: false },
+      { studentId: bola, name: "Bola Bello", admissionNumber: "A-2", alreadyBilled: false },
+    ]));
+    await expect(owner.mutation(billing.createInvoiceFromFeePlan, { ...scope, studentId: ada })).rejects.toThrow(/already exists/);
+    await t.run(ctx => ctx.db.patch(invoice._id, { status: "cancelled" }));
+    expect(await owner.query(billing.listFeePlanSingleStudentCandidates, scope)).toContainEqual(
+      expect.objectContaining({ studentId: ada, alreadyBilled: true, invoiceNumber: invoice.invoiceNumber, invoiceCancelled: true }),
+    );
+    await expect(owner.mutation(billing.createInvoiceFromFeePlan, { ...scope, studentId: ada })).rejects.toThrow(/was cancelled/);
+    expect(await owner.mutation(billing.applyFeePlanToClassStudents, scope)).toMatchObject({ createdCount: 1, skippedCount: 1 });
+    expect(await owner.query(billing.listFeePlanSingleStudentCandidates, scope)).toContainEqual(
+      expect.objectContaining({ studentId: bola, alreadyBilled: true, invoiceNumber: expect.any(String) }),
+    );
+  });
+
   it("creates a fee plan and tombstones its exact private draft in one transaction", async () => {
     const t = convexTest(schema, modules);
     const schoolId = await t.run(async (ctx) => {
