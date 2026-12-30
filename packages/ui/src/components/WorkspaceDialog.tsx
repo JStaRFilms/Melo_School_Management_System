@@ -45,7 +45,11 @@ export function WorkspaceDialog({ title, description, onClose, children, headerC
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      onCancel={event => { event.preventDefault(); dismiss(); }}
+      onCancel={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        void dismiss();
+      }}
       onPointerDown={dismissOnBackdrop ? event => { backdropPress.current = event.button === 0 && isBackdrop(event); } : undefined}
       onClick={dismissOnBackdrop ? event => {
         const startedOutside = backdropPress.current;

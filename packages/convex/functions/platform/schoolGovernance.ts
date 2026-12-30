@@ -2,13 +2,8 @@ import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { recordAuditEventHelper } from "../academic/audit";
-import {
-  CAPABILITY_CATALOG,
-  ensureFactoryRoleTemplate,
-  normalizeCapability,
-  permissionRows,
-  proprietorRoleAssignments,
-} from "../academic/rbac";
+import { CAPABILITY_CATALOG, normalizeCapability } from "../../../shared/src/capability-contract";
+import { ensureFactoryRoleTemplate, permissionRows, proprietorRoleAssignments } from "../academic/rbac";
 import { activeStaffMembership, isActiveStaff } from "../staffAttendanceSupport";
 import { getAuthenticatedPlatformAdmin } from "./auth";
 import { makeReviewToken } from "./auditMaintenance";
@@ -45,22 +40,27 @@ export async function assertStandaloneSchool(ctx: QueryCtx, schoolId: Id<"school
   }
 }
 
+export function assertOperationalSchoolRole(role: Doc<"roleTemplates">) {
+  if (role.code === "proprietor" || role.capabilities.some(cap => !operationalCapabilities.includes(normalizeCapability(cap)))) {
+    throw new ConvexError("This role grants access reserved for the school owner. Choose an operational role.");
+  }
+}
+
 // Keep legacy user roles and non-governance assignments intact. The management
 // marker prevents the old full administrator baseline from coming back later.
-export async function applyStandaloneGovernance(
+export async function applySchoolGovernance(
   ctx: MutationCtx,
   member: Doc<"branchMemberships">,
   authority: Selection["startingAuthority"],
   title: string | undefined,
   reason: string,
 ) {
+  if (authority === "proprietor") await assertStandaloneSchool(ctx, member.schoolId);
   const rows = await permissionRows(ctx, member._id);
   const now = Math.max(Date.now(), member.updatedAt + 1);
   for (const code of authority === "proprietor" ? ["proprietor"] : primaryAdminRoles) {
     const role = await ensureFactoryRoleTemplate(ctx, code);
-    if (authority === "primary_admin" && role.capabilities.some(cap => !operationalCapabilities.includes(normalizeCapability(cap)))) {
-      throw new ConvexError("A built-in role grants access reserved for the school owner. Review it before assigning Primary Admin.");
-    }
+    if (authority === "primary_admin") assertOperationalSchoolRole(role);
     const existingRole = rows.roles.find(row => row.roleTemplateId === role._id);
     if (authority === "proprietor") {
       for (const assignment of await proprietorRoleAssignments(ctx, member)) {
@@ -91,6 +91,24 @@ export async function applyStandaloneGovernance(
   });
 }
 
+async function currentGovernanceAuthority(
+  ctx: QueryCtx,
+  member: Doc<"branchMemberships">,
+): Promise<Selection["startingAuthority"] | null> {
+  if ((await proprietorRoleAssignments(ctx, member)).length > 0) return "proprietor";
+  if (!member.permissionsManagedAt) return null;
+
+  const { roles, grants, restrictions } = await permissionRows(ctx, member._id);
+  if (!grants.some(row => normalizeCapability(row.capability) === managePermissions) ||
+    restrictions.some(row => normalizeCapability(row.capability) === managePermissions)) return null;
+
+  const roleCodes = await Promise.all(roles.map(async row => {
+    const template = await ctx.db.get(row.roleTemplateId);
+    return template?.code ?? row.roleTemplateKey;
+  }));
+  return primaryAdminRoles.every(code => roleCodes.includes(code)) ? "primary_admin" : null;
+}
+
 export const getSchoolGovernanceStaff = query({
   args: { schoolId: v.id("schools"), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { schoolId, cursor }) => {
@@ -106,7 +124,16 @@ export const getSchoolGovernanceStaff = query({
     return {
       groupManaged,
       active: school.status !== "pending" && school.status !== "suspended",
-      staff: page.page.map(({ _id, name, email, role }) => ({ _id, name, email, administrator: role === "admin" })),
+      staff: await Promise.all(page.page.map(async user => {
+        const { _id, name, email, role } = user;
+        const administrator = role === "admin";
+        const member = administrator ? await activeStaffMembership(ctx, user) : null;
+        return {
+          _id, name, email, administrator,
+          currentAuthority: member ? await currentGovernanceAuthority(ctx, member) : null,
+          displayTitle: member?.displayTitle ?? null,
+        };
+      })),
       nextCursor: page.isDone ? null : page.continueCursor,
     };
   },
@@ -205,7 +232,7 @@ export const assignStandaloneSchoolGovernanceRole = mutation({
         updatedAt: now,
       });
     }
-    await applyStandaloneGovernance(ctx, plan.member, args.startingAuthority, plan.title, reason);
+    await applySchoolGovernance(ctx, plan.member, args.startingAuthority, plan.title, reason);
     const { docId: auditEventId } = await recordAuditEventHelper(ctx, {
       schoolId: args.schoolId, actorKind: "platform_admin", actorEmailSnapshot: actor.email,
       module: "rbac", action: assignmentAction, targetType: "branchMembership", targetId: plan.member._id,

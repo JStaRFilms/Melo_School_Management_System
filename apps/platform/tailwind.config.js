@@ -5,6 +5,7 @@ module.exports = {
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./lib/**/*.{js,ts,jsx,tsx,mdx}",
     "../../packages/ui/src/**/*.{js,ts,jsx,tsx,mdx}",
+    "../../packages/shared/src/components/{AuditExplorerView,ChangePasswordModal}.tsx",
   ],
   theme: {
     extend: {

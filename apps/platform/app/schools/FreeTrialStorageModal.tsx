@@ -8,6 +8,7 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { AlertTriangle, CheckCircle2, HardDrive, Loader2 } from "lucide-react";
 import { getErrorMessage } from "@school/shared/toast";
+import { workspaceInputClass } from "@school/ui";
 import {
   PlatformSheet,
   SheetFooterButtons,
@@ -254,7 +255,7 @@ export function FreeTrialStorageModal({
                   setConfirmedInventoryKey(inventoryKey);
                 }}
                 autoComplete="off"
-                className="mt-2 w-full rounded-xl border border-ui-border px-3 py-2 font-mono text-xs text-ui-fg focus:border-ui-accent-fg focus:outline-none"
+                className={`${workspaceInputClass} mt-2`}
               />
             </div>
 

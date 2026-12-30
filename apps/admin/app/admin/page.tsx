@@ -8,12 +8,14 @@ import { useAuth } from "@/AuthProvider";
 import { useActiveBranch } from "@/useActiveBranch";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
-import { MetricCard, PageHeader, workspaceContentClass } from "@school/ui";
+import { MetricCard, PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { AdminCreationForm } from "./components/AdminCreationForm";
 import { LeadProtectionSection } from "./components/LeadProtectionSection";
 import { StaffDirectorySection } from "./components/StaffDirectorySection";
 import { TeacherPromotionSection } from "./components/TeacherPromotionSection";
 import { AdminDirectorySection } from "./components/AdminDirectorySection";
+
+const directoryLayoutClass = "grid min-w-0 items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]";
 
 type TeacherRecord = {
   _id: string;
@@ -44,7 +46,6 @@ function AdminManagementContent({ schoolId }: { schoolId: Id<"schools"> }) {
     "functions/academic/academicSetup:listTeachers" as never,
     canManagePermissions ? { schoolId } as never : "skip",
   ) as TeacherRecord[] | undefined;
-
 
   const showNotice = (notice: { tone: "success" | "error"; title?: string; message: string }) => {
     const title = notice.title ?? (notice.tone === "success" ? "Success" : "Something went wrong");
@@ -92,121 +93,108 @@ function AdminManagementContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   if (data === undefined) {
     return (
-      <div className={workspaceContentClass}>
-        <div className="animate-pulse space-y-12">
-          <div className="space-y-4">
-            <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
+      <main className={workspaceContentClass} aria-busy="true">
+        <p className="sr-only" role="status">Loading school staff…</p>
+        <div className="space-y-3 motion-safe:animate-pulse" aria-hidden="true">
+          <div className="h-9 w-48 rounded-lg bg-ui-border" />
+          <div className="h-3 w-56 rounded bg-ui-border" />
+        </div>
+        <div className={`${directoryLayoutClass} motion-safe:animate-pulse`} aria-hidden="true">
+          <div className="grid gap-3.5">
+            <div className="space-y-3.5 rounded-xl border border-ui-border bg-ui-surface p-3.5">
+              <div className="h-5 w-32 rounded bg-ui-border" />
+              <div className="h-24 rounded-lg bg-ui-border" />
+            </div>
+            <div className="space-y-3.5 rounded-xl border border-ui-border bg-ui-surface p-3.5">
+              <div className="h-5 w-24 rounded bg-ui-border" />
+              <div className="h-24 rounded-lg bg-ui-border" />
+            </div>
           </div>
-          <div className="grid gap-10 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-12">
-              <div className="h-64 rounded-xl bg-ui-surface-subtle" />
-              <div className="h-96 rounded-xl bg-ui-surface-subtle" />
-            </div>
-            <div className="space-y-10">
-              <div className="h-48 rounded-xl bg-ui-surface-subtle" />
-              <div className="h-48 rounded-xl bg-ui-surface-subtle" />
-            </div>
+          <div className="space-y-3.5 rounded-xl border border-ui-border bg-ui-surface p-3.5">
+            <div className="h-5 w-36 rounded bg-ui-border" />
+            <div className="h-12 rounded-lg bg-ui-border" />
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-ui-bg">
-      <nav aria-label="Governance" className="flex flex-wrap gap-4 border-b bg-ui-surface py-3 text-sm">
-        {hasEffectiveCapability(workspaceAccess, "audit.group.view") && <Link className="underline" href="/admin/group">School group</Link>}
-        {(hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") || hasEffectiveCapability(workspaceAccess, "permissions.manage")) && <Link className="underline" href="/admin/permissions">Staff permissions</Link>}
-        {(hasEffectiveCapability(workspaceAccess, "audit.branch.view") || hasEffectiveCapability(workspaceAccess, "audit.view")) && <Link className="underline" href="/admin/audit">Audit explorer</Link>}
-      </nav>
-      <style dangerouslySetInnerHTML={{ __html: `
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 5px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: transparent;
-        }
-        .custom-scrollbar:hover::-webkit-scrollbar-thumb {
-          background: rgba(15, 23, 42, 0.15);
-          border-radius: 10px;
-        }
-      `}} />
-
-      <div className="flex-1 flex flex-col lg:flex-row-reverse lg:overflow-hidden">
-        {/* Sidebar Bucket */}
-        <aside className="w-full lg:w-[400px] lg:h-full lg:overflow-y-auto border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-bg custom-scrollbar shrink-0">
-          <div className="p-3.5 min-[721px]:p-5 space-y-4">
-            {canOnboardAdmins && (
-              <AdminCreationForm
-                schoolId={schoolId}
-                onSuccess={(msg) =>
-                  showNotice({ tone: "success", title: "Success", message: msg })
-                }
-                onError={(title, msg) =>
-                  showNotice({ tone: "error", title, message: msg })
-                }
-              />
-            )}
-
-            {canManagePermissions && (
-              <TeacherPromotionSection
-                schoolId={schoolId}
-                teachers={teachers ?? []}
-                onSuccess={(msg) =>
-                  showNotice({ tone: "success", title: "Success", message: msg })
-                }
-                onError={(title, msg) =>
-                  showNotice({ tone: "error", title, message: msg })
-                }
-              />
-            )}
-
-            <div className="pt-4 border-t border-ui-border p-1">
-              <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
-                Audit Trail
-              </h4>
-              <p className="mt-1 text-[10px] leading-relaxed font-medium text-ui-fg-muted">
-                Actions are logged and immutable.
-              </p>
-            </div>
-            
-            <LeadProtectionSection leadAdmin={leadAdmin} />
+    <main className={workspaceContentClass}>
+      <PageHeader
+        tone="first-bell"
+        eyebrow="People / Staff"
+        title="School staff"
+        description="Manage staff and admin access."
+        actions={
+          <div className="grid max-w-xl grid-cols-3 gap-2">
+            <MetricCard compact label="Admin accounts" value={String(data.admins.length)} />
+            <MetricCard compact label="Active admins" value={String(activeAdmins.length)} />
+            <MetricCard compact label="Direct reports" value={String(viewerDirectReports)} />
           </div>
-        </aside>
-
-        {/* Main Bucket */}
-        <main className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar lg:[scrollbar-gutter:stable]">
-          <div className={workspaceContentClass}>
-            <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
-              tone="first-bell" eyebrow="People / Staff" title="School staff" description="Manage staff and admin access."
-              actions={
-                <div className="grid max-w-xl grid-cols-3 gap-2">
-                  <MetricCard compact label="Admin accounts" value={String(data.admins.length)} />
-                  <MetricCard compact label="Active admins" value={String(activeAdmins.length)} />
-                  <MetricCard compact label="Direct reports" value={String(viewerDirectReports)} />
-                </div>
+        }
+      />
+      <nav aria-label="Governance" className="flex flex-wrap gap-2 empty:hidden">
+        {hasEffectiveCapability(workspaceAccess, "audit.group.view") && (
+          <Link href="/admin/group" className={workspaceControlClass}>School group</Link>
+        )}
+        {canManagePermissions && (
+          <Link href="/admin/permissions" className={workspaceControlClass}>Staff permissions</Link>
+        )}
+        {(hasEffectiveCapability(workspaceAccess, "audit.branch.view") ||
+          hasEffectiveCapability(workspaceAccess, "audit.view")) && (
+          <Link href="/admin/audit" className={workspaceControlClass}>Audit explorer</Link>
+        )}
+      </nav>
+      <div className={directoryLayoutClass}>
+        <div className="grid min-w-0 gap-3.5">
+          <AdminDirectorySection
+            admins={data.admins}
+            schoolId={schoolId}
+            viewerUserId={viewerUserId}
+            viewerIsLead={viewerIsLead}
+            leadAdminId={leadAdmin?._id ?? null}
+            canManagePermissions={canManagePermissions}
+            canSuspendAdmins={canSuspendAdmins}
+            onRunAction={runAdminAction}
+          />
+          <StaffDirectorySection schoolId={schoolId} />
+        </div>
+        <aside aria-label="Admin access" className="grid min-w-0 gap-3.5">
+          {canOnboardAdmins && (
+            <AdminCreationForm
+              schoolId={schoolId}
+              onSuccess={(msg) =>
+                showNotice({ tone: "success", title: "Success", message: msg })
+              }
+              onError={(title, msg) =>
+                showNotice({ tone: "error", title, message: msg })
               }
             />
-
-
-            <AdminDirectorySection
-              admins={data.admins}
+          )}
+          {canManagePermissions && (
+            <TeacherPromotionSection
               schoolId={schoolId}
-              viewerUserId={viewerUserId}
-              viewerIsLead={viewerIsLead}
-              leadAdminId={leadAdmin?._id ?? null}
-              canManagePermissions={canManagePermissions}
-              canSuspendAdmins={canSuspendAdmins}
-              onRunAction={runAdminAction}
+              teachers={teachers ?? []}
+              onSuccess={(msg) =>
+                showNotice({ tone: "success", title: "Success", message: msg })
+              }
+              onError={(title, msg) =>
+                showNotice({ tone: "error", title, message: msg })
+              }
             />
-
-            {schoolId && <StaffDirectorySection schoolId={schoolId} />}
-          </div>
-        </main>
+          )}
+          <WorkspacePanel compact title="School access summary">
+            <div className="grid gap-3.5 border-t border-ui-border p-3.5">
+              <div>
+                <h3 className="text-sm font-bold text-ui-fg">Audit trail</h3>
+                <p className="mt-0.5 text-xs text-ui-fg-muted">Actions are logged and immutable.</p>
+              </div>
+              <LeadProtectionSection leadAdmin={leadAdmin} />
+            </div>
+          </WorkspacePanel>
+        </aside>
       </div>
-    </div>
+    </main>
   );
 }

@@ -195,10 +195,10 @@ it("uses one typed defaults editor with review, origin and explicit branch reset
   });
   mocks.save.mockResolvedValue(3);
   render(<GroupDomainDefaults groupId={groupId} branches={branches} />);
-  fireEvent.change(screen.getByLabelText("Settings domain"), {
+  fireEvent.change(screen.getByLabelText("Setting"), {
     target: { value: "notification_preferences" },
   });
-  expect(screen.getByText(/in-app Portal academic updates only/)).toBeInTheDocument();
+  expect(screen.getByText(/academic updates appear in the Family Portal/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Review default" }));
   expect(await screen.findByText(/will not be rewritten/)).toBeInTheDocument();
   const confirm = screen.getByRole("button", { name: "Confirm default" });
@@ -211,12 +211,12 @@ it("uses one typed defaults editor with review, origin and explicit branch reset
     expectedVersion: 2,
     setting: expect.objectContaining({ domain: "notification_preferences" }),
   })));
-  fireEvent.change(screen.getByLabelText("Authorized branch override"), {
+  fireEvent.change(screen.getByLabelText("Branch for override"), {
     target: { value: schoolId },
   });
-  expect(await screen.findByText(/Effective origin: group/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Inherit / reset to group")).toBeChecked();
-  expect(screen.getByText(/Counters and claims always remain branch-owned/)).toBeInTheDocument();
+  expect(await screen.findByText("Group default")).toBeInTheDocument();
+  expect(screen.getByLabelText("Follow group default")).toBeChecked();
+  expect(screen.getByText(/Each branch keeps its own counters and assigned numbers/)).toBeInTheDocument();
 });
 
 it("operations shows denied vs unavailable, validates dates, and never enables a fake drilldown", async () => {

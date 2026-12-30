@@ -1,9 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import ServicesLayout from "../app/services/layout";
 import { PersistentPlatformShell } from "../lib/PersistentPlatformShell";
 
 const mocks = vi.hoisted(() => ({ replace: vi.fn(), auth: vi.fn(), pathname: "/services" }));
+vi.mock("next/link", () => ({ default: ({ children, ...props }: { children: ReactNode; href: string }) => <a {...props}>{children}</a> }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock("@/AuthProvider", () => ({ useAuth: mocks.auth }));
 vi.mock("@/auth-client", () => ({ authClient: {} }));
@@ -34,6 +36,25 @@ it("keeps the Platform header mounted across sibling routes and bypasses auth ro
   view.rerender(<PersistentPlatformShell><p>Platform sign in</p></PersistentPlatformShell>);
   expect(screen.queryByRole("banner")).not.toBeInTheDocument();
   expect(screen.getByText("Platform sign in")).toBeInTheDocument();
+});
+
+it("keeps all five links and the active destination in the mobile menu on nested routes", () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const signOut = vi.fn();
+  mocks.auth.mockReturnValue({ isAuthenticated: true, isLoading: false, isPlatformAdmin: true, signOut });
+  mocks.pathname = "/schools/create";
+  render(<PersistentPlatformShell><p>Create school form</p></PersistentPlatformShell>);
+  fireEvent.click(screen.getByRole("button", { name: "Platform menu" }));
+  const menu = within(screen.getByRole("dialog", { name: "Platform menu" }));
+  const nav = within(menu.getByRole("navigation", { name: "Platform navigation" }));
+  expect(nav.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/schools", "/groups", "/audit", "/commercial", "/services"]);
+  expect(nav.getByRole("link", { name: "Schools" })).toHaveAttribute("aria-current", "page");
+  expect(nav.getByRole("link", { name: "School groups" })).not.toHaveAttribute("aria-current");
+
+  fireEvent.click(menu.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Sign out" })).getByRole("button", { name: "Back" }));
+  expect(screen.getByRole("dialog", { name: "Platform menu" })).toBeVisible();
+  expect(signOut).not.toHaveBeenCalled();
 });
 
 it("uses the saved dark theme while checking Platform access and mounts content when ready", () => {

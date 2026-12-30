@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { PageHeader, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import Link from "next/link";
 import { formatBranchName } from "@school/shared";
 import { useState } from "react";
@@ -32,28 +32,31 @@ export default function BranchGroupDefaultsPage() {
           </Link>
         } />
       <SettingsNavigationTabs />
-      {!memberships ? <p role="status">Loading authorized branches…</p> : linked.length === 0 ? (
-        <p>No active linked branch membership is available. A group link alone does not grant access.</p>
+      {!memberships ? <p role="status">Loading branches…</p> : !selected ? (
+        <p className="text-sm text-ui-fg-muted">You need an active membership at a branch in a school group to manage its defaults.</p>
       ) : (
-        <>
-          <WorkspacePanel compact title="Branch inheritance">
-          <label className="block max-w-xl space-y-1 border-t border-ui-border p-3.5 text-sm font-semibold">
-            Branch
-            <select className="mt-1 w-full rounded border border-ui-border p-2" value={selected?.schoolId ?? ""} onChange={(event) => setSchoolId(linked.find((item) => item.schoolId === event.target.value)?.schoolId)}>
-              {linked.map((membership) => <option key={membership.schoolId} value={membership.schoolId}>{formatBranchName(membership, linked)} · {membership.groupName}</option>)}
-            </select>
-          </label>
-          </WorkspacePanel>
-          {selected && (
-            <GroupDomainDefaults
-              key={`${selected.groupId}:${selected.schoolId}`}
-              groupId={selected.groupId}
-              branches={[selected]}
-              branchOnly
-              initialSchoolId={selected.schoolId}
-            />
+        <GroupDomainDefaults
+          groupId={selected.groupId}
+          branches={[selected]}
+          branchOnly
+          branchSchoolId={selected.schoolId}
+          branchPicker={(
+            <label className="grid gap-1 text-sm font-semibold">
+              Branch
+              <select
+                className={workspaceInputClass}
+                value={selected.schoolId}
+                onChange={(event) => setSchoolId(linked.find((item) => item.schoolId === event.target.value)?.schoolId)}
+              >
+                {linked.map((membership) => (
+                  <option key={membership.schoolId} value={membership.schoolId}>
+                    {formatBranchName(membership, linked)} · {membership.groupName}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
-        </>
+        />
       )}
     </main>
   );
