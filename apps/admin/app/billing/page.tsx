@@ -47,6 +47,7 @@ import { SponsorCreditDetail, SponsorPaymentsWorkspace } from "./components/Spon
 import { SponsorDeposit } from "./components/SponsorDeposit";
 import { BulkApplicationForm } from "./components/forms/BulkApplicationForm";
 import { FeePlanDialog } from "./components/forms/FeePlanDialog";
+import { SingleStudentFeePlanForm } from "./components/forms/SingleStudentFeePlanForm";
 
 // Hooks & Utils
 import { useBillingActions } from "./hooks/useBillingActions";
@@ -82,6 +83,7 @@ type BillingInspector =
   | { kind: "sponsor-credit"; schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; invoiceId?: string; justRecorded?: boolean }
   | { kind: "cancel-batch"; id: Id<"feePlanApplications"> }
   | { kind: "application" | "plan" | "recovery" }
+  | { kind: "single-student"; feePlanId: string; schoolId: Id<"schools">; actorKey: string }
   | { kind: "select-arrears" | "transfer-instructions"; schoolId: Id<"schools"> }
   | { kind: "bill-issuance"; schoolId: Id<"schools">; opener: HTMLElement; actorKey: string }
   | { kind: "notice"; schoolId: Id<"schools">; source?: BillingNoticeScope };
@@ -670,6 +672,9 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
           onNewPlan={canManageFeePlans ? openFeePlan : undefined}
           hasUnfinishedDraft={feePlanDirty || recoveryExists}
           onDuplicatePlan={canManageFeePlans ? openFeePlanCopy : undefined} duplicateBlockReason={duplicateBlockReason}
+          onBillStudent={canIssueInvoices && schoolId === data.school.id ? feePlanId => {
+            setInspector({ kind: "single-student", feePlanId, schoolId, actorKey: billingActorKey });
+          } : undefined}
           onApplyPlan={canIssueInvoices ? planId => {
             const plan = data.feePlans.find(item => item._id === planId);
             const targetClass = plan?.targetClassIds.length === 1 ? plan.targetClassIds[0] : "";
@@ -815,6 +820,16 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
           key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}
           invoiceId={inspector.invoiceId} onClose={() => { if (inspector.kind === "record") changeTab("payments"); setInspector(null); }} />}
+        {inspector?.kind === "single-student" && canIssueInvoices && schoolId === inspector.schoolId && schoolId === data.school.id && inspector.actorKey === billingActorKey &&
+          <CollectionsReadBoundary key={`${schoolId}:${inspector.feePlanId}`} fallback={retry => <WorkspaceDialog title="Bill one student"
+            placement="right" wide scrollBody onClose={() => setInspector(null)}>
+            <p className="mb-3 text-sm text-ui-fg-muted" role="alert">Couldn’t load the details needed to issue this invoice.</p>
+            <button type="button" className={workspaceControlClass} onClick={retry}>Try again</button>
+          </WorkspaceDialog>}>
+            <SingleStudentFeePlanForm schoolId={schoolId} initialFeePlanId={inspector.feePlanId} feePlans={data.feePlans} classes={classes}
+              connected={draftConnection.connected && draftConnection.authenticated}
+              onClose={() => setInspector(current => current === inspector ? null : current)} />
+          </CollectionsReadBoundary>}
         {inspector?.kind === "application" && canIssueInvoices && <WorkspaceDialog title="Bulk invoice a class" placement="right" wide closeDisabled={issuing} onClose={() => setInspector(null)}>
           <BulkApplicationForm draft={feePlanApplicationDraft} onChange={setFeePlanApplicationDraft} onSubmit={handleApplyFeePlan}
             classes={classes ?? []} sessions={sessions ?? []} terms={applicationTerms ?? []} feePlans={data.feePlans} busy={issuing} onCancel={() => setInspector(null)}
