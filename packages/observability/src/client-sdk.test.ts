@@ -21,7 +21,7 @@ it("ships only a scrubbed exception when the browser SDK catches a window error"
   const { default: posthog } = await import("posthog-js");
   vi.useFakeTimers();
 
-  initClientObservability({
+  await initClientObservability({
     app: "portal", environment: "preview", token: "phc_fixture", host: "https://browser-ingest.example.test",
   });
   posthog.capture("$pageview", { email: "private-pageview@example.test" });

@@ -1,13 +1,13 @@
 "use client";
 
-import { useId } from "react";
 import { Save, Loader2 } from "lucide-react";
-import { workspaceControlClass, workspacePrimaryClass } from "@school/ui";
+import { ScoreRecoveryBar, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { useSaveAction } from "@school/shared/examSelection/client";
 import type { SaveBarProps } from "@school/shared/examSelection";
 
 type SaveActionBarProps = SaveBarProps & {
   recoveryMessage?: string;
+  clearedCount: number;
   onRestore: () => void;
 };
 
@@ -21,9 +21,9 @@ export function SaveActionBar({
   isEditingLocked = false,
   lockMessage,
   recoveryMessage,
+  clearedCount,
   onRestore,
 }: SaveActionBarProps) {
-  const recoveryId = useId();
   const { isSaving, handleSave } = useSaveAction({
     hasUnsavedChanges,
     isEditingLocked,
@@ -38,24 +38,19 @@ export function SaveActionBar({
   const isDisabled = isEditingLocked || !hasUnsavedChanges || isSaving || Boolean(recoveryMessage);
 
   return (
-    <div role="group" aria-label="Score saving" className="sticky bottom-0 z-30 flex flex-wrap items-center justify-end gap-2 border-t border-ui-border bg-ui-surface pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-      {isEditingLocked && lockMessage && <p className="w-full text-xs font-semibold text-status-warning-fg sm:mr-auto sm:w-auto">{lockMessage}</p>}
-      {recoveryMessage && (
-        <p id={recoveryId} role="status" className="basis-full rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm font-semibold text-status-warning-fg">
-          {recoveryMessage}
-        </p>
-      )}
-      <button type="button" onClick={onCancel} disabled={isSaving} className={workspaceControlClass}>Cancel</button>
-      {recoveryMessage && (
-        <button type="button" onClick={onRestore} disabled={isEditingLocked || isSaving} aria-describedby={recoveryId} className={workspaceControlClass}>
-          Restore
+    <ScoreRecoveryBar
+      status={isEditingLocked && lockMessage && <p className="mb-1 text-xs font-semibold text-status-warning-fg">{lockMessage}</p>}
+      message="Saving scores does not release report cards."
+      recovery={recoveryMessage ? { message: recoveryMessage, count: clearedCount, onRestore, disabled: isEditingLocked || isSaving } : undefined}
+      secondaryActions={<button type="button" onClick={onCancel} disabled={isSaving} className={workspaceControlClass}>Cancel</button>}
+    >
+      {(descriptionId) => (
+        <button type="button" onClick={handleSave} disabled={isDisabled} aria-describedby={descriptionId} className={workspacePrimaryClass}>
+          {isSaving ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Save aria-hidden="true" className="size-4" />}
+          {isSaving ? "Saving…" : isEditingLocked ? "Editing locked" : hasValidationErrors && !recoveryMessage
+            ? `Fix ${errorCount} ${errorCount === 1 ? "error" : "errors"}` : "Save scores"}
         </button>
       )}
-      <button type="button" onClick={handleSave} disabled={isDisabled} aria-describedby={recoveryMessage ? recoveryId : undefined} className={workspacePrimaryClass}>
-        {isSaving ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Save aria-hidden="true" className="size-4" />}
-        {isSaving ? "Saving…" : isEditingLocked ? "Editing locked" : hasValidationErrors && !recoveryMessage
-          ? `Fix ${errorCount} ${errorCount === 1 ? "error" : "errors"}` : "Save changes"}
-      </button>
-    </div>
+    </ScoreRecoveryBar>
   );
 }

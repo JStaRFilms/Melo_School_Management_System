@@ -16,6 +16,7 @@ import { getActiveSession } from "./academic/sessionScope";
 import {
   isStudentEnrolledInClassForSession,
   listActiveStudentsInClassForSession,
+  studentMembershipReadBudget,
 } from "./academic/studentClassMembership";
 import {
   activeBillingProviderMode,
@@ -273,13 +274,18 @@ const revokeFeePlanInvoicesResultValidator = v.object({
   continueRunId: v.union(v.id("feePlanLifecycleRuns"), v.null()),
 });
 
-const createInvoiceValidator = v.object({
-  bankAccountId: v.optional(v.id("schoolBankAccounts")),
+const feePlanPeriodFields = {
   feePlanId: v.id("feePlans"),
-  studentId: v.id("students"),
   classId: v.id("classes"),
   sessionId: v.id("academicSessions"),
   termId: v.id("academicTerms"),
+};
+
+const createInvoiceValidator = v.object({
+  ...feePlanPeriodFields,
+  schoolId: v.optional(v.id("schools")),
+  bankAccountId: v.optional(v.id("schoolBankAccounts")),
+  studentId: v.id("students"),
   waiverAmount: v.optional(v.number()),
   discountAmount: v.optional(v.number()),
   dueDate: v.optional(v.number()),
@@ -693,6 +699,7 @@ async function createInvoiceFromFeePlanRecord(args: {
   waiverAmount?: number;
   discountAmount?: number;
   dueDate?: number;
+  defaultDueDays?: number;
   notes?: string | null;
   applicationId?: Id<"feePlanApplications">;
   issuedBy: Id<"users">;
@@ -717,7 +724,7 @@ async function createInvoiceFromFeePlanRecord(args: {
     issuedAt +
       Math.max(
         1,
-        args.settingsRecord?.defaultDueDays ?? args.feePlan.installmentPolicy.firstDueDays ?? 14
+        args.defaultDueDays ?? args.settingsRecord?.defaultDueDays ?? args.feePlan.installmentPolicy.firstDueDays ?? 14
       ) *
         24 *
         60 *
@@ -872,25 +879,34 @@ function buildPaystackEventId(payload: any, fallbackReference: string) {
   return `paystack:${eventMarker}`;
 }
 
-async function verifyPaystackReferenceAndReconcile(
+type PaystackReferenceContext = {
+  schoolId: Id<"schools">;
+  invoiceId: Id<"studentInvoices">;
+  invoiceNumber: string;
+  mode: "test" | "live";
+  routingMode?: "mode_a_direct" | "mode_b_split";
+};
+
+async function verifyPaystackReferenceHttp(
   ctx: any,
   reference: string,
   options?: {
     expectedSchoolId?: Id<"schools"> | null;
     expectedInvoiceId?: Id<"studentInvoices">;
     attemptReconciliationSource?: "return_page" | "webhook" | "admin_poll";
+    prefetchedReferenceContext?: PaystackReferenceContext | null;
+    prefetchedSecretKeys?: Partial<Record<"test" | "live", string | null>>;
   }
-): Promise<{
-  event: any;
-  invoice: any;
-  payment: any;
-}> {
-  const referenceContext: any = await ctx.runQuery(
-    (internal as any).functions.billingProviders.resolveSchoolPaystackReferenceContextInternal,
-    {
-      reference,
-    }
-  );
+) {
+  const referenceContext: PaystackReferenceContext | null =
+    options?.prefetchedReferenceContext !== undefined
+      ? options.prefetchedReferenceContext
+      : await ctx.runQuery(
+          (internal as any).functions.billingProviders.resolveSchoolPaystackReferenceContextInternal,
+          {
+            reference,
+          }
+        );
 
   if (!referenceContext) {
     throw new ConvexError("Verified Paystack payment could not be resolved to a school invoice");
@@ -908,6 +924,11 @@ async function verifyPaystackReferenceAndReconcile(
   let activeSecretKey: string | null = null;
   if (usesMeloMasterKey) {
     activeSecretKey = getMeloMasterPaystackSecretKey(referenceContext.mode);
+  } else if (
+    options?.prefetchedSecretKeys &&
+    referenceContext.mode in options.prefetchedSecretKeys
+  ) {
+    activeSecretKey = options.prefetchedSecretKeys[referenceContext.mode] ?? null;
   } else {
     const gatewayContext: any = await ctx.runQuery(
       (internal as any).functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
@@ -961,30 +982,49 @@ async function verifyPaystackReferenceAndReconcile(
       ? "charge.success"
       : `payment.${normalizeBillingText(data.status) ?? "unknown"}`;
 
+  return {
+    schoolId: referenceContext.schoolId,
+    provider: "paystack" as const,
+    providerMode: referenceContext.mode,
+    eventId: buildPaystackEventId(payload, verification.reference),
+    eventType,
+    reference: verification.reference,
+    invoiceId: referenceContext.invoiceId,
+    invoiceNumber: referenceContext.invoiceNumber,
+    gatewayReference: verification.reference,
+    amountMinor: verification.amountMinor,
+    currency: verification.currency,
+    ...(verification.feesMinor !== null ? { actualPaystackFeeKobo: verification.feesMinor } : {}),
+    payerName: metadata.payerName,
+    payerEmail: metadata.payerEmail,
+    rawBody: JSON.stringify(payload),
+    payload,
+    signatureValid: true,
+    verificationMessage: "Paystack verify endpoint confirmed payment",
+    attemptReconciliationSource: options?.attemptReconciliationSource ?? ("return_page" as const),
+    receivedAt: Date.now(),
+  };
+}
+
+async function verifyPaystackReferenceAndReconcile(
+  ctx: any,
+  reference: string,
+  options?: {
+    expectedSchoolId?: Id<"schools"> | null;
+    expectedInvoiceId?: Id<"studentInvoices">;
+    attemptReconciliationSource?: "return_page" | "webhook" | "admin_poll";
+    prefetchedReferenceContext?: PaystackReferenceContext | null;
+    prefetchedSecretKeys?: Partial<Record<"test" | "live", string | null>>;
+  }
+): Promise<{
+  event: any;
+  invoice: any;
+  payment: any;
+}> {
+  const eventArgs = await verifyPaystackReferenceHttp(ctx, reference, options);
   return await ctx.runMutation(
     (internal as any).functions.billing.recordVerifiedGatewayEventInternal,
-    {
-      schoolId: referenceContext.schoolId,
-      provider: "paystack",
-      providerMode: referenceContext.mode,
-      eventId: buildPaystackEventId(payload, verification.reference),
-      eventType,
-      reference: verification.reference,
-      invoiceId: referenceContext.invoiceId,
-      invoiceNumber: referenceContext.invoiceNumber,
-      gatewayReference: verification.reference,
-      amountMinor: verification.amountMinor,
-      currency: verification.currency,
-      ...(verification.feesMinor !== null ? { actualPaystackFeeKobo: verification.feesMinor } : {}),
-      payerName: metadata.payerName,
-      payerEmail: metadata.payerEmail,
-      rawBody: JSON.stringify(payload),
-      payload,
-      signatureValid: true,
-      verificationMessage: "Paystack verify endpoint confirmed payment",
-      attemptReconciliationSource: options?.attemptReconciliationSource ?? "return_page",
-      receivedAt: Date.now(),
-    }
+    eventArgs
   );
 }
 
@@ -999,6 +1039,7 @@ export const resolveUnmatchedWebhookSchoolInternal = internalQuery({
 
 export const resolveBillingInvoiceForWebhookInternal = internalQuery({
   args: {
+    schoolId: v.optional(v.id("schools")),
     invoiceId: v.optional(v.id("studentInvoices")),
     invoiceNumber: v.optional(v.string()),
   },
@@ -1013,7 +1054,7 @@ export const resolveBillingInvoiceForWebhookInternal = internalQuery({
   handler: async (ctx, args) => {
     if (args.invoiceId) {
       const invoice = await ctx.db.get(args.invoiceId);
-      if (!invoice) {
+      if (!invoice || (args.schoolId && invoice.schoolId !== args.schoolId)) {
         return null;
       }
 
@@ -1024,11 +1065,13 @@ export const resolveBillingInvoiceForWebhookInternal = internalQuery({
       };
     }
 
-    if (args.invoiceNumber) {
-      const invoices = await ctx.db.query("studentInvoices").collect();
-      const invoice = invoices.find(
-        (entry: any) => entry.invoiceNumber === args.invoiceNumber
-      );
+    if (args.invoiceNumber && args.schoolId) {
+      const invoice = await ctx.db
+        .query("studentInvoices")
+        .withIndex("by_school_and_number", (q) =>
+          q.eq("schoolId", args.schoolId!).eq("invoiceNumber", args.invoiceNumber!)
+        )
+        .first();
       if (!invoice) {
         return null;
       }
@@ -1124,83 +1167,36 @@ export const resolveBillingInvoiceForPaymentLinkInternal = internalQuery({
   handler: resolveInvoicePaymentLink,
 });
 
-async function loadBillingLookups(ctx: QueryCtx, schoolId: Id<"schools">) {
-  const [students, users, classes, sessions, terms, feePlans] = await Promise.all([
-    ctx.db.query("students").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
-    ctx.db.query("users").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
-    ctx.db.query("classes").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
-    ctx.db.query("academicSessions").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
-    ctx.db.query("academicTerms").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
-    ctx.db.query("feePlans").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
-  ]);
-
-  const usersById = new Map(users.map(user => [user._id, user]));
-  const studentUserByStudentId = new Map<string, string>();
-  for (const student of students) {
-    const studentUser = usersById.get(student.userId);
-    if (studentUser) {
-      studentUserByStudentId.set(String(student._id), buildSchoolDisplayName(studentUser));
-    }
-  }
-
-  const classNameById = new Map<string, string>();
-  for (const classDoc of classes) {
-    classNameById.set(
-      String(classDoc._id),
-      formatClassDisplayName({
-        gradeName: classDoc.gradeName,
-        classLabel: classDoc.classLabel,
-        name: classDoc.name,
-      })
-    );
-  }
-
-  const sessionNameById = new Map<string, string>();
-  for (const session of sessions) {
-    sessionNameById.set(String(session._id), session.name);
-  }
-
-  const termNameById = new Map<string, string>();
-  for (const term of terms) {
-    termNameById.set(String(term._id), term.name);
-  }
-
-  const feePlanById = new Map<string, any>();
-  for (const feePlan of feePlans) {
-    feePlanById.set(String(feePlan._id), feePlan);
-  }
-
-  return {
-    students,
-    users,
-    classes,
-    sessions,
-    terms,
-    feePlans,
-    studentUserByStudentId,
-    classNameById,
-    sessionNameById,
-    termNameById,
-    feePlanById,
-  };
-}
-
-// The labels loadBillingLookups gives a bounded set of invoices, with the same school checks, without reading the whole school.
-async function loadInvoiceLabels(ctx: QueryCtx, schoolId: Id<"schools">, invoices: Doc<"studentInvoices">[], extraClassIds: Id<"classes">[] = []) {
+// Targeted deduplicated label loading for a bounded set of invoices and optional extra references,
+// with the same school boundary checks, without scanning every student/user/class/session/term in the school.
+async function loadInvoiceLabels(
+  ctx: QueryCtx,
+  schoolId: Id<"schools">,
+  invoices: Doc<"studentInvoices">[],
+  extraClassIds: Id<"classes">[] = [],
+  extraSessionIds: Id<"academicSessions">[] = [],
+  extraTermIds: Id<"academicTerms">[] = [],
+) {
   const unique = <T,>(ids: T[]) => [...new Set(ids)];
   const [students, classes, sessions, terms] = await Promise.all([
     Promise.all(unique(invoices.map(invoice => invoice.studentId)).map(id => ctx.db.get("students", id))),
     Promise.all(unique([...invoices.map(invoice => invoice.classId), ...extraClassIds]).map(id => ctx.db.get("classes", id))),
-    Promise.all(unique(invoices.map(invoice => invoice.sessionId)).map(id => ctx.db.get("academicSessions", id))),
-    Promise.all(unique(invoices.map(invoice => invoice.termId)).map(id => ctx.db.get("academicTerms", id))),
+    Promise.all(unique([...invoices.map(invoice => invoice.sessionId), ...extraSessionIds]).map(id => ctx.db.get("academicSessions", id))),
+    Promise.all(unique([...invoices.map(invoice => invoice.termId), ...extraTermIds]).map(id => ctx.db.get("academicTerms", id))),
   ]);
   const schoolStudents = students.filter((student): student is Doc<"students"> => student?.schoolId === schoolId);
-  const users = await Promise.all(schoolStudents.map(student => ctx.db.get("users", student.userId)));
+  const uniqueUserIds = unique(schoolStudents.map(student => student.userId));
+  const users = await Promise.all(uniqueUserIds.map(id => ctx.db.get("users", id)));
+  const usersById = new Map(
+    users
+      .filter((user): user is Doc<"users"> => user?.schoolId === schoolId)
+      .map(user => [user._id, user])
+  );
   const studentUserByStudentId = new Map<string, string>();
-  schoolStudents.forEach((student, index) => {
-    const user = users[index];
-    if (user?.schoolId === schoolId) studentUserByStudentId.set(String(student._id), buildSchoolDisplayName(user));
-  });
+  for (const student of schoolStudents) {
+    const user = usersById.get(student.userId);
+    if (user) studentUserByStudentId.set(String(student._id), buildSchoolDisplayName(user));
+  }
   const classNameById = new Map<string, string>();
   for (const classDoc of classes) {
     if (classDoc?.schoolId === schoolId) {
@@ -1628,22 +1624,34 @@ export const getBillingDashboard = query({
     }
 
     const canManageBankDetails = viewer.effectiveCapabilities.includes("finance.bank_details.manage");
-    const [settingsRecord, paymentGateway, lookups, allInvoices, allPayments, allAttempts, allEvents, allApplications] =
+    const hasEffectiveInvoiceFilter = Boolean(
+      args.classId || args.sessionId || args.termId || args.status || args.search?.trim()
+    );
+    const fetchAllPaymentsUpfront = !args.classPaymentsSeparate && !hasEffectiveInvoiceFilter;
+    const [settingsRecord, paymentGateway, feePlans, allInvoices, upfrontPayments, allAttempts, allEvents, allApplications] =
       await Promise.all([
         ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).unique(),
         canManageBankDetails ? ctx.runQuery(
           (internal as any).functions.billingProviders.getSchoolPaystackGatewayOverviewInternal,
           { schoolId: viewer.schoolId },
         ) : null,
-        loadBillingLookups(ctx, viewer.schoolId),
+        ctx.db.query("feePlans").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        // Full-school invoices are needed for exact per-fee-plan usage counts (buildFeePlanUsageById).
         ctx.db.query("studentInvoices").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
-        args.classPaymentsSeparate ? [] : ctx.db.query("billingPayments").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
-        ctx.db.query("billingPaymentAttempts").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
-        ctx.db.query("paymentGatewayEvents").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        fetchAllPaymentsUpfront
+          ? ctx.db.query("billingPayments").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect()
+          : Promise.resolve<Doc<"billingPayments">[]>([]),
+        args.omitDiagnosticRows
+          ? Promise.resolve<Doc<"billingPaymentAttempts">[]>([])
+          : ctx.db.query("billingPaymentAttempts").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        args.omitDiagnosticRows
+          ? Promise.resolve<Doc<"paymentGatewayEvents">[]>([])
+          : ctx.db.query("paymentGatewayEvents").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
         ctx.db.query("feePlanApplications").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
       ]);
 
-    const filteredInvoices = allInvoices.filter((invoice: any) => {
+    const feePlanById = new Map(feePlans.map(feePlan => [String(feePlan._id), feePlan]));
+    const preSearchInvoices = allInvoices.filter((invoice) => {
       if (args.classId && String(invoice.classId) !== String(args.classId)) {
         return false;
       }
@@ -1656,40 +1664,77 @@ export const getBillingDashboard = query({
       if (args.status && invoice.status !== args.status) {
         return false;
       }
-      if (args.search) {
-        const normalizedSearch = args.search.trim().toLowerCase();
-        const haystack = [
-          invoice.invoiceNumber,
-          invoice.feePlanNameSnapshot,
-          lookups.studentUserByStudentId.get(String(invoice.studentId)) ?? "",
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(normalizedSearch)) {
-          return false;
-        }
-      }
-
       return true;
     });
 
-    const visibleInvoiceIds = new Set(filteredInvoices.map((invoice: any) => String(invoice._id)));
-    const hasEffectiveInvoiceFilter = Boolean(
-      args.classId || args.sessionId || args.termId || args.status || args.search?.trim()
-    );
-    const visiblePayments = allPayments.filter((payment: any) =>
-      visibleInvoiceIds.has(String(payment.invoiceId))
-    );
-    const visibleEvents = allEvents.filter((event: any) =>
-      event.invoiceId
-        ? visibleInvoiceIds.has(String(event.invoiceId))
-        : !hasEffectiveInvoiceFilter
+    const recentApplications = [...allApplications]
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .slice(0, 12);
+
+    const lookups = await loadInvoiceLabels(
+      ctx,
+      viewer.schoolId,
+      preSearchInvoices,
+      recentApplications.map(application => application.classId),
+      recentApplications.map(application => application.sessionId),
+      recentApplications.map(application => application.termId),
     );
 
+    const normalizedSearch = args.search?.trim().toLowerCase();
+    const filteredInvoices = normalizedSearch
+      ? preSearchInvoices.filter((invoice) => {
+          const haystack = [
+            invoice.invoiceNumber,
+            invoice.feePlanNameSnapshot,
+            lookups.studentUserByStudentId.get(String(invoice.studentId)) ?? "",
+          ]
+            .join(" ")
+            .toLowerCase();
+          return haystack.includes(normalizedSearch);
+        })
+      : preSearchInvoices;
+
+    const visibleInvoiceIds = new Set(filteredInvoices.map((invoice) => String(invoice._id)));
+    let visiblePayments: Doc<"billingPayments">[];
+    if (args.classPaymentsSeparate) {
+      visiblePayments = [];
+    } else if (fetchAllPaymentsUpfront) {
+      visiblePayments = upfrontPayments.filter((payment) =>
+        visibleInvoiceIds.has(String(payment.invoiceId))
+      );
+    } else if (filteredInvoices.length <= 100) {
+      const perInvoicePayments = await Promise.all(
+        filteredInvoices.map((invoice) =>
+          ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).collect()
+        )
+      );
+      visiblePayments = perInvoicePayments
+        .flat()
+        .filter((payment) => payment.schoolId === viewer.schoolId)
+        .sort((left, right) => left._creationTime - right._creationTime);
+    } else {
+      const schoolPayments = await ctx.db
+        .query("billingPayments")
+        .withIndex("by_school", q => q.eq("schoolId", viewer.schoolId))
+        .collect();
+      visiblePayments = schoolPayments.filter((payment) =>
+        visibleInvoiceIds.has(String(payment.invoiceId))
+      );
+    }
+    const visibleEvents = args.omitDiagnosticRows
+      ? []
+      : allEvents.filter((event) =>
+          event.invoiceId
+            ? visibleInvoiceIds.has(String(event.invoiceId))
+            : !hasEffectiveInvoiceFilter
+        );
+
     const invoiceById = new Map(filteredInvoices.map(invoice => [invoice._id, invoice]));
-    const visibleAttempts = allAttempts.filter((attempt: any) =>
-      visibleInvoiceIds.has(String(attempt.invoiceId))
-    );
+    const visibleAttempts = args.omitDiagnosticRows
+      ? []
+      : allAttempts.filter((attempt) =>
+          visibleInvoiceIds.has(String(attempt.invoiceId))
+        );
     const paymentAttemptRows = args.omitDiagnosticRows ? [] : visibleAttempts
       .sort((left, right) => right.createdAt - left.createdAt)
       .slice(0, 12)
@@ -1713,7 +1758,7 @@ export const getBillingDashboard = query({
         };
       });
 
-    const invoiceRows = filteredInvoices.map((invoice: any) => ({
+    const invoiceRows = filteredInvoices.map((invoice) => ({
       invoice: invoiceDocToReturn(invoice),
       studentName: lookups.studentUserByStudentId.get(String(invoice.studentId)) ?? "Unknown student",
       className: lookups.classNameById.get(String(invoice.classId)) ?? "Unknown class",
@@ -1741,28 +1786,25 @@ export const getBillingDashboard = query({
       };
     }));
 
-    const applicationRows = [...allApplications]
-      .sort((left: any, right: any) => right.createdAt - left.createdAt)
-      .slice(0, 12)
-      .map((application: any) => ({
-        application: feePlanApplicationDocToReturn(application),
-        feePlanName: lookups.feePlanById.get(String(application.feePlanId))?.name ?? "Unknown fee plan",
-        className: lookups.classNameById.get(String(application.classId)) ?? "Unknown class",
-        sessionName: lookups.sessionNameById.get(String(application.sessionId)) ?? "Unknown session",
-        termName: lookups.termNameById.get(String(application.termId)) ?? "Unknown term",
-      }));
+    const applicationRows = recentApplications.map((application) => ({
+      application: feePlanApplicationDocToReturn(application),
+      feePlanName: feePlanById.get(String(application.feePlanId))?.name ?? "Unknown fee plan",
+      className: lookups.classNameById.get(String(application.classId)) ?? "Unknown class",
+      sessionName: lookups.sessionNameById.get(String(application.sessionId)) ?? "Unknown session",
+      termName: lookups.termNameById.get(String(application.termId)) ?? "Unknown term",
+    }));
 
     const summary = summarizeBillingCollections({
       invoices: filteredInvoices,
       payments: paymentRows.map(row => row.payment),
     });
     const pendingPaymentAttempts = visibleAttempts.filter(
-      (attempt: any) =>
+      (attempt) =>
         attempt.status === "link_generated" ||
         attempt.status === "awaiting_payer_return"
     ).length;
     const manualAttentionPaymentAttempts = visibleAttempts.filter(
-      (attempt: any) => attempt.status === "manual_attention_needed"
+      (attempt) => attempt.status === "manual_attention_needed"
     ).length;
     const feePlanUsageById = buildFeePlanUsageById(allInvoices, allApplications);
 
@@ -1778,14 +1820,14 @@ export const getBillingDashboard = query({
       paymentGateway,
       summary: {
         ...summary,
-        feePlanCount: lookups.feePlans.length,
+        feePlanCount: feePlans.length,
         feePlanApplicationCount: allApplications.length,
         paymentAttemptCount: visibleAttempts.length,
         pendingPaymentAttempts,
         manualAttentionPaymentAttempts,
         gatewayEventCount: visibleEvents.length,
       },
-      feePlans: lookups.feePlans.map((feePlan: Doc<"feePlans">) =>
+      feePlans: feePlans.map((feePlan: Doc<"feePlans">) =>
         feePlanDocToReturn(
           feePlan,
           feePlanUsageById.get(String(feePlan._id)) ?? {
@@ -1862,15 +1904,31 @@ export const listBillingPaymentAttemptsForReconciliationInternal = internalQuery
     schoolId: v.id("schools"),
     limit: v.number(),
   },
-  returns: v.array(v.object({ attempt: billingPaymentAttemptValidator })),
+  returns: v.array(
+    v.object({
+      attempt: billingPaymentAttemptValidator,
+      invoiceNumber: v.optional(v.union(v.string(), v.null())),
+    })
+  ),
   handler: async (ctx, args) => {
     const attempts = await ctx.db
       .query("billingPaymentAttempts")
       .withIndex("by_school", (q: any) => q.eq("schoolId", args.schoolId))
       .order("desc")
       .take(args.limit);
-    return attempts.map((attempt: any) => ({
+    const uniqueInvoiceIds = [...new Set(attempts.map((attempt) => attempt.invoiceId))];
+    const invoices = await Promise.all(
+      uniqueInvoiceIds.map((invoiceId) => ctx.db.get("studentInvoices", invoiceId))
+    );
+    const invoiceNumberById = new Map<Id<"studentInvoices">, string>();
+    for (const invoice of invoices) {
+      if (invoice && invoice.schoolId === args.schoolId) {
+        invoiceNumberById.set(invoice._id, invoice.invoiceNumber);
+      }
+    }
+    return attempts.map((attempt) => ({
       attempt: billingPaymentAttemptDocToReturn(attempt),
+      invoiceNumber: invoiceNumberById.get(attempt.invoiceId) ?? null,
     }));
   },
 });
@@ -1960,19 +2018,30 @@ export const getPrintableStudentStatement = query({
     const invoicesById = new Map(invoices.map(invoice => [invoice._id, invoice]));
     const payments = new Map<Id<"billingPayments">, Doc<"billingPayments">>();
     const allocations = new Map<Id<"billingPayments">, { invoiceId: Id<"studentInvoices">; amountMinor: number }[]>();
+    const STATEMENT_CHUNK_SIZE = 16;
     let remaining = 480;
-    for (const invoice of invoices) {
-      const [applied, anchored] = await Promise.all([
-        ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remaining + 1),
-        ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remaining + 1),
-      ]);
-      remaining -= applied.length + anchored.length;
-      if (remaining < 0) throw new ConvexError("Too many payments to prepare this statement.");
-      for (const row of anchored) if (row.schoolId === schoolId) payments.set(row._id, row);
-      for (const row of applied) if (row.schoolId === schoolId) {
-        const lines = allocations.get(row.paymentId) ?? [];
-        lines.push({ invoiceId: invoice._id, amountMinor: nairaToMinor(row.amountApplied) });
-        allocations.set(row.paymentId, lines);
+    for (let i = 0; i < invoices.length; i += STATEMENT_CHUNK_SIZE) {
+      const chunk = invoices.slice(i, i + STATEMENT_CHUNK_SIZE);
+      const limit = remaining + 1;
+      const chunkResults = await Promise.all(
+        chunk.map((invoice) =>
+          Promise.all([
+            ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(limit),
+            ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(limit),
+          ]),
+        ),
+      );
+      for (let idx = 0; idx < chunk.length; idx += 1) {
+        const invoice = chunk[idx];
+        const [applied, anchored] = chunkResults[idx];
+        remaining -= applied.length + anchored.length;
+        if (remaining < 0) throw new ConvexError("Too many payments to prepare this statement.");
+        for (const row of anchored) if (row.schoolId === schoolId) payments.set(row._id, row);
+        for (const row of applied) if (row.schoolId === schoolId) {
+          const lines = allocations.get(row.paymentId) ?? [];
+          lines.push({ invoiceId: invoice._id, amountMinor: nairaToMinor(row.amountApplied) });
+          allocations.set(row.paymentId, lines);
+        }
       }
     }
 
@@ -1994,32 +2063,48 @@ export const getPrintableStudentStatement = query({
       if (amountMinor) activity.push({ ...entry, invoiceNumbers: [...invoiceNumbers], amountMinor });
     }
 
-    for (const id of new Set([...payments.keys(), ...allocations.keys()])) {
-      const payment = payments.get(id) ?? await ctx.db.get(id);
-      if (!payment || payment.schoolId !== schoolId) { reconciled = false; continue; }
-      if (payment.status !== "successful" && payment.status !== "reconciled") {
-        if (payment.status === "reversed") reconciled = false;
-        continue;
-      }
-      let lines = payment.allocationSplit ?? allocations.get(id);
-      if (!lines) {
-        const allocatedElsewhere = await ctx.db.query("paymentAllocations").withIndex("by_payment", q => q.eq("paymentId", id)).first();
-        lines = allocatedElsewhere ? [] : [{ invoiceId: payment.invoiceId, amountMinor: nairaToMinor(payment.amountApplied) }];
-      }
-      record({ key: id, at: payment.receivedAt, reference: payment.reference, kind: "Payment" }, lines);
-      if (!payment.fundingSource) continue;
-      const [reversal, refunds] = await Promise.all([
-        paymentReversal(ctx, id),
-        ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q => q.eq("paymentId", id).eq("kind", "payment_refund")).take(remaining + 1),
-      ]);
-      remaining -= refunds.length + Number(!!reversal);
-      if (remaining < 0) throw new ConvexError("Too many adjustments to prepare this statement.");
-      for (const entry of reversal ? [...refunds, reversal] : refunds) {
-        if (entry.schoolId !== schoolId || entry.currency !== anchor.currency) { reconciled = false; continue; }
-        if (entry.invoiceId && !entry.allocationSplit && lines.length > 1) { reconciled = false; continue; }
-        record({ key: entry._id, at: entry.recordedAt, reference: payment.reference,
-          kind: entry.kind === "reversal" ? "Reversal" : "Refund" }, entry.allocationSplit ??
-            (entry.invoiceId ? [{ invoiceId: entry.invoiceId, amountMinor: entry.effect?.paidMinor ?? 0 }] : []));
+    const paymentIds = [...new Set([...payments.keys(), ...allocations.keys()])];
+    for (let i = 0; i < paymentIds.length; i += STATEMENT_CHUNK_SIZE) {
+      const chunk = paymentIds.slice(i, i + STATEMENT_CHUNK_SIZE);
+      const limit = remaining + 1;
+      const chunkData = await Promise.all(
+        chunk.map(async (id) => {
+          const payment = payments.get(id) ?? await ctx.db.get(id);
+          if (!payment || payment.schoolId !== schoolId) {
+            return { id, status: "missing" as const };
+          }
+          if (payment.status !== "successful" && payment.status !== "reconciled") {
+            return { id, status: "inactive" as const, reversed: payment.status === "reversed" };
+          }
+          const knownLines = payment.allocationSplit ?? allocations.get(id);
+          const [allocatedElsewhere, reversal, refunds] = await Promise.all([
+            knownLines
+              ? Promise.resolve(null)
+              : ctx.db.query("paymentAllocations").withIndex("by_payment", q => q.eq("paymentId", id)).first(),
+            payment.fundingSource ? paymentReversal(ctx, id) : Promise.resolve(null),
+            payment.fundingSource
+              ? ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q => q.eq("paymentId", id).eq("kind", "payment_refund")).take(limit)
+              : Promise.resolve<Doc<"ledgerEntries">[]>([]),
+          ]);
+          const lines = knownLines ?? (allocatedElsewhere ? [] : [{ invoiceId: payment.invoiceId, amountMinor: nairaToMinor(payment.amountApplied) }]);
+          return { id, status: "active" as const, payment, lines, reversal, refunds };
+        }),
+      );
+      for (const item of chunkData) {
+        if (item.status === "missing") { reconciled = false; continue; }
+        if (item.status === "inactive") { if (item.reversed) reconciled = false; continue; }
+        const { id, payment, lines, reversal, refunds } = item;
+        record({ key: id, at: payment.receivedAt, reference: payment.reference, kind: "Payment" }, lines);
+        if (!payment.fundingSource) continue;
+        remaining -= refunds.length + Number(!!reversal);
+        if (remaining < 0) throw new ConvexError("Too many adjustments to prepare this statement.");
+        for (const entry of reversal ? [...refunds, reversal] : refunds) {
+          if (entry.schoolId !== schoolId || entry.currency !== anchor.currency) { reconciled = false; continue; }
+          if (entry.invoiceId && !entry.allocationSplit && lines.length > 1) { reconciled = false; continue; }
+          record({ key: entry._id, at: entry.recordedAt, reference: payment.reference,
+            kind: entry.kind === "reversal" ? "Reversal" : "Refund" }, entry.allocationSplit ??
+              (entry.invoiceId ? [{ invoiceId: entry.invoiceId, amountMinor: entry.effect?.paidMinor ?? 0 }] : []));
+        }
       }
     }
 
@@ -2029,8 +2114,26 @@ export const getPrintableStudentStatement = query({
       return applied === nairaToMinor(invoice.amountPaid) &&
         nairaToMinor(invoice.totalAmount) - applied === nairaToMinor(invoice.balanceDue);
     });
+    const classCache = new Map<Id<"classes">, Promise<Doc<"classes"> | null>>();
+    const sessionCache = new Map<Id<"academicSessions">, Promise<Doc<"academicSessions"> | null>>();
+    const termCache = new Map<Id<"academicTerms">, Promise<Doc<"academicTerms"> | null>>();
+    const getClass = (id: Id<"classes">) => {
+      let p = classCache.get(id);
+      if (!p) classCache.set(id, p = ctx.db.get(id));
+      return p;
+    };
+    const getSession = (id: Id<"academicSessions">) => {
+      let p = sessionCache.get(id);
+      if (!p) sessionCache.set(id, p = ctx.db.get(id));
+      return p;
+    };
+    const getTerm = (id: Id<"academicTerms">) => {
+      let p = termCache.get(id);
+      if (!p) termCache.set(id, p = ctx.db.get(id));
+      return p;
+    };
     return { reconciled, activity, invoices: await Promise.all(invoices.map(async invoice => {
-      const [klass, session, term] = await Promise.all([ctx.db.get(invoice.classId), ctx.db.get(invoice.sessionId), ctx.db.get(invoice.termId)]);
+      const [klass, session, term] = await Promise.all([getClass(invoice.classId), getSession(invoice.sessionId), getTerm(invoice.termId)]);
       const { _id, invoiceNumber, currency, status, issuedAt, totalAmount, balanceDue, amountPaid } = invoice;
       return { invoice: { _id, invoiceNumber, currency, status, issuedAt, totalAmount, balanceDue, amountPaid,
         paymentInstructions: invoicePaymentInstructions(invoice) }, className: klass?.schoolId === schoolId ? formatClassDisplayName(klass) : "Unknown class",
@@ -2723,34 +2826,88 @@ export const cancelFeePlanBatch = mutation({
   },
 });
 
+const feePlanStudentCandidatesValidator = v.object({ schoolId: v.id("schools"), ...feePlanPeriodFields });
+type FeePlanPeriod = Infer<typeof feePlanStudentCandidatesValidator>;
+
+async function getSingleStudentFeePlanPeriod(ctx: QueryCtx, args: FeePlanPeriod) {
+  const [feePlan, classDoc, session, term] = await Promise.all([
+    ctx.db.get(args.feePlanId), ctx.db.get(args.classId), ctx.db.get(args.sessionId), ctx.db.get(args.termId),
+  ]);
+  if (!feePlan || feePlan.schoolId !== args.schoolId) throw new ConvexError("Fee plan not found");
+  if (!feePlan.isActive) throw new ConvexError("Archived fee plans cannot generate invoices");
+  if (!classDoc || classDoc.schoolId !== args.schoolId || classDoc.isArchived) throw new ConvexError("Class not found");
+  if (!session || session.schoolId !== args.schoolId || session.isArchived) throw new ConvexError("Session not found");
+  if (!term || term.schoolId !== args.schoolId || term.sessionId !== session._id) {
+    throw new ConvexError("Term not found in the selected session");
+  }
+  const classIds = feePlanTargetClassIds(feePlan);
+  if (classIds.length && !classIds.includes(args.classId)) {
+    throw new ConvexError("This fee plan is not assigned to the selected class");
+  }
+  return { feePlan, classDoc, session, term };
+}
+
+async function findExistingFeePlanInvoice(
+  ctx: QueryCtx,
+  args: Omit<FeePlanPeriod, "classId">,
+  studentId: Id<"students">,
+) {
+  // The invoice still belongs to the student if they move to another class this term.
+  const invoices = () => ctx.db.query("studentInvoices")
+    .withIndex("by_student", q => q.eq("studentId", studentId))
+    .filter(q => q.and(q.eq(q.field("schoolId"), args.schoolId), q.eq(q.field("feePlanId"), args.feePlanId),
+      q.eq(q.field("sessionId"), args.sessionId), q.eq(q.field("termId"), args.termId)))
+    .order("desc");
+  const latest = await invoices().first();
+  // Show a live invoice first if historical data contains both a cancelled and a live bill.
+  return latest?.status === "cancelled"
+    ? (await invoices().filter(q => q.neq(q.field("status"), "cancelled")).first()) ?? latest
+    : latest;
+}
+
+export const listFeePlanSingleStudentCandidates = query({
+  args: feePlanStudentCandidatesValidator,
+  returns: v.array(v.object({
+    studentId: v.id("students"),
+    name: v.string(),
+    admissionNumber: v.string(),
+    alreadyBilled: v.boolean(),
+    invoiceNumber: v.optional(v.string()),
+    invoiceCancelled: v.optional(v.boolean()),
+  })),
+  handler: async (ctx, args) => {
+    const viewer = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "finance.invoices.issue" });
+    await requireCapability(ctx, viewer.schoolId, "finance.invoices.issue");
+    const { session } = await getSingleStudentFeePlanPeriod(ctx, args);
+    const rows = await listActiveStudentsInClassForSession(ctx, {
+      schoolId: viewer.schoolId, classId: args.classId, session, read: studentMembershipReadBudget(),
+    });
+    return await Promise.all(rows.map(async ({ student, user }) => {
+      const invoice = await findExistingFeePlanInvoice(ctx, args, student._id);
+      return {
+        studentId: student._id,
+        name: getReadableUserName(user).displayName || "Unnamed student",
+        admissionNumber: student.admissionNumber,
+        alreadyBilled: invoice !== null,
+        ...(invoice ? { invoiceNumber: getInvoiceDisplayName(invoice.invoiceNumber), invoiceCancelled: invoice.status === "cancelled" } : {}),
+      };
+    }));
+  },
+});
+
 export const createInvoiceFromFeePlan = mutation({
   args: createInvoiceValidator,
   returns: billingInvoiceValidator,
   handler: async (ctx, args) => {
-    const viewer = await getAuthenticatedSchoolMembership(ctx, { capability: "finance.invoices.issue" });
-    assertAdmin(viewer);
+    const viewer = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "finance.invoices.issue" });
+    if (args.schoolId) await requireCapability(ctx, viewer.schoolId, "finance.invoices.issue");
+    else assertAdmin(viewer);
 
-    const [feePlan, student, classDoc, session, term] = await Promise.all([
-      ctx.db.get(args.feePlanId),
-      ctx.db.get(args.studentId),
-      ctx.db.get(args.classId),
-      ctx.db.get(args.sessionId),
-      ctx.db.get(args.termId),
+    if (args.dueDate !== undefined && !Number.isFinite(args.dueDate)) throw new ConvexError("Enter a valid due date.");
+    const scope = { ...args, schoolId: viewer.schoolId };
+    const [{ feePlan, classDoc, session, term }, student, activeSession] = await Promise.all([
+      getSingleStudentFeePlanPeriod(ctx, scope), ctx.db.get(args.studentId), getActiveSession(ctx, viewer.schoolId),
     ]);
-
-    if (!feePlan || feePlan.schoolId !== viewer.schoolId) {
-      throw new ConvexError("Fee plan not found");
-    }
-    if (!classDoc || classDoc.schoolId !== viewer.schoolId) {
-      throw new ConvexError("Class not found");
-    }
-    if (!session || session.schoolId !== viewer.schoolId) {
-      throw new ConvexError("Session not found");
-    }
-    if (!term || term.schoolId !== viewer.schoolId || String(term.sessionId) !== String(session._id)) {
-      throw new ConvexError("Term not found in the selected session");
-    }
-    const activeSession = await getActiveSession(ctx, viewer.schoolId);
     if (student && student.schoolId === viewer.schoolId && !student.isArchived &&
         (student.enrollmentStatus === "withdrawn" || student.enrollmentStatus === "suspended")) {
       throw new ConvexError("Student not found in the selected class because enrollment is inactive.");
@@ -2769,31 +2926,12 @@ export const createInvoiceFromFeePlan = mutation({
       throw new ConvexError("Student not found in the selected class");
     }
 
-    const duplicateInvoice = await ctx.db
-      .query("studentInvoices")
-      .withIndex("by_student", (q: any) => q.eq("studentId", args.studentId))
-      .filter((q: any) =>
-        q.and(
-          q.eq(q.field("feePlanId"), args.feePlanId),
-          q.eq(q.field("sessionId"), args.sessionId),
-          q.eq(q.field("termId"), args.termId),
-          q.eq(q.field("classId"), args.classId)
-        )
-      )
-      .first();
-
+    const duplicateInvoice = await findExistingFeePlanInvoice(ctx, scope, student._id);
     if (duplicateInvoice) {
-      throw new ConvexError("An invoice already exists for this student, term, and fee plan");
-    }
-
-    const feePlanMode = feePlanBillingMode(feePlan);
-    const targetClassIds = feePlanTargetClassIds(feePlan);
-    if (
-      feePlanMode === "class_default" &&
-      targetClassIds.length > 0 &&
-      !targetClassIds.some((targetClassId) => String(targetClassId) === String(args.classId))
-    ) {
-      throw new ConvexError("This fee plan is not assigned to the selected class");
+      const number = getInvoiceDisplayName(duplicateInvoice.invoiceNumber);
+      throw new ConvexError(duplicateInvoice.status === "cancelled"
+        ? `Invoice ${number} for this student, fee plan and term was cancelled. A replacement cannot be issued here.`
+        : `Invoice ${number} already exists for this student, fee plan and term.`);
     }
 
     const school = await ctx.db.get(viewer.schoolId);
@@ -2819,6 +2957,7 @@ export const createInvoiceFromFeePlan = mutation({
       waiverAmount: args.waiverAmount,
       discountAmount: args.discountAmount,
       dueDate: args.dueDate,
+      defaultDueDays: args.schoolId ? feePlan.installmentPolicy.firstDueDays : undefined,
       notes: args.notes,
       issuedBy: viewer.userId,
     });
@@ -2875,14 +3014,8 @@ export const applyFeePlanToClassStudents = mutation({
       throw new ConvexError("This fee plan is not assigned to the selected class");
     }
 
-    const [activeSession, existingInvoices, settingsRecord] = await Promise.all([
+    const [activeSession, settingsRecord] = await Promise.all([
       getActiveSession(ctx, viewer.schoolId),
-      ctx.db
-        .query("studentInvoices")
-        .withIndex("by_school_and_class", (q: any) =>
-          q.eq("schoolId", viewer.schoolId).eq("classId", args.classId)
-        )
-        .collect(),
       ctx.db
         .query("schoolBillingSettings")
         .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
@@ -2896,16 +3029,7 @@ export const applyFeePlanToClassStudents = mutation({
       activeSession,
     });
     const activeStudents = activeStudentRows.map(({ student }) => student);
-    const existingInvoiceStudentIds = new Set(
-      existingInvoices
-        .filter(
-          (invoice: any) =>
-            String(invoice.feePlanId) === String(args.feePlanId) &&
-            String(invoice.sessionId) === String(args.sessionId) &&
-            String(invoice.termId) === String(args.termId)
-        )
-        .map((invoice: any) => String(invoice.studentId))
-    );
+    const scope = { ...args, schoolId: viewer.schoolId };
 
     const applicationId = await ctx.db.insert("feePlanApplications", {
       schoolId: viewer.schoolId,
@@ -2924,12 +3048,10 @@ export const applyFeePlanToClassStudents = mutation({
 
     let createdCount = 0;
     let skippedCount = 0;
-    const orderedStudents = [...activeStudents].sort((left: any, right: any) =>
-      left.admissionNumber.localeCompare(right.admissionNumber)
-    );
+    const orderedStudents = [...activeStudents].sort((left, right) => left.admissionNumber.localeCompare(right.admissionNumber));
 
     for (const student of orderedStudents) {
-      if (existingInvoiceStudentIds.has(String(student._id))) {
+      if (await findExistingFeePlanInvoice(ctx, scope, student._id)) {
         skippedCount += 1;
         continue;
       }
@@ -3752,6 +3874,7 @@ export const verifyPortalOnlinePaymentByReference = action({
       expectedSchoolId: referenceContext.schoolId,
       expectedInvoiceId: referenceContext.invoiceId,
       attemptReconciliationSource: "return_page",
+      prefetchedReferenceContext: referenceContext,
     });
 
     if ((result.invoice && result.invoice._id !== referenceContext.invoiceId) ||
@@ -3832,76 +3955,106 @@ export const reconcilePendingOnlinePayments = action({
       return !row.attempt.lastCheckedAt || now - row.attempt.lastCheckedAt >= staleThreshold;
     });
 
+    // Pre-fetch school Paystack secret context once per unique mode needed for non-Mode-B candidates.
+    const neededDirectModes = [
+      ...new Set(
+        candidates
+          .filter((row: any) => row.attempt.routingMode !== "mode_b_split")
+          .map((row: any) => (row.attempt.providerMode ?? "test") as "test" | "live"),
+      ),
+    ];
+    const prefetchedSecretKeys: Partial<Record<"test" | "live", string | null>> = {};
+    if (neededDirectModes.length > 0) {
+      const secretContexts = await Promise.all(
+        neededDirectModes.map((mode) =>
+          ctx.runQuery(
+            (internal as any).functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
+            {
+              schoolId: viewer.schoolId,
+              mode,
+              purpose: "payment_verification",
+            },
+          ),
+        ),
+      );
+      neededDirectModes.forEach((mode, index) => {
+        prefetchedSecretKeys[mode] = secretContexts[index]?.activeSecretKey ?? null;
+      });
+    }
+
     let checkedCount = 0;
     let resolvedCount = 0;
     let pendingCount = 0;
     let manualAttentionCount = 0;
 
-    for (const row of candidates) {
-      checkedCount += 1;
+    const RECONCILE_CONCURRENCY = 5;
+    for (let i = 0; i < candidates.length; i += RECONCILE_CONCURRENCY) {
+      const chunk = candidates.slice(i, i + RECONCILE_CONCURRENCY);
+      const httpResults = await Promise.allSettled(
+        chunk.map((row: any) =>
+          verifyPaystackReferenceHttp(ctx, row.attempt.reference, {
+            expectedSchoolId: viewer.schoolId ?? null,
+            attemptReconciliationSource: "admin_poll",
+            prefetchedReferenceContext: row.invoiceNumber
+              ? {
+                  schoolId: row.attempt.schoolId,
+                  invoiceId: row.attempt.invoiceId,
+                  invoiceNumber: row.invoiceNumber,
+                  mode: (row.attempt.providerMode ?? "test") as "test" | "live",
+                  routingMode: row.attempt.routingMode ?? "mode_a_direct",
+                }
+              : null,
+            prefetchedSecretKeys,
+          }),
+        ),
+      );
 
-      await ctx.runMutation((internal as any).functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
-        schoolId: row.attempt.schoolId,
-        invoiceId: row.attempt.invoiceId,
-        provider: row.attempt.provider,
-        providerMode: row.attempt.providerMode ?? null,
-        reference: row.attempt.reference,
-        gatewayReference: row.attempt.gatewayReference ?? row.attempt.reference,
-        authorizationUrl: row.attempt.authorizationUrl ?? null,
-        accessCode: row.attempt.accessCode ?? null,
-        amount: row.attempt.amount,
-        currency: row.attempt.currency,
-        status:
-          row.attempt.status === "manual_attention_needed"
-            ? "manual_attention_needed"
-            : "awaiting_payer_return",
-        reconciliationSource: row.attempt.reconciliationSource ?? null,
-        checkoutPayload: row.attempt.checkoutPayload,
-        callbackUrl: row.attempt.callbackUrl ?? null,
-        paymentId: row.attempt.paymentId ?? null,
-        gatewayEventId: row.attempt.gatewayEventId ?? null,
-        lastCheckedAt: now,
-        resolvedAt: row.attempt.resolvedAt ?? null,
-        resolutionMessage: "Rechecked from the admin billing workspace",
-      });
+      for (let idx = 0; idx < chunk.length; idx += 1) {
+        const row = chunk[idx];
+        const settled = httpResults[idx];
+        checkedCount += 1;
 
-      try {
-        const result = await verifyPaystackReferenceAndReconcile(ctx, row.attempt.reference, {
-          expectedSchoolId: viewer.schoolId ?? null,
-          attemptReconciliationSource: "admin_poll",
-        });
+        try {
+          if (settled.status === "rejected") {
+            throw settled.reason;
+          }
+          const result = await ctx.runMutation(
+            (internal as any).functions.billing.recordVerifiedGatewayEventInternal,
+            settled.value,
+          );
 
-        if (result.payment) {
-          resolvedCount += 1;
-        } else if (row.attempt.status === "manual_attention_needed") {
+          if (result.payment) {
+            resolvedCount += 1;
+          } else if (row.attempt.status === "manual_attention_needed") {
+            manualAttentionCount += 1;
+          } else {
+            pendingCount += 1;
+          }
+        } catch (error) {
           manualAttentionCount += 1;
-        } else {
-          pendingCount += 1;
+          const errorMessage = error instanceof Error ? error.message : "Unable to confirm this payment right now.";
+          await ctx.runMutation((internal as any).functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+            schoolId: row.attempt.schoolId,
+            invoiceId: row.attempt.invoiceId,
+            provider: row.attempt.provider,
+            providerMode: row.attempt.providerMode ?? null,
+            reference: row.attempt.reference,
+            gatewayReference: row.attempt.gatewayReference ?? row.attempt.reference,
+            authorizationUrl: row.attempt.authorizationUrl ?? null,
+            accessCode: row.attempt.accessCode ?? null,
+            amount: row.attempt.amount,
+            currency: row.attempt.currency,
+            status: "manual_attention_needed",
+            reconciliationSource: null,
+            checkoutPayload: row.attempt.checkoutPayload,
+            callbackUrl: row.attempt.callbackUrl ?? null,
+            paymentId: row.attempt.paymentId ?? null,
+            gatewayEventId: row.attempt.gatewayEventId ?? null,
+            lastCheckedAt: now,
+            resolvedAt: row.attempt.resolvedAt ?? null,
+            resolutionMessage: errorMessage,
+          });
         }
-      } catch (error) {
-        manualAttentionCount += 1;
-        const errorMessage = error instanceof Error ? error.message : "Unable to confirm this payment right now.";
-        await ctx.runMutation((internal as any).functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
-          schoolId: row.attempt.schoolId,
-          invoiceId: row.attempt.invoiceId,
-          provider: row.attempt.provider,
-          providerMode: row.attempt.providerMode ?? null,
-          reference: row.attempt.reference,
-          gatewayReference: row.attempt.gatewayReference ?? row.attempt.reference,
-          authorizationUrl: row.attempt.authorizationUrl ?? null,
-          accessCode: row.attempt.accessCode ?? null,
-          amount: row.attempt.amount,
-          currency: row.attempt.currency,
-          status: "manual_attention_needed",
-          reconciliationSource: null,
-          checkoutPayload: row.attempt.checkoutPayload,
-          callbackUrl: row.attempt.callbackUrl ?? null,
-          paymentId: row.attempt.paymentId ?? null,
-          gatewayEventId: row.attempt.gatewayEventId ?? null,
-          lastCheckedAt: now,
-          resolvedAt: row.attempt.resolvedAt ?? null,
-          resolutionMessage: errorMessage,
-        });
       }
     }
 

@@ -256,7 +256,10 @@ function AuthProviderInternal({
       : "skip",
   );
   const accessMatchesSession = !resolvedWorkspaceAccess?.authSessionId || resolvedWorkspaceAccess.authSessionId === authSessionId;
-  const shouldQueryBranches = canQueryConvex && accessMatchesSession && resolvedWorkspaceAccess?.state === "ready";
+  const shouldQueryBranches =
+    canQueryConvex &&
+    (resolvedWorkspaceAccess === undefined ||
+      (accessMatchesSession && resolvedWorkspaceAccess.state === "ready"));
   const branchQueryKey = `${accountId ?? ""}:${selectedSchoolId ?? ""}:${shouldQueryBranches ? "1" : "0"}`;
   const activeBranchDirectory =
     shouldQueryBranches && branchDirectory.key === branchQueryKey ? branchDirectory : null;
@@ -532,20 +535,38 @@ function AuthProviderInternal({
     }
   }, [authSessionId, gateSchoolId, isConfigured, isLoading]);
 
-  const value: AuthContextValue = {
-    session: mappedSession,
-    authSessionId,
-    workspaceAccess,
-    availableBranches,
-    selectedSchoolId: effectiveSelectedSchoolId,
-    selectSchool,
-    clearSelectedSchool,
-    isLoading,
-    isAuthenticated: Boolean(mappedSession),
-    signIn,
-    signOut,
-    error: authError ?? sessionError?.message ?? null,
-  };
+  const error = authError ?? sessionError?.message ?? null;
+  const isAuthenticated = Boolean(mappedSession);
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session: mappedSession,
+      authSessionId,
+      workspaceAccess,
+      availableBranches,
+      selectedSchoolId: effectiveSelectedSchoolId,
+      selectSchool,
+      clearSelectedSchool,
+      isLoading,
+      isAuthenticated,
+      signIn,
+      signOut,
+      error,
+    }),
+    [
+      mappedSession,
+      authSessionId,
+      workspaceAccess,
+      availableBranches,
+      effectiveSelectedSchoolId,
+      selectSchool,
+      clearSelectedSchool,
+      isLoading,
+      isAuthenticated,
+      signIn,
+      signOut,
+      error,
+    ],
+  );
 
   return (
     <AuthContext.Provider value={value}>
@@ -598,4 +619,8 @@ export function useAuth() {
     throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext);
 }

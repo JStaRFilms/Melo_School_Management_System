@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { cleanEmailInput, cleanPhoneInput } from "@school/shared";
+import { cleanEmailInput, cleanPhoneInput, useDebouncedValue } from "@school/shared";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import type { AdmissionContact } from "./admissionContact";
 import { RelationshipField } from "@school/shared";
@@ -23,10 +23,14 @@ export function AdmissionContactFields(props: ContactFieldsProps) {
 
 function AdmissionContactFieldsContent({ schoolId, value, onChange, showHeading = true }: ContactFieldsProps) {
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [searchField, setSearchField] = useState<"name" | "email">("name");
-  const [cursor, setCursor] = useState<string | null>(null);
+  const queryKey = `${schoolId ?? ""}:${searchField}:${debouncedSearch}`;
+  const [pagination, setPagination] = useState<{ key: string; cursor: string | null }>({ key: "", cursor: null });
+  const cursor = pagination.key === queryKey ? pagination.cursor : null;
+  const isSearchPending = search !== debouncedSearch;
   const contacts = useQuery(api.functions.academic.studentEnrollment.searchParentContacts,
-    value.contactChoice === "existing" && !value.selectedContactId ? { schoolId, search, searchField, paginationOpts: { numItems: 20, cursor } } : "skip");
+    value.contactChoice === "existing" && !value.selectedContactId ? { schoolId, search: debouncedSearch, searchField, paginationOpts: { numItems: 20, cursor } } : "skip");
   const review = useQuery(api.functions.academic.studentEnrollment.getParentEmailReview,
     value.contactChoice !== "none" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.parentEmail) ? { schoolId, email: value.parentEmail } : "skip");
   const selected = review?.matches.find(match => match.userId === value.selectedContactId && !match.isArchived && match.role !== "student");
@@ -46,21 +50,21 @@ function AdmissionContactFieldsContent({ schoolId, value, onChange, showHeading 
     </label>
     {value.contactChoice === "existing" && !value.selectedContactId && <div className="space-y-2">
       <label className="block text-xs font-semibold text-ui-fg-muted">Search field
-        <select className={inputClass} value={searchField} onChange={event => { setSearchField(event.target.value === "email" ? "email" : "name"); setCursor(null); }}>
+        <select className={inputClass} value={searchField} onChange={event => { setSearchField(event.target.value === "email" ? "email" : "name"); setPagination({ key: "", cursor: null }); }}>
           <option value="name">Name</option><option value="email">Email</option>
         </select>
       </label>
       <label className="block text-xs font-semibold text-ui-fg-muted">Search contacts by {searchField}
-        <input className={inputClass} maxLength={100} value={search} onChange={event => { setSearch(event.target.value); setCursor(null); }} />
+        <input className={inputClass} maxLength={100} value={search} onChange={event => { setSearch(event.target.value); setPagination({ key: "", cursor: null }); }} />
       </label>
       <p className="text-xs text-ui-fg-muted">Matches word prefixes, not text inside a word.</p>
-      {contacts === undefined ? <p role="status" className="text-xs text-ui-fg-muted">Loading contacts…</p> : <>
+      {isSearchPending || contacts === undefined ? <p role="status" className="text-xs text-ui-fg-muted">Loading contacts…</p> : <>
         {!contacts.page.length && <p className="text-xs text-ui-fg-muted">{contacts.isDone ? "No matching contacts." : "No matching contacts on this page."}</p>}
         {contacts.page.map(contact => <button type="button" key={contact.userId} onClick={() => choose(contact.userId, contact.email)} className="block w-full space-y-0.5 break-words rounded-lg border border-ui-border bg-ui-surface p-3 text-left text-xs text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
           <span className="block font-extrabold">{contact.displayName}</span><span className="block">{contact.email}{contact.phone ? ` · ${contact.phone}` : ""}</span>
           <span className="block text-ui-fg-muted">{contact.households.map(family => family.name).join(", ") || "No household"}</span><PortalStateBadge state={contact.portalState} />
         </button>)}
-        {!contacts.isDone && <button type="button" className={workspaceControlClass} onClick={() => setCursor(contacts.continueCursor)}>Next contact page</button>}
+        {!contacts.isDone && <button type="button" className={workspaceControlClass} onClick={() => setPagination({ key: queryKey, cursor: contacts.continueCursor })}>Next contact page</button>}
       </>}
     </div>}
     {value.contactChoice === "existing" && value.selectedContactId && <div className="space-y-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg">

@@ -15,7 +15,7 @@ import { studentPeriodParams, type StudentPeriodSelection, type StudentScope } f
 const enrollment = api.functions.academic.studentEnrollment;
 const date = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeZone: "Africa/Lagos" });
 
-export function StudentOverview({ scope, selection, className }: { scope: StudentScope; selection: StudentPeriodSelection; className: string }) {
+export function StudentOverview({ scope, selection, className, editorReturnTo }: { scope: StudentScope; selection: StudentPeriodSelection; className: string; editorReturnTo?: string }) {
   const { workspaceAccess, selectedSchoolId } = useAuth();
   const pathname = usePathname();
   const query = useSearchParams().toString();
@@ -30,7 +30,7 @@ export function StudentOverview({ scope, selection, className }: { scope: Studen
   const guardianName = guardian?.name ?? profile?.guardianName;
   const phone = guardian ? guardian.phone : profile?.guardianPhone;
   const email = guardian?.email && !guardian.email.toLowerCase().endsWith(".local") ? guardian.email : null;
-  return <WorkspacePanel title="Student and family" compact action={<Link className={workspaceControlClass} href={studentWorkspaceHref("editor", params)}>Edit student profile</Link>}>
+  return <WorkspacePanel title="Student and family" compact action={<Link className={workspaceControlClass} href={studentWorkspaceHref("editor", { ...params, returnTo: editorReturnTo })}>Edit student profile</Link>}>
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,290px),1fr))] gap-px border-t border-ui-border bg-ui-border">
       <section className="min-w-0 bg-ui-surface p-3.5" aria-label="Primary contact">
         <h3 className="text-xs font-extrabold text-ui-fg-muted">Primary contact</h3>

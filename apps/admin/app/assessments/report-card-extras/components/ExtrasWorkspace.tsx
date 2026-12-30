@@ -1,17 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { AdminSurface } from "@/components/ui/AdminSurface";
-import { Avatar } from "@school/shared";
-import {
-  RotateCcw,
-  Save,
-  ShieldAlert,
-  Info,
-  Loader2,
-  Users
-} from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { getUserFacingErrorMessage } from "@school/shared";
+import { WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import type { ExtrasBundleValueInput, ExtrasEntry, ExtrasField } from "./types";
 
 type DraftValue = {
@@ -25,30 +16,28 @@ export function ExtrasWorkspace({
   entry,
   isLoading,
   hasSelection,
-  hasStudents,
   onSave,
-  reportCardHref,
+  reportCardLink,
   onDirtyChange,
 }: {
   entry?: ExtrasEntry;
   isLoading: boolean;
   hasSelection: boolean;
-  hasStudents: boolean;
   onSave: (bundleValues: ExtrasBundleValueInput[]) => Promise<void>;
-  reportCardHref?: string;
+  reportCardLink?: ReactNode;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState<Record<string, Record<string, DraftValue>>>({});
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     setDraft(buildDraft(entry));
-    onDirtyChange?.(false);
-    setError(null);
-    setSuccess(null);
-  }, [entry, onDirtyChange]);
+    setDirty(false);
+  }, [entry]);
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   const bundles = useMemo(() => entry?.bundles ?? [], [entry]);
   const hasEditableFields = useMemo(
@@ -87,288 +76,122 @@ export function ExtrasWorkspace({
   );
 
   const handleSave = async () => {
-    if (bundles.length === 0 || !hasEditableFields) return;
+    if (!dirty || !hasEditableFields || isSaving) return;
     setIsSaving(true);
     setError(null);
     setSuccess(null);
     try {
       await onSave(savePayload);
-      onDirtyChange?.(false);
-      setSuccess("Report extras saved.");
+      setDirty(false);
+      setSuccess("Report fields saved.");
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Unable to save report extras.");
+      setError(getUserFacingErrorMessage(saveError, "Unable to save report fields."));
     } finally {
       setIsSaving(false);
     }
   };
 
-  if (!hasSelection) {
-    return <StateCard
-      icon={<Info className="text-slate-400" size={32} />}
-      title="Select a Student"
-      message="Choose a session, term, class, and student from the sidebar to edit report fields."
-    />;
-  }
-
-  if (isLoading) {
-    return <StateCard
-      icon={<Loader2 className="text-indigo-500 animate-spin" size={32} />}
-      title="Loading Records"
-      message="Loading report fields..."
-    />;
-  }
-
-  if (!hasStudents) {
-    return <StateCard
-      icon={<Users size={32} className="text-slate-400" />}
-      title="No Students Found"
-      message="The selected class has no active students for this academic period."
-    />;
-  }
-
-  if (bundles.length === 0) {
-    return <StateCard
-      icon={<ShieldAlert size={32} className="text-rose-500" />}
-      title="No Configuration Found"
-      message="No report-card extras bundle is assigned to this class. Setup the bundle in Exam Setup first."
-    />;
-  }
+  if (isLoading) return <p role="status" className="text-sm text-ui-fg-muted">Loading report fields…</p>;
+  if (!hasSelection) return <p className="text-sm text-ui-fg-muted">Choose a session, term, class, and student to open their report fields.</p>;
+  if (!bundles.length) return <p className="text-sm text-ui-fg-muted">No report fields are set up for this class. Assign a bundle in Report Add-ons setup first.</p>;
 
   return (
-    <div className="space-y-6">
-      {/* Active Context Header */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between px-1">
-        <div className="flex items-center gap-3">
-          <Avatar
-            name={entry?.studentName || "ST"}
-            src={entry?.passportUrl}
-            alt={entry?.studentName}
-            density="lg"
-            fallback=""
-            className="bg-indigo-50 border border-indigo-100/80 text-indigo-700 font-black text-xs shadow-xs"
-            imgClassName="border border-slate-200 shadow-xs"
-          />
-          <div>
-            <h2 className="text-[15px] font-extrabold text-slate-900 tracking-tight leading-none">{entry?.studentName}</h2>
-            <div className="mt-1 flex items-center gap-2">
-              <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Admin Editing</p>
-            </div>
-          </div>
-        </div>
-
-        {reportCardHref && (
-          <Link
-            href={reportCardHref}
-            className="group inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 text-xs font-bold text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 transition-all shadow-2xs active:scale-95"
-          >
-            <span>View Report Card</span>
-            <span className="text-slate-400 group-hover:translate-x-0.5 transition-transform text-xs">→</span>
-          </Link>
-        )}
+    <form className="min-w-0 space-y-3 rounded-xl border border-ui-border bg-ui-surface p-3.5 sm:p-5"
+      onSubmit={(event) => { event.preventDefault(); void handleSave(); }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-ui-fg-muted">Saving these fields does not certify or publish a report.</p>
+        {reportCardLink}
       </div>
-
-      <div className="space-y-6">
-        {bundles.map((bundle) => (
-          <AdminSurface key={bundle._id} intensity="medium" className="p-4 md:p-6 overflow-hidden">
-            <div className="mb-6 border-b border-slate-100 pb-3">
-              <h3 className="text-[13px] font-extrabold uppercase tracking-[0.2em] text-indigo-600/80 mb-0.5">{bundle.name}</h3>
-              {bundle.description && <p className="text-[11px] font-medium text-slate-500 max-w-xl">{bundle.description}</p>}
-            </div>
-
-            <div className="space-y-8">
-              {bundle.sections.map((section) => (
-                <div key={section.id} className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <h4 className="text-[9px] font-black uppercase tracking-[0.3em] text-slate-300 whitespace-nowrap">{section.label}</h4>
-                    <span className="h-px flex-1 bg-slate-100/60" />
-                  </div>
-
-                  <div className="grid gap-x-6 gap-y-4 md:grid-cols-2 lg:grid-cols-2">
-                    {section.fields.map((field) => (
-                      <div key={field.id} className="group flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-3 px-1">
-                          <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500 group-focus-within:text-indigo-600 transition-colors">
-                            {field.label}
-                          </label>
-                          {field.printable && (
-                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-widest text-slate-400">Printable</span>
-                          )}
-                        </div>
-                        <ExtrasInput
-                          field={field}
-                          draft={draft[bundle._id]?.[field.id]}
-                          disabled={!field.canEdit || isSaving}
-                          onChange={(value) => {
-                            onDirtyChange?.(true);
-                            setDraft((current) => ({ ...current, [bundle._id]: { ...current[bundle._id], [field.id]: { ...current[bundle._id]?.[field.id], ...value } } }));
-                            setError(null);
-                            setSuccess(null);
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </AdminSurface>
-        ))}
-      </div>
-
-      {/* Global Actions Banner - Truly Docked Bottom Footer */}
-      <div className="sticky bottom-0 z-30 -mx-4 md:-mx-8 -mb-6 md:-mb-8 border-t border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 sm:px-8 shadow-lg shadow-slate-900/5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-6">
-          <div className="flex-1 min-w-0 overflow-hidden">
-            {error ? <Banner tone="error" message={error} /> :
-             success ? <Banner tone="success" message={success} /> :
-             !hasEditableFields ? <Banner tone="info" message="Read-only workspace." /> :
-             <p className="px-1 text-[10px] font-black uppercase tracking-wider text-slate-400 leading-tight">
-               Save your changes before switching students
-             </p>
-            }
+      {bundles.map((bundle) => (
+        <WorkspacePanel key={bundle._id} title={bundle.name} description={bundle.description ?? undefined}>
+          <div className="space-y-4 p-3.5 sm:p-5">
+            {bundle.sections.map((section) => (
+              <fieldset key={section.id} className="grid min-w-0 gap-3 sm:grid-cols-2">
+                <legend className="mb-2 text-sm font-bold text-ui-fg">{section.label}</legend>
+                {section.fields.map((field) => (
+                  <ExtrasInput key={field.id}
+                    field={field}
+                    draft={draft[bundle._id]?.[field.id]}
+                    disabled={isSaving}
+                    onChange={(value) => {
+                      setDirty(true);
+                      setDraft((current) => ({ ...current, [bundle._id]: { ...current[bundle._id], [field.id]: { ...current[bundle._id]?.[field.id], ...value } } }));
+                      setError(null);
+                      setSuccess(null);
+                    }}
+                  />
+                ))}
+              </fieldset>
+            ))}
           </div>
-
-          <div className="flex items-center gap-2 md:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (!window.confirm("Discard draft changes?")) return;
-                setDraft(buildDraft(entry));
-                onDirtyChange?.(false);
-              }}
-              disabled={isSaving}
-              className="flex h-9 md:h-10 flex-1 md:flex-none items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 md:px-4 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:bg-slate-50 transition-colors disabled:opacity-50"
-            >
-              <RotateCcw size={13} className="opacity-40" /> Reset
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!hasEditableFields || isSaving}
-              className="flex h-9 md:h-10 flex-[2] md:flex-none items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 md:px-6 text-[10px] font-black uppercase tracking-widest text-white hover:bg-slate-800 transition-all disabled:opacity-30 shadow-lg shadow-slate-900/20"
-            >
-              {isSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-              {isSaving ? "Saving..." : "Save Changes"}
-            </button>
-          </div>
-        </div>
+        </WorkspacePanel>
+      ))}
+      <div className="flex flex-col gap-2 border-t border-ui-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+        {error ? <p role="alert" className="text-sm text-status-error-fg">{error}</p> :
+          <p role="status" className={success ? "text-sm text-status-success-fg" : "text-sm text-ui-fg-muted"}>
+            {success ?? (!hasEditableFields ? "These report fields are read-only." : dirty ? "Unsaved changes" : "")}
+          </p>}
+        {hasEditableFields && <div className="flex flex-wrap gap-2">
+          <button type="button" className={workspaceControlClass} disabled={isSaving || !dirty} onClick={() => {
+            if (!window.confirm("Discard draft changes?")) return;
+            setDraft(buildDraft(entry));
+            setDirty(false);
+            setError(null);
+          }}>Discard changes</button>
+          <button type="submit" className={workspacePrimaryClass} disabled={isSaving || !dirty}>
+            {isSaving ? "Saving…" : "Save report fields"}
+          </button>
+        </div>}
       </div>
-    </div>
+    </form>
   );
 }
 
 function ExtrasInput({ field, draft, disabled, onChange }: { field: ExtrasField; draft?: DraftValue; disabled: boolean; onChange: (value: Partial<DraftValue>) => void }) {
-  const baseClassName = "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-bold text-slate-900 outline-none transition-all focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60 placeholder:font-medium placeholder:text-slate-300";
-
-  if (!field.canEdit) {
-    return <div className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-400 cursor-not-allowed">{field.value.printValue ?? "---"}</div>;
-  }
-
-  if (field.type === "text") {
-    return (
-      <div className="space-y-1.5">
-        <textarea
-          rows={2}
-          value={draft?.textValue ?? ""}
-          onChange={(event) => onChange({ textValue: event.target.value })}
-          disabled={disabled}
-          className={`${baseClassName} min-h-[60px] resize-none font-medium leading-relaxed`}
-          placeholder={field.helperText ? "" : "Enter record..."}
-        />
-        {field.helperText && <p className="px-1 text-[9px] font-medium text-slate-400 italic">{field.helperText}</p>}
+  const id = useId();
+  const isToggle = field.canEdit && (field.type === "boolean" || field.type === "scale");
+  return (
+    <div className={`min-w-0 space-y-1 ${field.type === "text" ? "sm:col-span-2" : ""}`}
+      role={isToggle ? "group" : undefined} aria-labelledby={isToggle ? id : undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        {field.canEdit && !isToggle ? <label className="font-bold" htmlFor={id}>{field.label}</label>
+          : <span id={id} className="font-bold">{field.label}</span>}
+        {field.printable && <span className="text-ui-fg-muted">Printable</span>}
       </div>
-    );
-  }
-
-  if (field.type === "number") {
-    return <input type="number" value={draft?.numberValue ?? ""} onChange={(event) => onChange({ numberValue: event.target.value })} disabled={disabled} className={baseClassName} placeholder="0.00" />;
-  }
-
-  if (field.type === "boolean") {
-    const options = [
-      { label: "Yes", value: "true" },
-      { label: "No", value: "false" }
-    ];
-    return (
-      <div className="flex flex-wrap gap-2">
-        {options.map((opt) => {
-          const isSelected = draft?.booleanValue === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange({ booleanValue: (isSelected ? "" : opt.value) as DraftValue["booleanValue"] })}
-              className={`
-                h-9 flex-1 min-w-[80px] rounded-lg border px-4 text-[11px] font-black uppercase tracking-widest transition-all
-                ${isSelected
-                  ? "bg-slate-900 border-slate-900 text-white shadow-lg shadow-slate-200"
-                  : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:border-slate-300"
-                }
-                disabled:opacity-40 disabled:cursor-not-allowed
-              `}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  if (field.scaleOptions.length === 0) {
-    return <p className="text-xs text-slate-600">Rating scale unavailable. Choose a scale in Report Add-ons setup.</p>;
-  }
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      {field.scaleOptions.map((option) => {
-        const isSelected = draft?.scaleOptionId === option.id;
-        return (
-          <button
-            key={option.id}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange({ scaleOptionId: isSelected ? "" : option.id })}
-            className={`
-              h-9 px-4 rounded-lg border text-[11px] font-black uppercase tracking-widest transition-all
-              ${isSelected
-                ? "bg-slate-900 border-slate-900 text-white shadow-lg shadow-slate-200"
-                : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:border-slate-300 group-hover:border-slate-300"
-              }
-              disabled:opacity-40 disabled:cursor-not-allowed
-            `}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function StateCard({ icon, title, message }: { icon?: React.ReactNode, title: string; message: string }) {
-  return (
-    <AdminSurface intensity="low" className="p-8 flex flex-col items-center text-center">
-      {icon && <div className="mb-6">{icon}</div>}
-      <h3 className="text-sm font-bold uppercase tracking-[0.2em] text-slate-900">{title}</h3>
-      <p className="mt-2 text-xs font-medium text-slate-500 max-w-sm leading-relaxed">{message}</p>
-    </AdminSurface>
-  );
-}
-
-function Banner({ tone, message }: { tone: "error" | "success" | "info"; message: string }) {
-  const styles = {
-    error: "text-rose-600 bg-rose-50 border-rose-100",
-    success: "text-emerald-600 bg-emerald-50 border-emerald-100",
-    info: "text-indigo-600 bg-indigo-50 border-indigo-100"
-  };
-
-  return (
-    <div className={`rounded-xl border px-3 py-2 flex items-center gap-2 font-bold text-[10px] uppercase tracking-widest ${styles[tone]}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${tone === "error" ? "bg-rose-500" : tone === "success" ? "bg-emerald-500" : "bg-indigo-500"}`} />
-      {message}
+      {!field.canEdit ? <p className="break-words rounded-lg bg-ui-surface-subtle px-2.5 py-2 text-sm text-ui-fg-muted">{field.value.printValue ?? "Not entered"}</p>
+        : field.type === "text" ? (
+          <textarea id={id} rows={3} value={draft?.textValue ?? ""} disabled={disabled}
+            aria-describedby={field.helperText ? `${id}-hint` : undefined}
+            onChange={(event) => onChange({ textValue: event.target.value })} className={`${workspaceInputClass} py-2`} />
+        ) : field.type === "number" ? (
+          <input id={id} type="number" step="any" inputMode="decimal" value={draft?.numberValue ?? ""}
+            onChange={(event) => onChange({ numberValue: event.target.value })} disabled={disabled} className={workspaceInputClass} />
+        ) : field.type === "boolean" ? (
+          <div className="flex flex-wrap gap-2">
+            {(["true", "false"] as const).map((value) => {
+              const selected = draft?.booleanValue === value;
+              return <button key={value} type="button" aria-pressed={selected} disabled={disabled}
+                className={selected ? workspacePrimaryClass : workspaceControlClass}
+                onClick={() => onChange({ booleanValue: selected ? "" : value })}>
+                {value === "true" ? "Yes" : "No"}
+              </button>;
+            })}
+          </div>
+        ) : field.scaleOptions.length === 0 ? (
+          <p className="text-xs text-ui-fg-muted">No rating scale is set. Choose a scale in Report Add-ons setup.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {field.scaleOptions.map((option) => {
+              const selected = draft?.scaleOptionId === option.id;
+              return <button key={option.id} type="button" aria-pressed={selected} disabled={disabled}
+                className={selected ? workspacePrimaryClass : workspaceControlClass}
+                onClick={() => onChange({ scaleOptionId: selected ? "" : option.id })}>
+                {option.label}
+              </button>;
+            })}
+          </div>
+        )}
+      {field.canEdit && field.type === "text" && field.helperText && <p id={`${id}-hint`} className="text-xs text-ui-fg-muted">{field.helperText}</p>}
     </div>
   );
 }

@@ -1,5 +1,4 @@
 import { deriveGradeAndRemark, round } from "./exam-recording/calculations";
-import type { GradingBand } from "./exam-recording/types";
 
 export type ReportCardCalculationMode = "standalone" | "cumulative_annual";
 export type HistoricalTermTotalSource = "manual_backfill" | "migration_snapshot";
@@ -45,7 +44,7 @@ export function getMissingCumulativeTerms(totals: CumulativeTermTotals) {
 
 export function deriveCumulativeAnnualResult(args: {
   totals: CumulativeTermTotals;
-  gradingBands: GradingBand[];
+  gradingBands: Parameters<typeof deriveGradeAndRemark>[1];
   includedTerms?: CumulativeTermKey[];
   finalTotalOverride?: number | null;
 }) {

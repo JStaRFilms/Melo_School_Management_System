@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
-import GroupBranding from "../app/admin/group/GroupBranding";
+import GroupBranding, { BranchBrandingEditor } from "../app/admin/group/GroupBranding";
 import GroupDomainDefaults from "../app/admin/group/GroupDomainDefaults";
 import OperationalOverview from "../app/admin/group/OperationalOverview";
 
@@ -121,6 +121,10 @@ it("reviews a versioned branch reset before saving and does not activate a works
     };
   });
   mocks.save.mockResolvedValue(4);
+  const direct = render(<BranchBrandingEditor groupId={groupId} schoolId={schoolId} />);
+  const branchRead = mocks.query.mock.calls.find(([ref]) => getFunctionName(ref).endsWith(":getBranchBranding"));
+  expect(branchRead?.[1]).toEqual({ groupId, schoolId });
+  direct.unmount();
   render(<GroupBranding groupId={groupId} branches={branches} />);
   const selector = screen.getByRole("combobox", {
     name: "Branch branding (explicit membership required)",

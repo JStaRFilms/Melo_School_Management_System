@@ -12,7 +12,7 @@ vi.mock("convex/react", () => ({ useMutation: () => vi.fn().mockResolvedValue(un
 }, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/report-cards", useRouter: () => ({ replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams("studentId=child&sessionId=session&termId=term"),
 }));
 vi.mock("@school/shared", async importOriginal => ({
   ...await importOriginal<typeof import("@school/shared")>(),

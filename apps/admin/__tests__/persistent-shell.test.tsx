@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import {
@@ -22,7 +22,7 @@ let path = "/admin/dashboard";
 const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   state: "ready",
   branch: { schoolId: "default", name: "Default School", slug: "default", status: "active" },
-  membership: null,
+  membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: false },
   displayTitle: null,
   effectiveCapabilities: [
     "settings.general.view",
@@ -117,10 +117,11 @@ afterEach(() => {
 });
 
 describe("PersistentAdminShell", () => {
-  it("keeps the sidebar, header, and main shell DOM nodes mounted across all 5 admin route prefixes", async () => {
+  it("keeps the sidebar, header, and main shell mounted across admin route prefixes", async () => {
+    path = "/billing";
     const view = render(
       <PersistentAdminShell>
-        <p>Dashboard page</p>
+        <p>Billing &amp; Invoices</p>
       </PersistentAdminShell>,
     );
 
@@ -132,20 +133,21 @@ describe("PersistentAdminShell", () => {
     // Collapse sidebar and open Finance dialog to verify state persistence + clean dialog dismissal.
     fireEvent.click(initialCollapseButton);
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(initialCollapseButton);
-    fireEvent.click(screen.getByRole("button", { name: "Finance" }));
+    fireEvent.click(within(initialNav).getByRole("button", { name: "Finance" }));
     expect(screen.getByRole("dialog", { name: "Finance" })).toBeInTheDocument();
 
     // Simulate scrolled content before route transition.
     initialMain.scrollTop = 420;
 
     const routes: Array<[string, ReactNode, boolean]> = [
-      ["/billing", <p key="billing">Billing &amp; Invoices</p>, true],
       ["/billing/collections", <p key="collections">Collections</p>, true],
       ["/billing/settlements", <p key="settlements">Settlements</p>, true],
       ["/academic/students", <p key="students">Students</p>, true],
       ["/assessments/report-cards", <p key="reports">Report Cards</p>, true],
       ["/students/import", <p key="import">Import Students</p>, true],
+      ["/operations/agent-control", <p key="agent-control">Agent Control</p>, false],
       ["/admin/settings", <p key="settings">Settings</p>, false],
+      ["/admin/dashboard", <p key="dashboard">Dashboard</p>, false],
     ];
 
     for (const [nextPath, pageNode, expectFullBleed] of routes) {
@@ -170,13 +172,25 @@ describe("PersistentAdminShell", () => {
     }
 
     // Returning to the original pathname must NOT reopen the dialog that was dismissed on navigation.
-    path = "/admin/dashboard";
+    path = "/billing";
     view.rerender(
       <PersistentAdminShell>
-        <p>Dashboard page again</p>
+        <p>Billing again</p>
       </PersistentAdminShell>,
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("finds Agent Control from Operations and page search", () => {
+    path = "/operations/agent-control";
+    render(<PersistentAdminShell><p>Agent Control workspace</p></PersistentAdminShell>);
+    const nav = screen.getByRole("navigation", { name: "Primary workspace navigation" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Operations" }));
+    expect(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("link", { name: /Agent Control/ })).toHaveAttribute("href", path);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a page or record" }), { target: { value: "MCP" } });
+    expect(within(screen.getByRole("dialog", { name: "Search pages and records" })).getByRole("link", { name: /Agent Control/ })).toHaveAttribute("href", path);
   });
 
   it.each([

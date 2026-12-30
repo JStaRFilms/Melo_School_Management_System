@@ -7,6 +7,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { hasEffectiveCapability } from "@school/shared";
 import { formatBillingMinor } from "../utils";
 import { PageHeader, StatusBadge, WorkspaceDetail, WorkspaceDialog, WorkspaceRecordCell, WorkspaceRecordList, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
@@ -26,9 +27,9 @@ export default function SettlementsPage() {
   const [picked, setPicked] = useState<string>();
   const [showExplainer, setShowExplainer] = useState(false);
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
-  const canViewBillingReports = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const canViewBillingReports = hasEffectiveCapability(workspaceAccess, "finance.reports.view");
   const canViewCollections = canViewBillingReports && features?.collectionsV2 === true;
-  const allowed = useQuery(api.functions.academic.rbac.hasViewerCapability, schoolId ? { schoolId, capability: "finance.settlements.view" } : "skip");
+  const allowed = workspaceAccess?.state === "ready" ? hasEffectiveCapability(workspaceAccess, "finance.settlements.view") : undefined;
   const rows = useQuery(api.functions.academic.commercial.getSettlementLedger, schoolId && allowed ? { schoolId, limit: 100 } : "skip");
   const selected = rows?.find(row => row._id === picked);
   return <div className={workspaceContentClass}>

@@ -3,7 +3,19 @@ import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import AssetsWorkspace from "../app/admin/assets/AssetsWorkspace";
 const state = vi.hoisted(() => ({ allowed: true as boolean | undefined, archiveAllowed: true, area: "library", error: false, empty: false, held: false, mutate: vi.fn() }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } } }) }));
+vi.mock("@/AuthProvider", () => ({
+  useAuth: () => ({
+    workspaceAccess:
+      state.allowed === undefined
+        ? undefined
+        : {
+            state: "ready",
+            branch: { schoolId: "school" },
+            effectiveCapabilities: state.allowed ? ["assets.library.view"] : [],
+            compatibility: { permissionManaged: true },
+          },
+  }),
+}));
 const row = () => ({ _id: "asset", schoolId: "school", fileName: "Policy.pdf", category: "Policy", description: "Private rules", mimeType: "application/pdf", byteSize: 12, sha256: "abc", validationStatus: "pending", scanStatus: "quarantined", archivedAt: state.area === "archive" ? 1 : null, isTrashed: state.area === "trash", trashedAt: state.area === "trash" ? 1 : null, purgeScheduledAt: state.area === "trash" ? 2 : null, accountingReady: true, createdAt: 1, updatedAt: 1, ownerName: "School Owner", holds: state.held ? [{ _id: "hold", reason: "Statutory retention", appliedAt: 1 }] : [], shares: [], candidates: [], pdfEligibility: "unavailable: runtime approval", hasRollbackOriginal: false, rollbackExpiryAt: null, isOptimized: false });
 vi.mock("convex/react", () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {

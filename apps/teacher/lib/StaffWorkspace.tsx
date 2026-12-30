@@ -47,13 +47,18 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     : shellDecision;
   const activeSchoolId = access?.state === "ready" ? access.branch.schoolId as Id<"schools"> : undefined;
   const canLoad = configured && !isLoading && isAuthenticated && capabilityDecision.state === "allowed";
+  const canQueryWorkspaceData =
+    configured &&
+    isAuthenticated &&
+    workspaceAccess?.state === "ready" &&
+    capabilityDecision.state === "allowed";
   const assignmentQueryRequired =
     access?.state === "ready" &&
     access.compatibility.legacyRole === "teacher" &&
     !access.compatibility.legacyIsSchoolAdmin;
   const hasTeacherAssignments = useQuery(
     api.functions.academic.teacherSelectors.hasTeacherAssignments,
-    canLoad && assignmentQueryRequired && activeSchoolId
+    canQueryWorkspaceData && assignmentQueryRequired && activeSchoolId
       ? { schoolId: activeSchoolId }
       : "skip",
   );
@@ -63,7 +68,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     assignmentDenied && isTeacherAssignmentRequiredRoute(pathname);
   const schoolBranding = useQuery(
     api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-    canLoad && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
+    canQueryWorkspaceData && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
   );
 
   const verifiedBranding = schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active";

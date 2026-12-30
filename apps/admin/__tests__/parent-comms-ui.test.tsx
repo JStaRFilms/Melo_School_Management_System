@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
   updateCommsSettings: vi.fn(),
   updateProfile: vi.fn(),
+  saveReportAsset: vi.fn(),
   cancelCampaign: vi.fn(),
   retryFailed: vi.fn(),
   sendTestEmail: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock("convex/react", () => ({
     if (name.endsWith(":archiveEvent")) return mocks.archiveEvent;
     return mocks.release;
   },
-  useAction: () => mocks.sendTestEmail,
+  useAction: (ref: FunctionReference<"action">) => getFunctionName(ref).endsWith(":saveSchoolReportAsset") ? mocks.saveReportAsset : mocks.sendTestEmail,
 }));
 
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
@@ -79,14 +80,6 @@ vi.mock("@school/shared/toast", () => ({
 }));
 vi.mock("../app/admin/settings/components/SettingsNavigationTabs", () => ({
   SettingsNavigationTabs: () => <nav>Settings navigation</nav>,
-}));
-vi.mock("../app/admin/settings/components/SchoolReportAssets", () => ({
-  MAX_SCHOOL_IMAGE_BYTES: 768 * 1024,
-  SCHOOL_IMAGE_TYPES: ["image/png"],
-  SchoolReportAssets: () => null,
-}));
-vi.mock("../app/admin/settings/components/SchoolReportTemplatePicker", () => ({
-  SchoolReportTemplatePicker: () => null,
 }));
 vi.mock("../app/admin/group/GroupBranding", () => ({
   BranchBrandingEditor: () => null,
@@ -139,8 +132,9 @@ describe("Parent Comms & Scheduled Release UI", () => {
     await waitFor(() => expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ releaseKind: "full_term", acknowledgeIncompleteExams: true, reviewedKey: "full_term" })));
     view.rerender(<ClassReleasePanel key="midterm" schoolId={schoolId} selection={selection} context={context} releaseKind="midterm_ca" />);
     expect(screen.queryByText(/Mathematics:/)).toBeNull();
-    expect(screen.getByText(/Midterm \/ CA Progress Report/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    // First Bell (#405) shows the lane label in the release review dialog instead of a panel header.
+    expect(screen.getByText(/Midterm \/ CA Progress Report \(Excludes Final Exam\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
     await waitFor(() => expect(mocks.release).toHaveBeenLastCalledWith(expect.objectContaining({ releaseKind: "midterm_ca", reviewedKey: "midterm_ca" })));
@@ -559,12 +553,12 @@ describe("Parent Comms & Scheduled Release UI", () => {
     mocks.query.mockImplementation((name: string) => name.endsWith(":getCurrentSchoolBranding") ? branding : undefined);
     mocks.updateProfile.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(null);
     const view = render(<SchoolSettingsPage />);
-    const input = screen.getByLabelText("School head title on reports");
-    const form = screen.getByRole("form", { name: "School profile and branding" });
+    expect(screen.queryByRole("form", { name: "Report sign-off settings" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Report card sign-off" }));
+    const form = screen.getByRole("form", { name: "Report sign-off settings" });
+    const input = within(form).getByLabelText("School head title on reports");
     const save = within(form).getByRole("button", { name: "Save settings" });
-    const desktopSave = screen.getAllByRole("button", { name: "Save settings" }).find(button => !form.contains(button));
     expect(save).toHaveAttribute("type", "submit");
-    expect(desktopSave).toHaveAttribute("form", form.id);
     expect(input).toHaveValue("Principal");
     fireEvent.change(input, { target: { value: "A" } });
     fireEvent.click(save);
@@ -585,10 +579,56 @@ describe("Parent Comms & Scheduled Release UI", () => {
     mocks.capabilities = ["settings.general.edit"];
     view.rerender(<SchoolSettingsPage />);
     expect(input).toBeDisabled();
-    if (!desktopSave) throw new Error("Missing desktop Save settings button");
-    fireEvent.click(desktopSave);
+    expect(screen.getByRole("radio", { name: /Classic Academic/i })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Modern Editorial/i })).toBeDisabled();
+    fireEvent.click(save);
     await waitFor(() => expect(mocks.updateProfile.mock.calls).toHaveLength(4));
     expect(mocks.updateProfile.mock.lastCall?.[0]).not.toHaveProperty("reportAuthorityTitle");
+    expect(mocks.updateProfile.mock.lastCall?.[0]?.reportCardTemplateId).toBeUndefined();
+  });
+
+  it("uploads report images separately and only confirms saves after the server responds", async () => {
+    mocks.capabilities = ["settings.general.edit", "settings.branding.manage"];
+    const branding = { schoolId, name: "Olive School", slug: "olive", schoolStampUrl: null, headTeacherSignatureUrl: null };
+    mocks.query.mockImplementation((name: string) => name.endsWith(":getCurrentSchoolBranding") ? branding : undefined);
+    let finishUpload = () => {};
+    mocks.saveReportAsset.mockImplementationOnce(() => new Promise<void>(resolve => { finishUpload = resolve; }))
+      .mockRejectedValueOnce(new Error("Offline"));
+    let finishSave = () => {};
+    mocks.updateProfile.mockImplementationOnce(() => new Promise<void>(resolve => { finishSave = resolve; }));
+    render(<SchoolSettingsPage />);
+    fireEvent.change(screen.getByRole("textbox", { name: "School name" }), { target: { value: "Unsaved school name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Report card sign-off" }));
+    const form = screen.getByRole("form", { name: "Report sign-off settings" });
+    const images = screen.getByRole("region", { name: "Report images" });
+    const stamp = within(images).getByLabelText("Upload stamp");
+    const signature = within(images).getByLabelText("Upload signature");
+    expect(form).not.toContainElement(stamp);
+    expect(stamp).toHaveAccessibleDescription(/don’t need to click Save settings/);
+    const file = Object.assign(new File(["test"], "report-image.png", { type: "image/png" }), {
+      arrayBuffer: async () => new ArrayBuffer(4),
+    });
+    fireEvent.change(stamp, { target: { files: [file] } });
+    expect(within(images).getByText("Uploading stamp…")).toBeVisible();
+    expect(within(images).queryByText("School stamp uploaded.")).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.saveReportAsset).toHaveBeenCalledWith(expect.objectContaining({ schoolId, assetKind: "school_stamp", fileName: file.name })));
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
+    finishUpload();
+    expect(await within(images).findByText("School stamp uploaded.")).toBeVisible();
+    fireEvent.change(signature, { target: { files: [file] } });
+    expect(await within(images).findByRole("alert")).toHaveTextContent("Could not upload the signature");
+    expect(mocks.saveReportAsset).toHaveBeenLastCalledWith(expect.objectContaining({ assetKind: "head_teacher_signature" }));
+
+    fireEvent.change(within(form).getByLabelText("School head title on reports"), { target: { value: "Principal" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save settings" }));
+    expect(within(form).getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(mocks.updateProfile).toHaveBeenCalledWith(expect.objectContaining({ name: branding.name, reportAuthorityTitle: "Principal", theme: undefined }));
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    finishSave();
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith("Report sign-off settings saved"));
+    expect(mocks.saveReportAsset).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "School details" }));
+    expect(screen.getByRole("textbox", { name: "School name" })).toHaveValue("Unsaved school name");
   });
 
   it("hides CommunicationsSettingsCard for branding-only users and rejects nonexistent DST wall-clock times", () => {

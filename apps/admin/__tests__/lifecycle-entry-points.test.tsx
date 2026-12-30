@@ -7,7 +7,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), action: vi.fn(), mutation: vi.fn(), prepare: vi.fn(), mobile: false, canManagePermissions: false, paginated: vi.fn(), succeeded: vi.fn(), failed: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "operator" } }, workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["enrollment.intakes.manage", "staff.list.view", "staff.onboard", "staff.account.suspend"] } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "operator" } }, workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["enrollment.intakes.manage", "staff.list.view", "staff.onboard", "staff.account.suspend", ...(mocks.canManagePermissions ? ["staff.permissions.manage"] : [])] } }) }));
 vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mocks.mobile }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "operator" }) }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({ status: "saved", retrySave: vi.fn(), handleDiscardDraft: vi.fn(), prepareSubmission: mocks.prepare, submissionSucceeded: mocks.succeeded, submissionFailed: mocks.failed }) }));
@@ -82,7 +82,7 @@ it.each([true, false])("creates generic staff and offers permission review only 
   expect(mocks.prepare).toHaveBeenCalledOnce();
   expect(mocks.action).toHaveBeenCalledWith("functions/academic/academicSetup:createStaff", expect.objectContaining({ name: "Generic Staff", firstName: "Generic", lastName: "Staff", draftId: "draft", expectedDraftRevision: 7, joiningDay: "2026-01-10", origin: window.location.origin }));
   expect(mocks.succeeded).toHaveBeenCalledOnce();
-  expect(mocks.query).toHaveBeenCalledWith("functions/academic/rbac:hasViewerCapability", { schoolId: "school", capability: "staff.permissions.manage" });
+  expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/rbac:hasViewerCapability", expect.anything());
   if (allowed) {
     expect(screen.getByRole("link", { name: linkName })).toHaveAttribute("href", "/admin/permissions?membershipId=branch-member");
   } else {

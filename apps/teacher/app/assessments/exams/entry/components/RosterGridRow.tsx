@@ -155,6 +155,7 @@ export function RosterGridRow({
           studentName={displayStudentName}
           showMaxLabel={showRowLimits}
           field="ca1"
+          id={`score-desktop-${student.studentId}-ca1`}
           value={ca1}
           max={rowPolicy.ca1Max}
           disabled={!isEditable}
@@ -169,6 +170,7 @@ export function RosterGridRow({
           studentName={displayStudentName}
           showMaxLabel={showRowLimits}
           field="ca2"
+          id={`score-desktop-${student.studentId}-ca2`}
           value={ca2}
           max={rowPolicy.ca2Max}
           disabled={!isEditable}
@@ -183,6 +185,7 @@ export function RosterGridRow({
           studentName={displayStudentName}
           showMaxLabel={showRowLimits}
           field="ca3"
+          id={`score-desktop-${student.studentId}-ca3`}
           value={ca3}
           max={rowPolicy.ca3Max}
           disabled={!isEditable}

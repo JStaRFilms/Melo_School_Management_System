@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useConvex, usePaginatedQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
-import { WorkspaceDialog, workspaceControlClass } from "@school/ui";
+import { StatusBadge, WorkspaceDetail, WorkspaceDialog, workspaceControlClass } from "@school/ui";
 import { CollectionsReadBoundary } from "../collections/collections-data";
 import { OneOffBillDialog } from "./OneOffBillDialog";
 import { billingRuns, runStatus, type BillPeriod, type BillRun } from "./one-off-bill";
@@ -58,16 +58,27 @@ function History({ schoolId, connected, onClose }: Props) {
     </p>}
     {failed && <p role="alert" className="text-sm">We couldn’t check that request. Choose it again before creating another batch.</p>}
     {history.status === "Exhausted" && history.results.length === 0 && <p className="text-sm">No saved bill requests found for this account.</p>}
-    <ul className="divide-y divide-ui-border">
-      {history.results.map(item => <li key={item.runId} className="py-2">
-        <button type="button" className={`${workspaceControlClass} grid w-full justify-items-start gap-1 py-2 text-left`}
-          disabled={!connected || opening} onClick={() => void openRun(item.runId)}>
-          <strong className="min-w-0 [overflow-wrap:anywhere]">{item.name}</strong>
-          <span className="font-medium text-ui-fg-muted">{date.format(item.savedAt)} · {runStatus(item)}</span>
-          <span className="font-semibold text-ui-fg-muted">{item.issued} issued · {item.pending} pending · {item.blocked} blocked</span>
-        </button>
-      </li>)}
-    </ul>
-    {history.status === "CanLoadMore" && <button type="button" className={`${workspaceControlClass} mt-2`} onClick={() => history.loadMore(10)}>Older requests</button>}
+    {history.results.length > 0 && <ul aria-label="Invoice history" className="grid gap-2">
+      {history.results.map(item => {
+        const waiting = item.state === "ready" || item.state === "review";
+        const blocked = item.state === "finished" && item.blocked > 0;
+        return <li key={item.runId}>
+          <WorkspaceDetail title={item.name} description={date.format(item.savedAt)} titleContent={
+            <span className="flex flex-wrap items-start justify-between gap-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
+              <StatusBadge label={runStatus(item)} tone={waiting ? "warning" : blocked ? "error" : item.state === "finished" ? "success" : "neutral"}
+                borderStyle={waiting ? "dashed" : blocked || item.state === "stopped" ? "dotted" : "solid"} className="max-w-full !whitespace-normal" />
+            </span>}>
+            <p className="mb-2 text-xs font-semibold tabular-nums text-ui-fg-muted">{item.issued} issued · {item.pending} pending · {item.blocked} blocked</p>
+            <button type="button" className={workspaceControlClass} aria-label={`Open request: ${item.name}`}
+              disabled={!connected || opening} onClick={() => void openRun(item.runId)}>Open request</button>
+          </WorkspaceDetail>
+        </li>;
+      })}
+    </ul>}
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" className={workspaceControlClass} onClick={onClose}>Back to invoices</button>
+      {history.status === "CanLoadMore" && <button type="button" className={workspaceControlClass} onClick={() => history.loadMore(10)}>Older requests</button>}
+    </div>
   </WorkspaceDialog>;
 }

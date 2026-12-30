@@ -2,7 +2,7 @@ import { ConvexError, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
-import { deriveGradeAndRemark, round, type GradingBand, type MidtermReportSettings, type ReportReleaseKind } from "@school/shared/exam-recording";
+import { deriveGradeAndRemark, round, type MidtermReportSettings, type ReportReleaseKind } from "@school/shared/exam-recording";
 import { deriveAggregatedSubjectResult } from "@school/shared/subject-aggregation";
 import {
   deriveCumulativeAnnualResult,
@@ -87,7 +87,7 @@ function buildCumulativeResult(args: {
   } | null;
   firstTermTotal: number | null;
   secondTermTotal: number | null;
-  gradingBands: GradingBand[];
+  gradingBands: Parameters<typeof deriveGradeAndRemark>[1];
   manualAdjustment?: {
     includedTerms: CumulativeTermKey[];
     finalTotalOverride?: number;
@@ -179,7 +179,7 @@ function buildRecordedResult(subject: {
   total: number;
   gradeLetter: string;
   remark: string;
-}, gradingBands: GradingBand[]) {
+}, gradingBands: Parameters<typeof deriveGradeAndRemark>[1]) {
   const grade = gradingBands.length > 0
     ? deriveGradeAndRemark(record.total, gradingBands)
     : { gradeLetter: record.gradeLetter, remark: record.remark };
@@ -211,7 +211,7 @@ function midtermResult(
   scores: Pick<Doc<"assessmentRecords">, "ca1" | "ca2" | "ca3"> | undefined,
   settings: MidtermReportSettings,
   caMax: number,
-  bands: GradingBand[],
+  bands: Parameters<typeof deriveGradeAndRemark>[1],
 ): Sheet["results"][number] {
   const pending = buildPendingResult(subject);
   const caEarned = round(settings.includedCaSlots.reduce((sum, slot) => sum + (scores?.[slot] ?? 0), 0), 2);
@@ -232,7 +232,10 @@ export async function calculateLiveReportCard(
   ctx: QueryCtx,
   context: ReportCardClassPeriod,
   student: Doc<"students">,
-  evidence?: Awaited<ReturnType<typeof loadReportCardStudentEvidence>> & { studentUser?: Doc<"users"> | null },
+  evidence?: Awaited<ReturnType<typeof loadReportCardStudentEvidence>> & {
+    studentUser?: Doc<"users"> | null;
+    historicalEnrollment?: Pick<Doc<"historicalReportEnrollments">, "subjectIds" | "recordedGrades">;
+  },
   releaseKind?: ReportReleaseKind,
 ) {
   const { school, session, term, classDoc, classSubjectDocs, settings, activeGradingBands,
@@ -272,11 +275,16 @@ export async function calculateLiveReportCard(
   const selectionDocsForClass = sessionSelectionDocs.filter(
     (selection) => String(selection.classId) === String(reportCardClassId)
   );
-  const explicitSubjectIds =
-    selectionDocsForClass.length > 0
-      ? selectionDocsForClass.map((selection) => String(selection.subjectId))
-      : classSubjectDocs.map((classSubject) => String(classSubject.subjectId));
-  const effectiveSubjectIds = deriveEffectiveSubjectSelectionIds({
+  const inactive = new Set(classSubjectDocs.filter(row => row.schoolId === school._id && row.inactive).map(row => row.subjectId));
+  // Retiring an offering must not hide a student's existing scores from reports.
+  const recorded = new Set([...allSessionRecords, ...historicalTermTotals, ...manualAdjustments]
+    .filter(row => row.classId === reportCardClassId && (row.termId === term._id || useCumulativeAnnualMode))
+    .map(row => row.subjectId));
+  const explicitSubjectIds = (selectionDocsForClass.length > 0 ? selectionDocsForClass : classSubjectDocs)
+    .filter(row => !inactive.has(row.subjectId) || recorded.has(row.subjectId))
+    .map(row => String(row.subjectId));
+  const historicalEnrollment = evidence?.historicalEnrollment;
+  const effectiveSubjectIds = historicalEnrollment ? new Set(historicalEnrollment.subjectIds.map(String)) : deriveEffectiveSubjectSelectionIds({
     explicitSubjectIds,
     aggregations,
     optOutAggregationIds: aggregationOptOuts.map((optOut) =>
@@ -347,7 +355,8 @@ export async function calculateLiveReportCard(
       )
       .map((adjustment) => [String(adjustment.subjectId), adjustment] as const)
   );
-  const effectiveAggregations = aggregations.filter((aggregation) =>
+  // Recovered offerings are term-specific. Today's aggregation rules are not historical evidence.
+  const effectiveAggregations = historicalEnrollment ? [] : aggregations.filter((aggregation) =>
     effectiveSubjectIds.has(String(aggregation.umbrellaSubjectId))
   );
   const aggregatedUmbrellaIds = new Set(
@@ -372,8 +381,9 @@ export async function calculateLiveReportCard(
       if (midterm) return midtermResult(subject, record ?? undefined, midterm, caMax, activeGradingBands);
 
       if (!useCumulativeAnnualMode || !firstTermId || !secondTermId) {
+        const reviewedGrade = historicalEnrollment?.recordedGrades.find(grade => grade.subjectId === subject._id);
         return record
-          ? buildRecordedResult(subject, record, activeGradingBands)
+          ? buildRecordedResult(subject, record, reviewedGrade ? [] : activeGradingBands)
           : buildPendingResult(subject);
       }
 

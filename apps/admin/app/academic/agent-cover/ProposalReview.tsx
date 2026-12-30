@@ -25,10 +25,18 @@ export function ProposalReview({ scope, row, enabled, onClose }: { scope: Schedu
   const details = useQuery(proposals.getProposalDetails, { ...scope, proposalId: row._id });
   const [reason, setReason] = useState("");
   const [now, setNow] = useState(Date.now);
+  const expiresAt = details?.expiresAt ?? null;
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, []);
+    if (expiresAt === null) return;
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(remaining, MAX_TIMEOUT_MS));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, now]);
   const blocked = !enabled ? "Pilot off. This proposal can still be rejected."
     : !details ? null
     : details.expiresAt !== null && details.expiresAt <= now ? expired

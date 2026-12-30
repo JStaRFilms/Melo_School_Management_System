@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { PlatformLayoutClient } from "@/PlatformLayoutClient";
+import { StreamPrivacyProvider } from "@/StreamPrivacy";
 
 const PLATFORM_WORKSPACE_PREFIXES = [
   "/schools",
@@ -33,8 +34,10 @@ export function PersistentPlatformShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <PlatformLayoutClient pageOwnsMain={isPlatformPageOwnsMainRoute(pathname)}>
-      {children}
-    </PlatformLayoutClient>
+    <StreamPrivacyProvider scope={pathname ?? undefined}>
+      <PlatformLayoutClient pageOwnsMain={isPlatformPageOwnsMainRoute(pathname)}>
+        {children}
+      </PlatformLayoutClient>
+    </StreamPrivacyProvider>
   );
 }

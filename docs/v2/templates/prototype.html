@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collections review · Synthetic prototype</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0; background: Canvas; color: CanvasText; }
+  main { max-width: 46rem; margin: auto; padding: 1.5rem; }
+  h1 { line-height: 1.15; }
+  label, select, button { font: inherit; }
+  select, button { padding: .5rem; }
+  label, select { display: block; }
+  section { border-top: 1px solid GrayText; margin-top: 1.5rem; padding-top: 1rem; }
+  dt { font-weight: 600; }
+  dd { margin: 0 0 .75rem; }
+</style>
+<main>
+  <p>Synthetic prototype. No school data or live payments.</p>
+  <h1>Review collections</h1>
+  <label for="branch">Branch</label>
+  <select id="branch">
+    <option value="ikeja">Ikeja</option>
+    <option value="surulere">Surulere</option>
+    <option value="unavailable">Simulate connection loss</option>
+  </select>
+  <section id="ikeja" data-state>
+    <h2>Balances to review</h2>
+    <dl><dt>Abiola family</dt><dd>Two pupils · ₦14,500 outstanding</dd><dt>Okoro family</dt><dd>One pupil · ₦5,000 outstanding</dd></dl>
+    <details><summary>Open Abiola family details</summary><p>Moyo: ₦10,000. Tega: ₦4,500. Pending sponsor confirmation is not shown as a payment.</p></details>
+  </section>
+  <section id="surulere" data-state hidden><h2>No balances to review</h2><p>No outstanding balances match this branch.</p></section>
+  <section id="unavailable" data-state hidden><h2>Couldn't load balances</h2><p>No records changed. Choose a branch to retry the demo.</p></section>
+</main>
+<script>
+  document.querySelector('#branch').addEventListener('change', event => {
+    for (const section of document.querySelectorAll('[data-state]')) section.hidden = section.id !== event.target.value;
+  });
+</script>
+</html>

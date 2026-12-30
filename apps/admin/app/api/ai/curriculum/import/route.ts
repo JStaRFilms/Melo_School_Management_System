@@ -5,6 +5,8 @@ import { api } from "@school/convex/_generated/api";
 import { toCurriculumGenerationFailure } from "@school/ai";
 import { getToken } from "@/auth-server";
 
+export const maxDuration = 60;
+
 const requestSchema = z.object({ importId: z.string().trim().min(1) });
 
 function getConvexUrl() {

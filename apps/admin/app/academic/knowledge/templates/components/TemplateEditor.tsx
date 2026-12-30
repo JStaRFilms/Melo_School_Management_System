@@ -4,11 +4,12 @@ import { BookOpenText, Plus, Layers3, Trash2, ChevronUp, ChevronDown } from "luc
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { cn } from "@/utils";
 import type { 
-  InstructionTemplateDraft, 
+  InstructionTemplateDraft,
+  InstructionTemplateOutputType,
   InstructionTemplateScope, 
   InstructionTemplateSectionDraft 
 } from "../types";
-import { instructionTemplateScopeOptions } from "../utils";
+import { instructionTemplateOutputTypeOptions, instructionTemplateScopeOptions } from "../utils";
 
 interface TemplateEditorProps {
   draft: InstructionTemplateDraft;
@@ -17,6 +18,7 @@ interface TemplateEditorProps {
   subjects: Array<{ _id: string; name: string; code: string }>;
   levelOptions: Array<{ value: string; label: string }>;
   onChange: (patch: Partial<InstructionTemplateDraft>) => void;
+  onOutputTypeChange?: (type: InstructionTemplateOutputType) => void;
   onScopeChange: (scope: InstructionTemplateScope) => void;
   onSectionChange: (index: number, patch: Partial<InstructionTemplateSectionDraft>) => void;
   onAddSection: () => void;
@@ -30,6 +32,7 @@ export function TemplateEditor({
   subjects,
   levelOptions,
   onChange,
+  onOutputTypeChange,
   onScopeChange,
   onSectionChange,
   onAddSection,
@@ -65,6 +68,15 @@ export function TemplateEditor({
                 />
               </label>
               
+              {onOutputTypeChange && <label className="block space-y-1.5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted">Template type</span>
+                <select value={draft.outputType} onChange={(event) => {
+                  const option = instructionTemplateOutputTypeOptions.find(({ value }) => value === event.target.value);
+                  if (option) onOutputTypeChange(option.value);
+                }} className="min-h-11 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg">
+                  {instructionTemplateOutputTypeOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>}
               <label className="group sm:col-span-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted group-focus-within:text-ui-fg transition-colors">Internal Description</span>
                 <textarea

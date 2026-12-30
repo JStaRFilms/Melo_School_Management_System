@@ -148,8 +148,14 @@ it("keeps one-off billing in the invoice toolbar and asks for scope only in the 
   fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
   const search = screen.getByRole("searchbox", { name: "Search invoices" });
   const trigger = screen.getByRole("button", { name: "Create one-off bill" });
-  expect(search.closest("label")?.parentElement).toContainElement(trigger);
-  expect(screen.getByText("More actions").tagName).toBe("SUMMARY");
+  expect(screen.getByRole("group", { name: "Invoice toolbar" })).toContainElement(trigger);
+  const entries = within(screen.getByRole("region", { name: "Recent invoices" }));
+  const badge = entries.getByText(/Part-paid · .*55,000.* due/);
+  expect(badge.parentElement).toHaveClass("border-dashed");
+  fireEvent.change(search, { target: { value: "no match" } });
+  expect(entries.getByText("No invoices match your search.")).toBeVisible();
+  fireEvent.change(search, { target: { value: "INV-1" } });
+  expect(entries.getByRole("button", { name: /INV-1.*Ada Cole/ })).toBeVisible();
   expect(screen.queryByRole("combobox", { name: "Class" })).not.toBeInTheDocument();
   fireEvent.click(trigger);
   const dialog = screen.getByRole("dialog", { name: "Create one-off bill" });
@@ -170,19 +176,36 @@ it("does not offer one-off issuance or invoice overflow to report-only staff", (
   expect(mocks.pages).not.toHaveBeenCalledWith("functions/billingRuns:listBillingRuns", expect.anything(), expect.anything());
 });
 
-it("opens bill issuance from the existing phone menu and restores its focus", async () => {
+it("opens invoice history from the phone toolbar and returns to the same search", async () => {
   mocks.capabilities.push("finance.invoices.issue");
+  mocks.pages.mockReturnValue({ results: [{ runId: "run", name: "Science fair materials", state: "ready", savedAt: 1764586800000,
+    issued: 4, pending: 8, blocked: 0 }], status: "Exhausted" });
   render(<BillingPage />);
-  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
-  const menu = screen.getByText("More actions");
-  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole("button", { name: "Invoices" }));
+  const toolbar = within(screen.getByRole("group", { name: "Invoice toolbar" }));
+  const search = toolbar.getByRole("searchbox", { name: "Search invoices" });
+  fireEvent.change(search, { target: { value: "Ada" } });
+  const menu = toolbar.getByText("More actions");
   const actions = menu.closest("details");
   if (!actions) throw new Error("Missing toolbar disclosure");
+  expect(actions.open).toBe(false);
+  fireEvent.click(menu);
+  expect(actions.open).toBe(true);
+  expect(toolbar.getByRole("button", { name: "Create one-off bill" })).toBeVisible();
   fireEvent.click(within(actions).getByRole("button", { name: "Bill issuance" }));
-  const dialog = screen.getByRole("dialog", { name: "Bill issuance" });
+  const dialog = within(screen.getByRole("dialog", { name: "Bill issuance" }));
+  expect(actions.open).toBe(false);
   expect(mocks.pages).toHaveBeenCalledWith("functions/billingRuns:listBillingRuns", { schoolId: "school" }, { initialNumItems: 10 });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-  expect(menu).toHaveFocus();
+  const history = within(dialog.getByRole("list", { name: "Invoice history" }));
+  expect(history.getByText("Paused").parentElement).toHaveClass("border-dashed");
+  expect(history.getByText("4 issued · 8 pending · 0 blocked")).toBeVisible();
+  expect(history.getByRole("button", { name: "Open request: Science fair materials" })).toBeEnabled();
+  const back = dialog.getByRole("button", { name: "Back to invoices" });
+  back.focus();
+  fireEvent.click(back);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(menu).toHaveFocus());
+  expect(search).toHaveValue("Ada");
 });
 
 it("dismisses the phone actions on Escape without leaving Invoices", () => {
@@ -230,6 +253,45 @@ function showFeePlans() {
   fireEvent.click(screen.getByRole("button", { name: "Fee plans" }));
   return source;
 }
+
+it("keeps new fee items when staying in the dialog and waits for the save to finish", async () => {
+  mocks.capabilities.push("finance.fee_plans.manage");
+  const saved = Promise.withResolvers<null>();
+  mocks.createFeePlan.mockReturnValueOnce(saved.promise);
+  showFeePlans();
+  const plans = within(screen.getByRole("region", { name: "Fee plans" }));
+  expect(plans.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(plans.getByRole("button", { name: "Archived" }));
+  fireEvent.click(plans.getByRole("button", { name: "New fee plan" }));
+  const editor = screen.getByRole("dialog", { name: "New fee plan" });
+  const form = within(editor);
+  fireEvent.change(form.getByRole("textbox", { name: "Plan name" }), { target: { value: "Next term fees" } });
+  fireEvent.change(form.getByRole("textbox", { name: "Amount (NGN)" }), { target: { value: "15000.25" } });
+  fireEvent.change(form.getByRole("spinbutton", { name: /first part-payment minimum/i }), { target: { value: "125.05" } });
+  fireEvent.click(form.getByRole("button", { name: "Add fee item" }));
+  const extras = within(form.getByRole("group", { name: "Fee item 2" }));
+  fireEvent.change(extras.getByRole("textbox", { name: "Item name" }), { target: { value: "Uniform" } });
+  fireEvent.change(extras.getByRole("textbox", { name: "Amount (NGN)" }), { target: { value: "2500.50" } });
+  fireEvent.change(extras.getByRole("combobox", { name: "Charge" }), { target: { value: "optional" } });
+  fireEvent.click(form.getByRole("button", { name: "Close" }));
+  expect(screen.getAllByRole("dialog")).toEqual([editor]);
+  expect(extras.getByRole("textbox", { name: "Item name" })).toBeDisabled();
+  fireEvent.click(form.getByRole("button", { name: "Keep editing" }));
+  expect(extras.getByRole("textbox", { name: "Amount (NGN)" })).toHaveValue("2500.50");
+  expect(mocks.discardDraft).not.toHaveBeenCalled();
+  fireEvent.click(form.getByRole("button", { name: "Save fee plan" }));
+  await waitFor(() => expect(mocks.createFeePlan).toHaveBeenCalledWith(expect.objectContaining({
+    name: "Next term fees", draftId: "draft", expectedDraftRevision: 3, firstPaymentMinMinor: 12505,
+    lineItems: [{ label: "Tuition", amount: 15000.25, category: "tuition", isOptional: false },
+      { label: "Uniform", amount: 2500.5, category: "other", isOptional: true }],
+  })));
+  expect(form.getByRole("button", { name: "Saving fee plan…" })).toBeDisabled();
+  expect(mocks.successToast).not.toHaveBeenCalled();
+  await act(async () => { saved.resolve(null); });
+  expect(editor).not.toBeInTheDocument();
+  expect(mocks.draftCommitted).toHaveBeenCalledOnce();
+  expect(mocks.successToast).toHaveBeenCalledWith("Fee plan saved", { description: "No invoices were issued." });
+});
 
 function feePlanDetails() {
   const plan = screen.getByRole("heading", { name: "Upper primary fees" });
@@ -314,7 +376,7 @@ it("blocks duplicate while a saved draft exists and preserves restored edits thr
   fireEvent.click(form.getByRole("button", { name: "Keep editing" }));
   expect(form.getByRole("textbox", { name: "Plan name" })).toHaveValue("Restored term plan");
   fireEvent.click(form.getByRole("button", { name: "Discard draft" }));
-  fireEvent.click(within(form.getByRole("region", { name: "Discard this draft?" })).getByRole("button", { name: "Discard draft" }));
+  fireEvent.click(within(form.getByRole("region", { name: "Discard this draft?" })).getByRole("button", { name: "Discard changes" }));
   await waitFor(() => expect(editor).not.toBeInTheDocument());
   expect(mocks.discardDraft).toHaveBeenCalledTimes(1);
   expect(mocks.createFeePlan).not.toHaveBeenCalled();
@@ -1107,7 +1169,7 @@ function openSponsorProfiles() {
   return within(screen.getByRole("region", { name: "Sponsor profiles" }));
 }
 
-it("searches and filters sponsor profiles and shows read-only linked students and paged financial history", () => {
+it("searches and filters sponsor profiles and shows read-only linked students and paged financial history", async () => {
   const loadMore = vi.fn();
   mocks.pages.mockImplementation((_name: string, args: { status: string }) => ({ status: "CanLoadMore", results: args.status === "active" ? [profile] : [], loadMore }));
   mocks.query.mockImplementation((name: string, args: { historyPaginationOpts?: { cursor: string | null } }) => name.endsWith(":getSponsorProfileDetail") ? {
@@ -1123,7 +1185,9 @@ it("searches and filters sponsor profiles and shows read-only linked students an
   expect(directory.queryByRole("button", { name: "New sponsor" })).toBeNull();
   fireEvent.change(directory.getByRole("searchbox", { name: "Sponsor name" }), { target: { value: "Olive" } });
   fireEvent.change(directory.getByLabelText("Profile status"), { target: { value: "archived" } });
-  expect(mocks.pages).toHaveBeenLastCalledWith("functions/billingSponsorProfiles:listSponsorProfiles", { schoolId: "school", search: "Olive", status: "archived" }, expect.anything());
+  await waitFor(() =>
+    expect(mocks.pages).toHaveBeenLastCalledWith("functions/billingSponsorProfiles:listSponsorProfiles", { schoolId: "school", search: "Olive", status: "archived" }, expect.anything()),
+  );
   fireEvent.change(directory.getByLabelText("Profile status"), { target: { value: "active" } });
   fireEvent.click(directory.getByRole("button", { name: "Load more sponsors" }));
   expect(loadMore).toHaveBeenCalledWith(20);
@@ -1193,7 +1257,7 @@ it("reviews and saves sponsor student links, then reviews archive and restore wi
   expect(mocks.setProfileStatus.mock.calls[0][0].idempotencyKey).not.toBe(mocks.setProfileStatus.mock.calls[1][0].idempotencyKey);
 });
 
-it("can find an unbilled student when the operator also has school enrollment access", () => {
+it("can find an unbilled student when the operator also has school enrollment access", async () => {
   mocks.schoolAdmin = true;
   mocks.capabilities.push("finance.payments.record_manual", "enrollment.intakes.manage");
   mocks.query.mockImplementation((name: string, args: { search?: string }) => name.endsWith(":searchAdminRecords") && args.search === "June"
@@ -1202,8 +1266,10 @@ it("can find an unbilled student when the operator also has school enrollment ac
   fireEvent.click(openSponsorProfiles().getByRole("button", { name: "New sponsor" }));
   const form = within(screen.getByRole("dialog", { name: "New sponsor profile" }));
   fireEvent.change(form.getByLabelText("Find a student"), { target: { value: "June" } });
-  expect(mocks.query).toHaveBeenCalledWith("functions/adminSearch:searchAdminRecords", { schoolId: "school", search: "June" });
-  fireEvent.click(form.getByRole("button", { name: "Add June · Primary 5" }));
+  await waitFor(() =>
+    expect(mocks.query).toHaveBeenCalledWith("functions/adminSearch:searchAdminRecords", { schoolId: "school", search: "June" }),
+  );
+  fireEvent.click(await form.findByRole("button", { name: "Add June · Primary 5" }));
   expect(within(form.getByRole("list", { name: "Selected students" })).getByText("June · Primary 5")).toBeVisible();
 });
 

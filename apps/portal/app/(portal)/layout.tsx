@@ -13,6 +13,7 @@ import {
   getWorkspaceModuleDenial,
 } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
+import { PortalBootstrapProvider } from "../../lib/PortalBootstrapContext";
 import { isConvexConfigured } from "@/convex-runtime";
 import { PortalWorkspaceShell } from "../components/PortalWorkspaceShell";
 
@@ -30,18 +31,19 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedStudentId = searchParams.get("studentId");
-  const canAccessPortal = useQuery(api.functions.portal.canAccessPortal,
-    isConvexConfigured() && isAuthenticated ? {} : "skip");
-  const shellContext = useQuery(api.functions.portal.getPortalShellContext,
-    isConvexConfigured() && isAuthenticated && canAccessPortal === true
-      ? { studentId: selectedStudentId ? selectedStudentId as Id<"students"> : null }
-      : "skip");
-  const schoolBranding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-    isConvexConfigured() && isAuthenticated && shellContext ? { schoolId: shellContext.schoolId } : "skip");
+  const bootstrap = useQuery(
+    api.functions.portal.getPortalBootstrap,
+    isConvexConfigured() && isAuthenticated
+      ? { studentId: selectedStudentId ? (selectedStudentId as Id<"students">) : null }
+      : "skip",
+  );
+  const canAccessPortal = bootstrap?.canAccessPortal;
+  const shellContext = bootstrap?.shellContext ?? undefined;
+  const schoolBranding = bootstrap === undefined ? undefined : bootstrap.schoolBranding;
 
   const accessDenied = isConvexConfigured() && !isLoading && isAuthenticated && canAccessPortal === false;
   const showLoader = isConvexConfigured() && !accessDenied && (
-    isLoading || !isAuthenticated || canAccessPortal !== true || shellContext === undefined || schoolBranding === undefined
+    isLoading || !isAuthenticated || bootstrap === undefined || canAccessPortal !== true || shellContext === undefined || schoolBranding === undefined
   );
   const theme = useThemePreference(showLoader || !isConvexConfigured() || (
     isAuthenticated && canAccessPortal === true && shellContext !== undefined && schoolBranding !== undefined && schoolBranding?.status !== "suspended"
@@ -85,24 +87,26 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
   );
 
   return (
-    <PortalWorkspaceShell
-      pathname={pathname}
-      locationKey={`${pathname}?${searchParams}`}
-      shellContext={shellContext}
-      schoolBranding={schoolBranding ?? null}
-      theme={theme}
-      onSignOut={handleSignOut}
-    >
-      {moduleDenial?.state === "module_disabled" ? (
-        <AuthoritativeForbiddenView
-          moduleTitle="This module"
-          state="module_disabled"
-          message={moduleDenial.message}
-          onReturnToDashboard={() => router.push("/")}
-        />
-      ) : (
-        children
-      )}
-    </PortalWorkspaceShell>
+    <PortalBootstrapProvider shellContext={shellContext ?? null}>
+      <PortalWorkspaceShell
+        pathname={pathname}
+        locationKey={`${pathname}?${searchParams}`}
+        shellContext={shellContext}
+        schoolBranding={schoolBranding ?? null}
+        theme={theme}
+        onSignOut={handleSignOut}
+      >
+        {moduleDenial?.state === "module_disabled" ? (
+          <AuthoritativeForbiddenView
+            moduleTitle="This module"
+            state="module_disabled"
+            message={moduleDenial.message}
+            onReturnToDashboard={() => router.push("/")}
+          />
+        ) : (
+          children
+        )}
+      </PortalWorkspaceShell>
+    </PortalBootstrapProvider>
   );
 }

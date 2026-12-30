@@ -6,6 +6,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
+import { hasEffectiveCapability } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 
 const assets = api.functions.academic.assets;
@@ -18,7 +19,7 @@ const canViewTrash = (capabilities: string[]) => ["assets.trash.manage", "assets
 export default function AssetsWorkspace({ area }: { area: Area }) {
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
-  const allowed = useQuery(api.functions.academic.rbac.hasViewerCapability, schoolId ? { schoolId, capability: "assets.library.view" } : "skip");
+  const allowed = workspaceAccess?.state === "ready" ? hasEffectiveCapability(workspaceAccess, "assets.library.view") : undefined;
   const workspace = useQuery(assets.getWorkspace, schoolId && allowed ? { schoolId } : "skip");
   if (allowed === false) return <p role="alert">Asset library access denied.</p>;
   if (!schoolId || !workspace) return <p role="status">Loading asset workspace…</p>;

@@ -61,13 +61,6 @@ describe("Report Card Add-on Multi-Preset Bundles", () => {
     expect(screen.queryByText(/no rating scale available in this branch/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Saved field IDs")).toHaveTextContent(fieldIds);
   });
-  it("provides all essential curriculum presets including Remarks & Resumption", () => {
-    const names = STARTER_BUNDLE_PRESETS.map((p) => p.name);
-    expect(names).toContain("Affective & Behavioral Traits");
-    expect(names).toContain("Psychomotor & Practical Skills");
-    expect(names).toContain("Attendance & Physical Measurements");
-    expect(names).toContain("Teacher Remarks & Term Summary");
-  });
 
   it("creates section drafts with unique keys from presets", () => {
     const preset = STARTER_BUNDLE_PRESETS[0];

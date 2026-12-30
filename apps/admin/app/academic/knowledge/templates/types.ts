@@ -1,4 +1,5 @@
 import type { SubjectRecord } from "@/types";
+import type { TemplateImportProposal } from "@school/convex/functions/academic/instructionTemplateImportContract";
 
 export type InstructionTemplateOutputType =
   | "lesson_plan"
@@ -107,4 +108,5 @@ export interface InstructionTemplateStudioScreenProps {
   onOutputTypeChange: (outputType: InstructionTemplateOutputType) => void;
   onSearchQueryChange: (value: string) => void;
   onSaveTemplate: (draft: InstructionTemplateDraft) => Promise<string>;
+  onImportTemplate: (file: { extension: string; mime: string; bytes: ArrayBuffer }) => Promise<TemplateImportProposal>;
 }

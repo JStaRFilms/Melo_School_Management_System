@@ -40,7 +40,7 @@ const naya: GateStudent = {
 
 function mockPhoneViewport() {
   const media = Object.assign(new EventTarget(), { matches: false });
-  vi.stubGlobal("matchMedia", (query: string) => query === "(min-width: 768px)" ? media : { matches: false });
+  vi.stubGlobal("matchMedia", (query: string) => query === "(min-width: 1024px)" ? media : { matches: false });
   return (wide: boolean) => act(() => {
     media.matches = wide;
     media.dispatchEvent(Object.assign(new Event("change"), { matches: wide }));
@@ -126,6 +126,23 @@ it("opens just the face on a phone and returns to the same filtered, scrolled, f
   expect(list.scrollTop).toBe(320);
   expect(page.scrollTop).toBe(75);
   expect(screen.queryByRole("button", { name: "Record arrival" })).not.toBeInTheDocument();
+});
+
+it("keeps the roster and face confirmation side by side on desktop", async () => {
+  mockPhoneViewport()(true);
+  mocks.connection = false;
+  await seed();
+  render(<GatePage />);
+  const roster = screen.getByRole("region", { name: "Student roster" });
+  expect(screen.getByRole("region", { name: "Confirm the face" })).toBeVisible();
+  fireEvent.change(within(roster).getByRole("searchbox"), { target: { value: "nay" } });
+  const row = await within(roster).findByRole("button", { name: /Naya.*Hold/ });
+  fireEvent.click(row);
+  expect(screen.getByRole("group", { name: "Confirm arrival" })).toHaveFocus();
+  expect(roster).toBeVisible();
+  expect(within(roster).getByRole("searchbox")).toHaveValue("nay");
+  expect(row).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("button", { name: "Back to search" })).not.toBeInTheDocument();
 });
 
 it("keeps one confirmation across viewport changes and queues one entry on repeated clicks", async () => {
@@ -267,7 +284,7 @@ it("suppresses clearance at the lease boundary even with the face open on a phon
   fireEvent.focus(window);
   expect(await screen.findByText(/saved clearance has expired/i)).toBeInTheDocument();
   expect(screen.queryByText("Cleared")).not.toBeInTheDocument();
-  expect(within(confirmation).getByText("Clearance unavailable")).toBeInTheDocument();
+  expect(within(confirmation).getByText("Clearance expired")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Record arrival" })).toBeEnabled();
 });
 
@@ -291,13 +308,17 @@ it("queues attendance without expired clearance and confirms it only after recon
   expect(await screen.findByText(/saved clearance has expired/i)).toBeInTheDocument();
   expect(screen.queryByText("Hold")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Departure" }));
-  fireEvent.click(screen.getByRole("button", { name: /Naya.*Clearance unavailable/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Naya.*Clearance expired/ }));
   fireEvent.click(screen.getByRole("button", { name: "Record departure" }));
   expect(await screen.findByText("Departure saved on this device. Waiting to sync.")).toBeInTheDocument();
   expect(mocks.mutation).not.toHaveBeenCalled();
   const [{ event }] = await store.list();
   expect(event.direction).toBe("out");
   expect(event).not.toHaveProperty("observedEntryStatus");
+  expect(screen.getByRole("region", { name: "Offline queue" })).toHaveTextContent("1 entry waiting to sync. Reconnect to sync.");
+  expect(screen.queryByText(/^(Cleared|Hold)$/)).not.toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/₦|naira|balance|invoice|sponsor/i);
+  expect(screen.queryByRole("button", { name: /View (last name|emergency contact)/ })).not.toBeInTheDocument();
   mocks.mutation.mockImplementation(async (ref: Parameters<typeof getFunctionName>[0], args: { events?: GateEvent[] }) => {
     if (getFunctionName(ref).endsWith(":syncOfflineGateEvents")) {
       expect(args.events).toEqual([event]);

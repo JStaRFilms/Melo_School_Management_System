@@ -10,7 +10,8 @@
     "start": "node ../../scripts/infisical-dev.mjs admin start --port 3102",
     "start:local": "next start --port 3102",
     "lint": "pnpm -C ../.. exec eslint apps/admin",
-    "typecheck": "tsc --noEmit",
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -13,7 +13,7 @@ import {
   resolveActiveMembership,
   revokeArchivedStaffSessions,
 } from "./auth";
-import { getContextCapabilities, requireCapability } from "./rbac";
+import { getContextCapabilities, normalizeCapability, requireCapability } from "./rbac";
 import { getActiveSession } from "./sessionScope";
 import { getClassStudentCountsForSession } from "./studentClassMembership";
 import {
@@ -117,7 +117,7 @@ async function findTeacherByEmailRecords(
     .take(2);
 }
 
-function normalizeClassLevel(level: string) {
+export function normalizeClassLevel(level: string) {
   const normalized = normalizeHumanName(level);
   if (!normalized) {
     throw new ConvexError("Class level is required");
@@ -2769,6 +2769,64 @@ export const listClassOptions = query({
   },
 });
 
+async function resolveAcademicContextAccess(
+  ctx: QueryCtx,
+  selectedSchoolId: Id<"schools"> | undefined,
+): Promise<{ schoolId: Id<"schools">; capabilities: string[] }> {
+  if (selectedSchoolId) {
+    if (!(await ctx.auth.getUserIdentity())) throw new ConvexError("Unauthorized");
+    const context = await resolveActiveMembership(ctx, selectedSchoolId);
+    if (context.isPlatformAdmin) {
+      throw new ConvexError("Forbidden: Platform governance does not authorize tenant operations");
+    }
+    const [capabilities, user] = await Promise.all([
+      getContextCapabilities(ctx, context),
+      context.userId ? ctx.db.get(context.userId) : Promise.resolve(null),
+    ]);
+    const hasAcademicCapability = ACADEMIC_CONTEXT_CAPABILITIES.some((candidate) =>
+      capabilities.some(
+        (value) => normalizeCapability(value) === normalizeCapability(candidate),
+      ),
+    );
+    if (!hasAcademicCapability) {
+      throw new ConvexError({
+        code: "FORBIDDEN",
+        message: `Forbidden: User does not hold any required capability (${ACADEMIC_CONTEXT_CAPABILITIES.join(", ")})`,
+      });
+    }
+    if (!user) {
+      throw new ConvexError({
+        code: "RECONCILIATION_REQUIRED",
+        message: "Reviewed legacy user mapping required",
+      });
+    }
+    if (user.isArchived) throw new ConvexError("Your account has been archived");
+    return { schoolId: user.schoolId, capabilities };
+  }
+
+  const { schoolId, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, {
+    capability: ACADEMIC_CONTEXT_CAPABILITIES,
+  });
+  if (!isSchoolAdmin) {
+    throw new ConvexError("Admin access required");
+  }
+  const capabilities = await getContextCapabilities(
+    ctx,
+    await resolveActiveMembership(ctx, schoolId),
+  );
+  return { schoolId, capabilities };
+}
+
+async function runWriteChunks<T>(
+  items: T[],
+  chunkSize: number,
+  fn: (item: T) => Promise<unknown>,
+): Promise<void> {
+  for (let start = 0; start < items.length; start += chunkSize) {
+    await Promise.all(items.slice(start, start + chunkSize).map(fn));
+  }
+}
+
 export const listClasses = query({
   args: {
     schoolId: v.optional(v.id("schools")),
@@ -2789,14 +2847,7 @@ export const listClasses = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
-    else await assertAdminForSchool(ctx, userId, schoolId, role);
-    const capabilities = await getContextCapabilities(
-      ctx,
-      await resolveActiveMembership(ctx, schoolId)
-    );
+    const { schoolId, capabilities } = await resolveAcademicContextAccess(ctx, args.schoolId);
     const canViewStaffProjection = capabilities.some(
       (capability) =>
         capability === "staff.list.view" ||
@@ -2819,7 +2870,7 @@ export const listClasses = query({
       : activeSession;
     const targetSessionId = targetSession?._id;
 
-    const [classes, sessionAssignments] = await Promise.all([
+    const [classes, sessionAssignments, schoolSubjects, schoolOfferings] = await Promise.all([
       ctx.db
         .query("classes")
         .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
@@ -2832,83 +2883,120 @@ export const listClasses = query({
             )
             .collect()
         : Promise.resolve([]),
+      ctx.db
+        .query("subjects")
+        .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+        .collect(),
+      ctx.db
+        .query("classSubjects")
+        .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+        .collect(),
     ]);
 
     const activeClasses = classes
       .filter((classDoc) => !classDoc.isArchived)
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    const studentCountsByClass = canViewStudentCount
-      ? await getClassStudentCountsForSession(ctx, {
-          schoolId,
-          allClassIds: classes.map((classDoc) => classDoc._id),
-          activeClassIds: activeClasses.map((classDoc) => classDoc._id),
-          targetSession,
-          activeSession,
-        })
-      : null;
-
     const sessionFormTeacherByClass = new Map<string, Id<"users">>(
       sessionAssignments.map((a) => [String(a.classId), a.formTeacherId])
     );
 
-    const results = await Promise.all(
-      activeClasses.map(async (classDoc) => {
-          const effectiveTeacherId =
-            sessionFormTeacherByClass.get(String(classDoc._id)) ??
-            classDoc.formTeacherId;
+    const subjectsById = new Map<string, Doc<"subjects">>();
+    for (const subject of schoolSubjects) {
+      if (subject.schoolId === schoolId && subject.name && !subject.isArchived) {
+        subjectsById.set(String(subject._id), subject);
+      }
+    }
 
-          const [teacher, offerings] = await Promise.all([
-            canViewStaffProjection && effectiveTeacherId
-              ? ctx.db.get(effectiveTeacherId)
-              : null,
-            ctx.db
-              .query("classSubjects")
-              .withIndex("by_class", (q) => q.eq("classId", classDoc._id))
-              .collect(),
-          ]);
+    const offeringsByClass = new Map<string, Doc<"classSubjects">[]>();
+    for (const offering of schoolOfferings) {
+      if (offering.inactive) continue;
+      const key = String(offering.classId);
+      const list = offeringsByClass.get(key);
+      if (list) list.push(offering);
+      else offeringsByClass.set(key, [offering]);
+    }
 
-          const subjectNames = (
-            await Promise.all(
-              offerings.map(async (offering) => {
-                const subject = await ctx.db.get(offering.subjectId);
-                return subject?.schoolId === schoolId && subject.name && !subject.isArchived
-                  ? normalizeHumanName(subject.name)
-                  : null;
-              })
-            )
-          ).filter((name): name is string => Boolean(name));
+    const uniqueTeacherIds = canViewStaffProjection
+      ? [
+          ...new Set(
+            activeClasses
+              .map(
+                (classDoc) =>
+                  sessionFormTeacherByClass.get(String(classDoc._id)) ??
+                  classDoc.formTeacherId,
+              )
+              .filter((id): id is Id<"users"> => Boolean(id)),
+          ),
+        ]
+      : [];
 
-          const hasActiveFormTeacher = Boolean(
-            canViewStaffProjection &&
-              teacher &&
-              teacher.schoolId === schoolId &&
-              !teacher.isArchived
-          );
+    const [studentCountsByClass, teacherDocs] = await Promise.all([
+      canViewStudentCount
+        ? getClassStudentCountsForSession(ctx, {
+            schoolId,
+            allClassIds: classes.map((classDoc) => classDoc._id),
+            activeClassIds: activeClasses.map((classDoc) => classDoc._id),
+            targetSession,
+            activeSession,
+          })
+        : Promise.resolve(null),
+      uniqueTeacherIds.length > 0
+        ? Promise.all(uniqueTeacherIds.map((teacherId) => ctx.db.get(teacherId)))
+        : Promise.resolve([]),
+    ]);
 
-          return {
-            _id: classDoc._id,
-            name: buildClassName({
-              gradeName: classDoc.gradeName ?? classDoc.name,
-              classLabel: classDoc.classLabel,
-              legacyName: classDoc.name,
-            }),
-            level: normalizeClassLevel(classDoc.level),
-            gradeName: getStoredGradeName(classDoc),
-            classLabel: getStoredClassLabel(classDoc),
-            formTeacherId: hasActiveFormTeacher ? effectiveTeacherId : undefined,
-            formTeacherName:
-              hasActiveFormTeacher && teacher?.name
-                ? normalizePersonName(teacher.name)
-                : undefined,
-            subjectNames,
-            studentCount: canViewStudentCount
-              ? (studentCountsByClass?.get(String(classDoc._id)) ?? 0)
-              : undefined,
-            createdAt: classDoc.createdAt,
-          };
-        })
+    const teachersById = new Map<string, Doc<"users"> | null>(
+      uniqueTeacherIds.map((teacherId, index) => [String(teacherId), teacherDocs[index]]),
     );
+
+    const results = activeClasses.map((classDoc) => {
+      const effectiveTeacherId =
+        sessionFormTeacherByClass.get(String(classDoc._id)) ??
+        classDoc.formTeacherId;
+      const teacher =
+        canViewStaffProjection && effectiveTeacherId
+          ? (teachersById.get(String(effectiveTeacherId)) ?? null)
+          : null;
+      const offerings = offeringsByClass.get(String(classDoc._id)) ?? [];
+
+      const subjectNames: string[] = [];
+      for (const offering of offerings) {
+        const subject = subjectsById.get(String(offering.subjectId));
+        if (subject) {
+          subjectNames.push(normalizeHumanName(subject.name));
+        }
+      }
+
+      const hasActiveFormTeacher = Boolean(
+        canViewStaffProjection &&
+          teacher &&
+          teacher.schoolId === schoolId &&
+          !teacher.isArchived
+      );
+
+      return {
+        _id: classDoc._id,
+        name: buildClassName({
+          gradeName: classDoc.gradeName ?? classDoc.name,
+          classLabel: classDoc.classLabel,
+          legacyName: classDoc.name,
+        }),
+        level: normalizeClassLevel(classDoc.level),
+        gradeName: getStoredGradeName(classDoc),
+        classLabel: getStoredClassLabel(classDoc),
+        formTeacherId: hasActiveFormTeacher ? effectiveTeacherId : undefined,
+        formTeacherName:
+          hasActiveFormTeacher && teacher?.name
+            ? normalizePersonName(teacher.name)
+            : undefined,
+        subjectNames,
+        studentCount: canViewStudentCount
+          ? (studentCountsByClass?.get(String(classDoc._id)) ?? 0)
+          : undefined,
+        createdAt: classDoc.createdAt,
+      };
+    });
 
     return results.sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
@@ -3175,115 +3263,116 @@ export const setClassSubjects = mutation({
     if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
     else await assertAdminForSchool(ctx, userId, schoolId, role);
 
-    const classDoc = await ctx.db.get(args.classId);
+    const uniqueSubjectIds = [...new Set(args.subjectIds.map(String))] as Id<"subjects">[];
+    const [classDoc, subjectDocs] = await Promise.all([
+      ctx.db.get(args.classId),
+      Promise.all(uniqueSubjectIds.map((subjectId) => ctx.db.get(subjectId))),
+    ]);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
 
     const nextSubjectIds = new Set(args.subjectIds.map((subjectId) => String(subjectId)));
 
     // Verify all subjects belong to this school
-    for (const subjectId of args.subjectIds) {
-      const subject = await ctx.db.get(subjectId);
+    for (const subject of subjectDocs) {
       if (!subject || subject.schoolId !== schoolId || subject.isArchived) {
         throw new ConvexError("Cross-school access denied for subject");
       }
     }
 
     // Reset offerings and subject-teacher assignments for the class, then rebuild
-    const existingOfferings = await ctx.db
-      .query("classSubjects")
-      .withIndex("by_class", (q) => q.eq("classId", args.classId))
-      .collect();
+    const [existingOfferings, existingAssignments, existingAggregations, activeSession] =
+      await Promise.all([
+        ctx.db
+          .query("classSubjects")
+          .withIndex("by_class", (q) => q.eq("classId", args.classId))
+          .collect(),
+        ctx.db
+          .query("teacherAssignments")
+          .withIndex("by_class", (q) => q.eq("classId", args.classId))
+          .collect(),
+        ctx.db
+          .query("classSubjectAggregations")
+          .withIndex("by_class", (q) => q.eq("classId", args.classId))
+          .collect(),
+        ctx.db
+          .query("academicSessions")
+          .withIndex("by_school_active", (q) =>
+            q.eq("schoolId", schoolId).eq("isActive", true)
+          )
+          .unique(),
+      ]);
 
+    const inactiveOfferings = new Map(existingOfferings.filter(offering => offering.inactive).map(offering => [offering.subjectId, offering]));
     const removedSubjectIds = new Set(
       existingOfferings
+        .filter(offering => !offering.inactive)
         .map((offering) => String(offering.subjectId))
         .filter((subjectId) => !nextSubjectIds.has(subjectId))
     );
 
-    for (const offering of existingOfferings) {
-      await ctx.db.delete(offering._id);
-    }
+    const activeAggregations = existingAggregations.filter((agg) => agg.isActive);
+    const [activeSelections, aggregationComponents] = await Promise.all([
+      removedSubjectIds.size > 0 && activeSession
+        ? ctx.db
+            .query("studentSubjectSelections")
+            .withIndex("by_class_and_session", (q) =>
+              q.eq("classId", args.classId).eq("sessionId", activeSession._id)
+            )
+            .collect()
+        : Promise.resolve([]),
+      Promise.all(
+        activeAggregations.map((aggregation) =>
+          ctx.db
+            .query("classSubjectAggregationComponents")
+            .withIndex("by_aggregation", (q) => q.eq("aggregationId", aggregation._id))
+            .collect(),
+        ),
+      ),
+    ]);
 
-    const existingAssignments = await ctx.db
-      .query("teacherAssignments")
-      .withIndex("by_class", (q) => q.eq("classId", args.classId))
-      .collect();
-
-    for (const assignment of existingAssignments) {
-      await ctx.db.delete(assignment._id);
-    }
-
-    if (removedSubjectIds.size > 0) {
-      const activeSession = await ctx.db
-        .query("academicSessions")
-        .withIndex("by_school_active", (q) =>
-          q.eq("schoolId", schoolId).eq("isActive", true)
-        )
-        .unique();
-
-      if (activeSession) {
-        const activeSelections = await ctx.db
-          .query("studentSubjectSelections")
-          .withIndex("by_class_and_session", (q) =>
-            q.eq("classId", args.classId).eq("sessionId", activeSession._id)
-          )
-          .collect();
-
-        for (const selection of activeSelections) {
-          if (removedSubjectIds.has(String(selection.subjectId))) {
-            await ctx.db.delete(selection._id);
-          }
-        }
+    const deleteOps: Array<() => Promise<unknown>> = [
+      ...existingOfferings.filter(offering => !offering.inactive).map((offering) => () => ctx.db.delete(offering._id)),
+      ...existingAssignments.filter(assignment => !inactiveOfferings.has(assignment.subjectId)).map((assignment) => () => ctx.db.delete(assignment._id)),
+    ];
+    for (const selection of activeSelections) {
+      if (removedSubjectIds.has(String(selection.subjectId))) {
+        deleteOps.push(() => ctx.db.delete(selection._id));
       }
     }
 
-    const existingAggregations = await ctx.db
-      .query("classSubjectAggregations")
-      .withIndex("by_class", (q) => q.eq("classId", args.classId))
-      .collect();
-
-    for (const aggregation of existingAggregations) {
-      if (!aggregation.isActive) {
-        continue;
-      }
-
-      const components = await ctx.db
-        .query("classSubjectAggregationComponents")
-        .withIndex("by_aggregation", (q) => q.eq("aggregationId", aggregation._id))
-        .collect();
-
+    const aggregationPatches: Array<() => Promise<unknown>> = [];
+    const now = Date.now();
+    for (let i = 0; i < activeAggregations.length; i += 1) {
+      const aggregation = activeAggregations[i];
+      const components = aggregationComponents[i];
       const aggregationStillValid =
         nextSubjectIds.has(String(aggregation.umbrellaSubjectId)) &&
         components.every((component) =>
           nextSubjectIds.has(String(component.componentSubjectId))
         );
-
-      if (aggregationStillValid) {
-        continue;
-      }
-
+      if (aggregationStillValid) continue;
       for (const component of components) {
-        await ctx.db.delete(component._id);
+        deleteOps.push(() => ctx.db.delete(component._id));
       }
-
-      await ctx.db.patch(aggregation._id, {
-        isActive: false,
-        updatedAt: Date.now(),
-        updatedBy: userId,
-      });
+      aggregationPatches.push(() =>
+        ctx.db.patch(aggregation._id, {
+          isActive: false,
+          updatedAt: now,
+          updatedBy: userId,
+        }),
+      );
     }
 
-    // Insert new offerings
-    const now = Date.now();
-    for (const subjectId of args.subjectIds) {
-      await ctx.db.insert("classSubjects", {
-        schoolId,
-        classId: args.classId,
-        subjectId,
-        createdAt: now,
-        updatedAt: now,
-      });
+    await runWriteChunks(deleteOps, 50, (op) => op());
+    if (aggregationPatches.length > 0) {
+      await runWriteChunks(aggregationPatches, 50, (op) => op());
     }
+
+    await runWriteChunks(uniqueSubjectIds, 50, (subjectId) => {
+      const inactive = inactiveOfferings.get(subjectId);
+      if (inactive) return ctx.db.patch(inactive._id, { inactive: undefined, updatedAt: now });
+      return ctx.db.insert("classSubjects", { schoolId, classId: args.classId, subjectId, createdAt: now, updatedAt: now });
+    });
 
     return null;
   },
@@ -3302,36 +3391,55 @@ export const getClassSubjects = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
-    else await assertAdminForSchool(ctx, userId, schoolId, role);
-    const capabilities = await getContextCapabilities(
-      ctx,
-      await resolveActiveMembership(ctx, schoolId)
-    );
+    const { schoolId, capabilities } = await resolveAcademicContextAccess(ctx, args.schoolId);
     const canViewStaffProjection = capabilities.some(
       (capability) =>
         capability === "staff.list.view" ||
         capability === "staff.assignments.manage"
     );
 
-    const classDoc = await ctx.db.get(args.classId);
+    const [classDoc, offerings] = await Promise.all([
+      ctx.db.get(args.classId),
+      ctx.db
+        .query("classSubjects")
+        .withIndex("by_class", (q) => q.eq("classId", args.classId))
+        .filter(q => q.neq(q.field("inactive"), true))
+        .collect(),
+    ]);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
 
-    const offerings = await ctx.db
-      .query("classSubjects")
-      .withIndex("by_class", (q) => q.eq("classId", args.classId))
-      .collect();
+    const uniqueSubjectIds = [...new Set(offerings.map((o) => String(o.subjectId)))] as Id<"subjects">[];
+    const uniqueTeacherIds = canViewStaffProjection
+      ? ([
+          ...new Set(
+            offerings
+              .map((o) => o.teacherId)
+              .filter((id): id is Id<"users"> => Boolean(id))
+              .map(String),
+          ),
+        ] as Id<"users">[])
+      : [];
+
+    const [subjectDocs, teacherDocs] = await Promise.all([
+      Promise.all(uniqueSubjectIds.map((subjectId) => ctx.db.get(subjectId))),
+      Promise.all(uniqueTeacherIds.map((teacherId) => ctx.db.get(teacherId))),
+    ]);
+
+    const subjectsById = new Map<string, Doc<"subjects"> | null>(
+      uniqueSubjectIds.map((id, index) => [String(id), subjectDocs[index]]),
+    );
+    const teachersById = new Map<string, Doc<"users"> | null>(
+      uniqueTeacherIds.map((id, index) => [String(id), teacherDocs[index]]),
+    );
 
     const results = [];
     for (const offering of offerings) {
-      const subject = await ctx.db.get(offering.subjectId);
+      const subject = subjectsById.get(String(offering.subjectId));
       if (!subject || subject.schoolId !== schoolId || subject.isArchived) continue;
 
       let teacherName: string | undefined;
       if (canViewStaffProjection && offering.teacherId) {
-        const teacher = await ctx.db.get(offering.teacherId);
+        const teacher = teachersById.get(String(offering.teacherId));
         teacherName =
           teacher?.schoolId === schoolId && teacher.name && !teacher.isArchived
             ? normalizePersonName(teacher.name)
@@ -3390,8 +3498,8 @@ export const assignTeacherToClassSubject = mutation({
       )
       .unique();
 
-    if (!offering || offering.schoolId !== schoolId) {
-      throw new ConvexError("Class-subject offering not found");
+    if (!offering || offering.schoolId !== schoolId || offering.inactive) {
+      throw new ConvexError("Active class-subject offering not found");
     }
 
     await ctx.db.patch(offering._id, {

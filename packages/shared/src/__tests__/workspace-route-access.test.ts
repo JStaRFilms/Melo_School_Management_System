@@ -60,6 +60,20 @@ describe("Admin task directory", () => {
     expect(getAccessibleWorkspaceSections("admin", { access: { ...access, effectiveCapabilities: [] }, features }).map(page => page.href)).not.toContain(href);
     expect(WORKSPACE_ROUTE_REGISTRY.find(page => page.path === href)?.group).toBe(task);
   });
+
+  it("shows Parent setup emails only with both enrollment and parent messaging access", () => {
+    const href = "/admin/people/parent-setup-emails";
+    const managed: typeof ready = { ...ready, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    const withCapabilities = (...effectiveCapabilities: typeof ready.effectiveCapabilities) => ({ ...managed, effectiveCapabilities });
+    const people = groupAdminDirectorySections(getAccessibleWorkspaceSections("admin", { access: withCapabilities("enrollment.intakes.manage", "comms.parents.send") })
+      .filter(page => page.domain === "people"));
+    expect(people.find(group => group.title === "Family Portal")?.links.map(page => [page.href, page.label])).toEqual([[href, "Parent setup emails"]]);
+    expect(getAdminWorkspaceAccess(href, withCapabilities("enrollment.intakes.manage")).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(href, withCapabilities("comms.parents.send")).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(`${href}/other`, withCapabilities("enrollment.intakes.manage", "comms.parents.send")).state).toBe("forbidden");
+    // Role-only legacy admins do not inherit this page.
+    expect(getAdminWorkspaceAccess(href, ready).state).toBe("forbidden");
+  });
 });
 
 describe("class workspace routes", () => {

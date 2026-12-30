@@ -181,7 +181,12 @@ async function findArrearsStudents(ctx: QueryCtx, schoolId: ArrearsArgs["schoolI
         q.eq("fromClassId", klass._id).eq("fromSessionId", sessionId)).take(50)] : []),
     ])) : [],
   ]);
-  const unique = new Map([...legacyExact, ...searchExact, ...indexedStudents.flat(), ...classStudents.flat(), ...candidates].map(row => [row._id, row]));
+  const admissionCandidates = candidates.filter((row) => {
+    if (row.isArchived) return false;
+    const adm = row.admissionNumber.toLowerCase();
+    return adm.includes(needle) || (tokens.length > 0 && tokens.every((token) => adm.includes(token)));
+  });
+  const unique = new Map([...legacyExact, ...searchExact, ...indexedStudents.flat(), ...classStudents.flat(), ...admissionCandidates].map(row => [row._id, row]));
   const promotedIds = new Set(promotionBatches.flat().filter(row => row.schoolId === schoolId).map(row => row.studentId));
   await Promise.all([...promotedIds].filter(id => !unique.has(id)).map(async id => {
     const row = await ctx.db.get("students", id);
@@ -259,16 +264,16 @@ async function recordArrears(ctx: MutationCtx, args: Infer<typeof recordArrearsA
       if (preview.reviewedVersion !== reviewedVersion) throw new ConvexError("The student’s class or existing fees changed, or the bank transfer details were updated. Review again before recording the charge");
       const now = Date.now();
       if (charge.asOf > now) throw new ConvexError("The balance date cannot be in the future");
-      const invoiceId = await ctx.db.insert("studentInvoices", {
+      const invoiceDoc = {
         schoolId: charge.schoolId, studentId: charge.studentId, classId: preview.classId, sessionId: charge.sessionId, termId: charge.termId,
         manualOutstandingFee: { sourceReference: preview.sourceReference, asOf: charge.asOf },
-        origin: "adhoc", ledgerVersion: 0, invoiceNumber: "", feePlanNameSnapshot: "Manually recorded fees", currency: "NGN",
-        lineItems: [{ id: "recorded-fees", label: "Manually recorded fees", amount: minorToNaira(charge.amountMinor), category: "other", order: 0 }],
+        origin: "adhoc" as const, ledgerVersion: 0, invoiceNumber: "", feePlanNameSnapshot: "Manually recorded fees", currency: "NGN",
+        lineItems: [{ id: "recorded-fees", label: "Manually recorded fees", amount: minorToNaira(charge.amountMinor), category: "other" as const, order: 0 }],
         installmentSchedule: [], subtotal: 0, waiverAmount: 0, discountAmount: 0, totalAmount: 0, amountPaid: 0, balanceDue: 0,
-        status: "issued", dueDate: charge.dueDate, issuedAt: now, issuedBy: actor.userId, createdAt: now, updatedAt: now,
-      });
-      const invoice = await ctx.db.get("studentInvoices", invoiceId);
-      if (!invoice) throw new ConvexError("Fee record not found");
+        status: "issued" as const, dueDate: charge.dueDate, issuedAt: now, issuedBy: actor.userId, createdAt: now, updatedAt: now,
+      };
+      const invoiceId = await ctx.db.insert("studentInvoices", invoiceDoc);
+      const invoice: Doc<"studentInvoices"> = { ...invoiceDoc, _id: invoiceId, _creationTime: now };
       const entryId = await postLedgerEntry(ctx, { kind: "charge", schoolId: charge.schoolId, invoice,
         idempotencyKey: `charge:${invoiceId}`, request, actor, amountMinor: charge.amountMinor, reason: preview.reason,
         externalReference: preview.sourceReference });
@@ -410,15 +415,15 @@ export const issueAdHocClassBill = mutation({
       const now = Date.now();
       const entryIds = [];
       for (const studentId of bill.studentIds) {
-        const invoiceId = await ctx.db.insert("studentInvoices", {
+        const invoiceDoc = {
           schoolId: args.schoolId, studentId, classId: bill.classId, sessionId: bill.sessionId, termId: bill.termId,
-          origin: "adhoc", ledgerVersion: 0, invoiceNumber: "", feePlanNameSnapshot: preview.name, currency: "NGN",
+          origin: "adhoc" as const, ledgerVersion: 0, invoiceNumber: "", feePlanNameSnapshot: preview.name, currency: "NGN",
           lineItems: preview.lineItems, installmentSchedule: [], subtotal: 0, waiverAmount: 0, discountAmount: 0,
-          totalAmount: 0, amountPaid: 0, balanceDue: 0, status: "issued", dueDate: bill.dueDate,
+          totalAmount: 0, amountPaid: 0, balanceDue: 0, status: "issued" as const, dueDate: bill.dueDate,
           issuedAt: now, issuedBy: actor.userId, createdAt: now, updatedAt: now,
-        });
-        const invoice = await ctx.db.get("studentInvoices", invoiceId);
-        if (!invoice) throw new ConvexError("Invoice not found");
+        };
+        const invoiceId = await ctx.db.insert("studentInvoices", invoiceDoc);
+        const invoice: Doc<"studentInvoices"> = { ...invoiceDoc, _id: invoiceId, _creationTime: now };
         entryIds.push(await postLedgerEntry(ctx, {
           kind: "charge", schoolId: args.schoolId, invoice, idempotencyKey: `charge:${invoiceId}`,
           request: String(invoiceId), actor, amountMinor: preview.amountMinor, reason: preview.name,
