@@ -85,7 +85,8 @@ const TOKENS = [
   { token: "{SCHOOL}", label: "School Code", desc: "e.g. MCA" },
   { token: "{CAMPUS}", label: "Campus Code", desc: "e.g. MAIN" },
   { token: "{LEVEL}", label: "Level", desc: "e.g. PRI, SEC" },
-  { token: "{YEAR}", label: "Session Year", desc: "e.g. 2026" },
+  { token: "{YEAR}", label: "4-Digit Year", desc: "e.g. 2026" },
+  { token: "{YEAR:2}", label: "2-Digit Year", desc: "e.g. 26" },
   { token: "{SEQ:4}", label: "4-Digit Number", desc: "e.g. 0001" },
 ];
 
@@ -182,14 +183,24 @@ export default function AdmissionNumberingPage() {
 
   const isSequenceMovedBackwards = value.currentSequence < minSequenceAllowed;
 
+  const sessionYear = String(data.sessionYear ?? "2026");
+  const sequence = String(value.currentSequence);
+  const sequenceWidth = Number(value.pattern.match(/\{SEQ:([1-9])\}/)?.[1] ?? 4);
   const preview = value.pattern
     .replaceAll("{SCHOOL}", value.schoolCode || "MCA")
     .replaceAll("{CAMPUS}", value.campusCode || "MAIN")
     .replaceAll("{LEVEL}", "PRI")
-    .replaceAll("{YEAR}", String(data.sessionYear ?? "2026"))
+    .replace(/\{YEAR(?::([1-4]))?\}/g, (_, width: string | undefined) =>
+      width ? sessionYear.slice(-Number(width)).padStart(Number(width), "0") : sessionYear,
+    )
     .replace(/\{SEQ:([1-9])\}/g, (_, width: string) =>
-      String(value.currentSequence).padStart(Number(width), "0"),
+      sequence.padStart(Number(width), "0"),
     );
+  const previewSize =
+    preview.length <= 14 ? "text-2xl"
+    : preview.length <= 20 ? "text-xl"
+    : preview.length <= 28 ? "text-base sm:text-lg"
+    : "text-sm";
 
   const handleInsertToken = (token: string) => {
     const input = patternInputRef.current;
@@ -331,7 +342,7 @@ export default function AdmissionNumberingPage() {
   return (
     <main className={workspaceContentClass}>
       {/* Header */}
-      <PageHeader tone="first-bell" eyebrow="School settings / Admissions" title="Admission numbering"
+      <PageHeader tone="first-bell" eyebrow="School settings / Admission numbering" title="Admission numbering"
         description="Set the format and starting number for new admissions. Existing numbers stay the same."
         actions={
           <button
@@ -413,7 +424,7 @@ export default function AdmissionNumberingPage() {
         </div>
       )}
 
-      <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
+      <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
       {/* Form 1: Main Admission Number Format */}
       <form
         onSubmit={(event) => {
@@ -437,7 +448,7 @@ export default function AdmissionNumberingPage() {
             "Policy saved for new enrollments only.",
           );
         }}
-        className="rounded-2xl border border-ui-border bg-ui-surface p-6 sm:p-7 shadow-2xs space-y-6"
+        className="min-w-0 rounded-2xl border border-ui-border bg-ui-surface p-6 sm:p-7 shadow-2xs space-y-6"
       >
         {/* Section Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-ui-border pb-4">
@@ -471,7 +482,7 @@ export default function AdmissionNumberingPage() {
               htmlFor="schoolCode"
               className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
-              schoolCode
+              School code
             </label>
             <input
               id="schoolCode"
@@ -494,7 +505,7 @@ export default function AdmissionNumberingPage() {
               htmlFor="campusCode"
               className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
-              campusCode
+              Campus code
             </label>
             <input
               id="campusCode"
@@ -517,7 +528,7 @@ export default function AdmissionNumberingPage() {
               htmlFor="pattern"
               className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
-              pattern
+              Pattern
             </label>
             <input
               ref={patternInputRef}
@@ -556,7 +567,7 @@ export default function AdmissionNumberingPage() {
         </div>
 
         {/* Counter Configuration Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 border-t border-ui-border pt-5">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-5 border-t border-ui-border pt-5">
           <div className="space-y-1.5">
             <label
               htmlFor="counterStatus"
@@ -773,35 +784,35 @@ export default function AdmissionNumberingPage() {
         </div>
       </form>
         {/* Live Preview Card */}
-        <WorkspacePanel compact title="Next number preview">
-        <div className="rounded-b-[14px] border-t border-ui-border bg-ui-surface-subtle p-3.5 sm:p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1.5">
+        <div className="min-w-0 xl:sticky xl:top-4">
+          <WorkspacePanel compact title="Next number preview">
+            <div className="flex min-w-0 flex-col gap-3.5 rounded-b-[14px] border-t border-ui-border bg-ui-surface-subtle p-3.5 sm:p-5">
               <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-ui-accent-fg uppercase">
-                <Hash className="h-3.5 w-3.5 text-ui-accent-fg" />
+                <Hash className="h-3.5 w-3.5" />
                 <span>Sample number</span>
               </div>
-              <div>
-                <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-ui-accent-fg">
+              <div className="min-w-0 w-full overflow-hidden rounded-xl border border-ui-border bg-ui-surface px-3.5 py-3">
+                <span
+                  title={preview}
+                  className={`block min-w-0 max-w-full break-words [overflow-wrap:anywhere] font-mono font-extrabold tracking-tight text-ui-accent-fg ${previewSize}`}
+                >
                   {preview}
                 </span>
               </div>
               <p className="text-xs text-ui-fg-muted">
-                Sample preview of how the next enrolled student ID will appear.
+                Example of a student ID using this rule.
               </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border pt-3">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
+                  Next in line
+                </span>
+                <span className="font-mono text-base font-bold text-ui-fg bg-ui-surface border border-ui-border px-3 py-1 rounded-lg shadow-2xs">
+                  #{sequence.padStart(sequenceWidth, "0")}
+                </span>
+              </div>
             </div>
-
-            <div className="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 border-ui-border pt-3 sm:pt-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
-                Next In Line
-              </span>
-              <span className="font-mono text-base font-bold text-ui-fg bg-ui-surface border border-ui-border px-3 py-1 rounded-lg shadow-2xs">
-                #{String(value.currentSequence).padStart(4, "0")}
-              </span>
-            </div>
-          </div>
+          </WorkspacePanel>
         </div>
-        </WorkspacePanel>
       </div>
 
       {/* Section 2: Custom Counters for Specific Sections */}
@@ -884,9 +895,9 @@ export default function AdmissionNumberingPage() {
             {data.sequences.map((sequence) => (
               <div
                 key={sequence.key}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 transition-all hover:bg-ui-surface-subtle hover:border-ui-border"
+                className="flex min-w-0 flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 transition-all hover:bg-ui-surface-subtle hover:border-ui-border"
               >
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[17px] font-extrabold tracking-tight text-ui-fg">
                       {sequence.name}

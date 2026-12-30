@@ -2,6 +2,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
   cleanup,
   act,
@@ -79,6 +80,37 @@ it("shows explicit denied settings without mounting sensitive inputs", () => {
   expect(screen.queryByRole("button", { name: /add bank account/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: /account number/i })).not.toBeInTheDocument();
   expect(mocks.bankAction).not.toHaveBeenCalled();
+});
+it("keeps long live sample numbers and the next sequence inside the preview card", () => {
+  render(<NumberingPage />);
+  const card = within(screen.getByRole("region", { name: "Next number preview" }));
+  expect(card.getByText("MCA-2025-0001")).toHaveClass("text-2xl");
+
+  const pattern = screen.getByLabelText("pattern");
+  fireEvent.change(pattern, { target: { value: "CFA-Lekki/{LEVEL}/{YEAR}/{SEQ:4}" } });
+  expect(card.getByText("CFA-Lekki/PRI/2025/0001")).toHaveClass("text-base", "sm:text-lg");
+
+  const prefix = "LongCampusCode".repeat(3);
+  fireEvent.change(pattern, { target: { value: `${prefix}{SEQ:4}` } });
+  const sample = card.getByText(`${prefix}0001`);
+  expect(sample).toHaveClass("text-sm", "min-w-0", "max-w-full", "[overflow-wrap:anywhere]");
+  expect(sample).toHaveAttribute("title", `${prefix}0001`);
+  expect(sample.parentElement).toHaveClass("w-full", "overflow-hidden");
+  expect(card.getByText("#0001")).toBeInTheDocument();
+});
+it("inserts a two-digit year token and previews the configured sequence width", () => {
+  render(<NumberingPage />);
+  const pattern = screen.getByRole<HTMLInputElement>("textbox", { name: "pattern" });
+  fireEvent.change(screen.getByLabelText("schoolCode"), { target: { value: "CFA" } });
+  fireEvent.change(pattern, { target: { value: "{SCHOOL}//{SEQ:3}" } });
+  const cursor = "{SCHOOL}/".length;
+  pattern.setSelectionRange(cursor, cursor);
+  fireEvent.click(screen.getByRole("button", { name: "{YEAR:2}" }));
+
+  const card = within(screen.getByRole("region", { name: "Next number preview" }));
+  expect(pattern).toHaveValue("{SCHOOL}/{YEAR:2}/{SEQ:3}");
+  expect(card.getByText("CFA/25/001")).toBeInTheDocument();
+  expect(card.getByText("#001")).toBeInTheDocument();
 });
 it("submits the reviewed numbering version and exact next sequence and preserves failed edits", async () => {
   mocks.save.mockRejectedValue(new Error("Policy changed"));
