@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import Link from "next/link";
 import { useAction, useMutation } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -184,14 +186,14 @@ export function SiteOperations({ schoolId, drawer }: { schoolId: Id<"schools">; 
     </>}
   </div>;
 
-  if (drawer) return <WorkspaceDialog title={`${drawer.schoolName} · Site & domains`} placement="right" wide scrollBody closeDisabled={busy} onClose={drawer.onClose}>
+  if (drawer) return <WorkspaceDialog title="Site & domains" description={<PlatformRedactable id={`${schoolId}:site-drawer`} kind="name" value={drawer.schoolName} />} placement="right" wide scrollBody closeDisabled={busy} onClose={drawer.onClose}>
     {content}
     <button type="button" className={`${workspaceControlClass} mt-4`} disabled={busy} onClick={drawer.onClose}>Back to search</button>
   </WorkspaceDialog>;
 
   return <div className="mx-auto grid min-w-0 max-w-4xl gap-4">
     <div><Link href="/schools" className={workspaceControlClass}>Back to schools</Link></div>
-    <PageHeader tone="first-bell" eyebrow="Platform / Schools" title="Site & domains" description={view?.school.name} />
+    <PageHeader tone="first-bell" eyebrow="Platform / Schools" title="Site & domains" description={view && <PlatformRedactable id={`${schoolId}:site-page`} kind="name" value={view.school.name} />} />
     {content}
   </div>;
 }

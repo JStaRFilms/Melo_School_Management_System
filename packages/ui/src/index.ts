@@ -11,6 +11,7 @@ export * from "./components/GradeBadge";
 export * from "./components/StandaloneRoleWorkspace";
 export * from "./components/ConnectionIndicator";
 export * from "./components/ThemeToggle";
+export * from "./components/RedactableText";
 export * from "./components/StudentStatusGrid";
 export * from "./components/WorkspaceDialog";
 export * from "./components/PrintPreview";

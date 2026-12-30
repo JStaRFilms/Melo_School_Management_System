@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { render } from "./render-with-privacy";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GroupsPage from "../app/groups/page";
@@ -77,7 +78,7 @@ beforeEach(() => {
   mocks.preview.mockResolvedValue(review);
   mocks.unlink.mockResolvedValue({ success: true, archivedGroup: false, auditEventId: "unlink-audit" });
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => { localStorage.clear(); vi.resetAllMocks(); });
 
 function click(name: string | RegExp) {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -108,6 +109,30 @@ function startUnlink(campusName: string, label = "Unlink branch") {
 }
 
 describe("Platform school groups", () => {
+  it("masks group and campus identities without blocking branch flows", async () => {
+    localStorage.setItem("melo.platform.streamPrivacy", "true");
+    render(<GroupsPage />);
+    expect(document.body.innerHTML).not.toContain(group.name);
+    expect(document.body.innerHTML).not.toContain(group.slug);
+
+    click("Open group");
+    const campusTable = within(screen.getByRole("table", { name: "Campuses" }));
+    const branchRow = within(campusTable.getByRole("row", { name: /Branch.*Active.*Unlink branch/ }));
+    for (const value of [group.name, hq.branchLabel, branch.branchLabel, branch.slug, overview.proprietor.name]) {
+      expect(document.body.innerHTML).not.toContain(value);
+    }
+    fireEvent.click(branchRow.getByRole("button", { name: "Unlink branch" }));
+    expect(await screen.findByText("Impact summary")).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(branch.slug);
+    expect(document.body.innerHTML).not.toContain(group.name);
+
+    click("Back to campuses");
+    click("Add branch");
+    click(/^Link existing school/);
+    expect(screen.getByRole("option", { name: "School 1" })).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(standalone.name);
+    expect(document.body.innerHTML).not.toContain(standalone.slug);
+  });
   it("shows the directory and opens campuses and branch access for an active group", () => {
     render(<GroupsPage />);
     expect(screen.getByRole("heading", { name: "School groups" })).toBeVisible();
@@ -119,7 +144,7 @@ describe("Platform school groups", () => {
     const campuses = within(screen.getByRole("table", { name: "Campuses" }));
     expect(campuses.getByRole("row", { name: /Ikeja Campus.*Headquarters.*Active/ })).toBeVisible();
     expect(campuses.getByRole("row", { name: /Magodo Campus.*Branch.*Active/ })).toBeVisible();
-    expect(screen.getByText("Group proprietor: Ada Olayemi")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Ada Olayemi" })).toBeVisible();
     click("Branch access");
     expect(screen.getByRole("heading", { name: "People & branch access" })).toBeVisible();
     click("Campuses");

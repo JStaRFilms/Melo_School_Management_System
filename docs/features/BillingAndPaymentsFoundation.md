@@ -116,6 +116,12 @@ Before rollout, an authorized operator can page through `previewOpeningBalances`
 18. Staff with permission to manage fee plans and issue invoices can review and cancel one issuance batch. This does not archive the plan. See the cancellation rules below.
 
 
+### Bill one student from a fee plan
+
+In **Billing → Fee plans**, staff with invoice-issuing permission can choose **Bill one student** on an active plan in the selected branch. The drawer lists eligible classes and active enrollees for the selected session. The active session and term are selected when available. Choose an unbilled student by name or admission number. A bill for the same student, plan and term blocks new issuance even after a class move or cancellation; the picker shows its invoice number and any cancellation. Bulk class billing skips the same existing bills.
+
+The charge uses the existing fee-plan ledger writer and saves the chosen transfer account, or falls back to the plan or school account. Leave the due date blank to use the plan’s first due-day setting. Issuing the bill creates no payment or guardian notification. Fee reductions still require the existing review and approval process. No schema changes are needed.
+
 ### Optional fee plan add-ons
 
 New fee plan invoices (single or bulk) exclude unchecked add-ons from the amount billed, installment amounts at issuance, and unpaid balances. An explicitly selected item is included. Historical invoice items with no saved selection remain included; no migration is needed. A bill containing only unchecked add-ons stays open with nothing due.

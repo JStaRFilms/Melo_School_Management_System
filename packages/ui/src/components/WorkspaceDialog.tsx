@@ -11,7 +11,7 @@ function isBackdrop(event: MouseEvent<HTMLDialogElement>) {
 /** Mount while open. The browser handles modal focus and Escape. */
 export function WorkspaceDialog({ title, description, onClose, children, headerContent, headerAction, placement = "center", wide = false, closeDisabled = false, beforeClose, dismissOnBackdrop = false, scrollBody = false }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   headerContent?: ReactNode;

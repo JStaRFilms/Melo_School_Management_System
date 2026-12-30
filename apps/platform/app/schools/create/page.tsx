@@ -6,6 +6,7 @@ import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspa
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformPrivateFields, PlatformRedactable } from "@/StreamPrivacy";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 
 function slugify(value: string): string {
@@ -105,10 +106,10 @@ function CreateSchoolForm() {
   if (success) {
     return <div className={workspaceContentClass}>
       <PageHeader tone="first-bell" eyebrow="Platform / Schools" title="School created" />
-      <WorkspacePanel title={name.trim()}>
+      <WorkspacePanel title="Created school" titleContent={<PlatformRedactable id="created-school-name" kind="name" value={name.trim()} />}>
         <div className="space-y-3 p-4" role="status">
           <StatusBadge label="Created" tone="success" />
-          <p className="text-sm text-ui-fg-muted">{slug} · Returning to the school directory…</p>
+          <p className="text-sm text-ui-fg-muted"><PlatformRedactable id="created-school-slug" kind="name" value={slug} /> · Returning to the school directory…</p>
         </div>
       </WorkspacePanel>
     </div>;
@@ -123,20 +124,22 @@ function CreateSchoolForm() {
     <p className="text-sm text-ui-fg-muted">To create a branch within an existing group, go to <Link href="/groups" className="font-bold text-ui-accent-fg underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">School groups</Link>.</p>
     <WorkspacePanel title="School details" compact>
       <form onSubmit={handleSubmit} className="grid gap-3 px-3 pb-3 sm:px-4 sm:pb-4">
-        <label className="grid gap-1 text-sm font-bold">
-          School name
-          <input required value={name} onChange={handleNameChange} className={`${workspaceInputClass} max-sm:text-base`} disabled={isSubmitting} />
-        </label>
-        <div className="grid gap-1">
+        <PlatformPrivateFields label="school name and slug fields">
           <label className="grid gap-1 text-sm font-bold">
-            School slug
-            <input required value={slug} onChange={handleSlugChange} className={`${workspaceInputClass} max-sm:text-base`}
-              aria-describedby="school-slug-help" autoCapitalize="none" spellCheck={false} disabled={isSubmitting} />
+            School name
+            <input required value={name} onChange={handleNameChange} className={`${workspaceInputClass} max-sm:text-base`} disabled={isSubmitting} />
           </label>
-          <p id="school-slug-help" className="text-xs text-ui-fg-muted">
-            Suggested from the school name. The slug must be unique and cannot be changed after creation.
-          </p>
-        </div>
+          <div className="grid gap-1">
+            <label className="grid gap-1 text-sm font-bold">
+              School slug
+              <input required value={slug} onChange={handleSlugChange} className={`${workspaceInputClass} max-sm:text-base`}
+                aria-describedby="school-slug-help" autoCapitalize="none" spellCheck={false} disabled={isSubmitting} />
+            </label>
+            <p id="school-slug-help" className="text-xs text-ui-fg-muted">
+              Suggested from the school name. The slug must be unique and cannot be changed after creation.
+            </p>
+          </div>
+        </PlatformPrivateFields>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={workspaceControlClass} onClick={() => router.push("/schools")} disabled={isSubmitting}>Cancel</button>
           <button type="submit" className={workspacePrimaryClass} disabled={isSubmitting}>{isSubmitting ? "Creating…" : "Create school"}</button>

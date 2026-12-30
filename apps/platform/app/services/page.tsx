@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { PlatformRedactable } from "@/StreamPrivacy";
 import { useMutation, useQuery } from "convex/react";
 import {
   MetricCard,
@@ -85,7 +86,7 @@ function QuotaMetric({ label, sent, cap }: { label: string; sent: number; cap: n
 
 type ResumeRequest =
   | { kind: "all" }
-  | { kind: "campaign"; id: Id<"commsCampaigns">; school: string };
+  | { kind: "campaign"; id: Id<"commsCampaigns">; schoolName?: string | null };
 
 export default function PlatformServicesPage() {
   const [utcDay, setUtcDay] = useState(() => Math.floor(Date.now() / 86_400_000));
@@ -192,12 +193,11 @@ export default function PlatformServicesPage() {
                       <tbody role="rowgroup" className="divide-y divide-ui-border max-md:block md:border-t md:border-ui-border">
                         {data.attentionCampaigns.map(campaign => {
                           const paused = campaign.status === "paused_quota";
-                          const school = campaign.schoolName ?? "Deleted school";
                           return (
                             <tr role="row" key={campaign.campaignId} className="max-md:grid max-md:gap-2 max-md:p-3">
                               <td role="cell" className="md:px-3 md:py-2.5">
                                 <p className="font-bold capitalize [overflow-wrap:anywhere]">{campaign.triggerKind.replaceAll("_", " ")}</p>
-                                <p className="text-xs text-ui-fg-muted [overflow-wrap:anywhere]">{school} · {campaign.audienceKind}</p>
+                                <p className="text-xs text-ui-fg-muted [overflow-wrap:anywhere]">{campaign.schoolName ? <PlatformRedactable id={`${campaign.campaignId}:service-campaign`} kind="name" value={campaign.schoolName} /> : "Deleted school"} · {campaign.audienceKind}</p>
                               </td>
                               <td role="cell" className="md:px-3 md:py-2.5"><StatusBadge label={paused ? "Paused · quota" : "Completed with errors"}
                                 tone={paused ? "warning" : "error"} borderStyle={paused ? "dashed" : "dotted"} /></td>
@@ -211,7 +211,7 @@ export default function PlatformServicesPage() {
                               <td role="cell" className="md:px-3 md:py-2.5">
                                 {paused ? (
                                   <button type="button" className={workspaceControlClass} disabled={resuming} aria-haspopup="dialog"
-                                    onClick={() => setResumeRequest({ kind: "campaign", id: campaign.campaignId, school })}>Resume campaign</button>
+                                    onClick={() => setResumeRequest({ kind: "campaign", id: campaign.campaignId, schoolName: campaign.schoolName })}>Resume campaign</button>
                                 ) : <a className="inline-flex min-h-11 items-center text-xs font-bold text-ui-accent-fg underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg" href="#delivery-health">Review delivery health</a>}
                               </td>
                             </tr>
@@ -262,7 +262,7 @@ export default function PlatformServicesPage() {
                     {data.perSchool30Day.length === 0 ? <p className="text-sm text-ui-fg-muted">No school email sends were recorded in the past 30 days.</p> : (
                       <ul className="divide-y divide-ui-border rounded-lg border border-ui-border">
                         {data.perSchool30Day.map(row => <li key={row.schoolId} className="flex items-start justify-between gap-3 p-3">
-                          <span className="min-w-0 font-bold [overflow-wrap:anywhere]">{row.schoolName ?? "Deleted school"}</span>
+                          <span className="min-w-0 font-bold [overflow-wrap:anywhere]">{row.schoolName ? <PlatformRedactable id={`${row.schoolId}:service-delivery`} kind="name" value={row.schoolName} /> : "Deleted school"}</span>
                           <span className="shrink-0 text-xs tabular-nums text-ui-fg-muted">{row.sentCount.toLocaleString()} sent</span>
                         </li>)}
                       </ul>
@@ -276,7 +276,9 @@ export default function PlatformServicesPage() {
 
         {resumeRequest && (
           <WorkspaceDialog title={resumeRequest.kind === "all" ? "Resume paused queue?" : "Resume campaign?"}
-            description={resumeRequest.kind === "all" ? `${pausedCount} paused ${pausedCount === 1 ? "campaign" : "campaigns"}` : resumeRequest.school}
+            description={resumeRequest.kind === "all" ? `${pausedCount} paused ${pausedCount === 1 ? "campaign" : "campaigns"}` : resumeRequest.schoolName
+              ? <PlatformRedactable id={`${resumeRequest.id}:resume-campaign`} kind="name" value={resumeRequest.schoolName} />
+              : "Deleted school"}
             placement="right" closeDisabled={resuming} onClose={() => setResumeRequest(undefined)}>
             <div className="rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-sm">
               <p className="font-bold">{resumeRequest.kind === "all" ? "Paused campaigns will be scheduled to resume." : "Only the selected campaign will be scheduled to resume."}</p>

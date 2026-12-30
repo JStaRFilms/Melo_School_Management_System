@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
+
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
@@ -22,6 +24,7 @@ export function SchoolGovernanceModal({ school, onClose }: {
   const client = useConvex();
   const save = useMutation(governance.assignStandaloneSchoolGovernanceRole);
   const [cursor, setCursor] = useState<string | null>(null);
+  const { enabled } = useStreamPrivacy();
   const [selectedId, setSelectedId] = useState(school.adminUserId ?? "");
   const [edits, setEdits] = useState<{ authority?: SchoolAuthority; title?: string }>({});
   const [reason, setReason] = useState("");
@@ -69,7 +72,7 @@ export function SchoolGovernanceModal({ school, onClose }: {
   }
 
   return (
-    <PlatformSheet title="Owner & Admin roles" subtitle={school.name} labelledBy="school-governance-title" maxWidth="lg"
+    <PlatformSheet title="Owner & Admin roles" subtitle={<PlatformRedactable id={`${school._id}:governance`} value={school.name} kind="name" />} labelledBy="school-governance-title" maxWidth="lg"
       onClose={onClose} dismissDisabled={busy} footer={
         <SheetFooterButtons>
           <button type="button" className={sheetSecondaryButton} disabled={busy}
@@ -89,10 +92,10 @@ export function SchoolGovernanceModal({ school, onClose }: {
             {review ? (
               <>
                 <div className="space-y-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 text-sm text-ui-fg">
-                  <p>Role for <strong>{review.preview.name}</strong>: {schoolAuthorityLabels[review.selection.startingAuthority]}</p>
+                  <p>Role for <strong><PlatformRedactable id={`${review.selection.userId}:governance-review`} value={review.preview.name} kind="name" /></strong>: {schoolAuthorityLabels[review.selection.startingAuthority]}</p>
                   <p>Job title: {review.preview.title}</p>
                   {review.selection.startingAuthority === "primary_admin" && <p>{primaryAdminAccess}</p>}
-                  {review.preview.formerOwnerName && <p><strong>{review.preview.formerOwnerName}</strong> will lose owner access and keep any other assigned roles.</p>}
+                  {review.preview.formerOwnerName && <p><strong><PlatformRedactable id={`${school._id}:former-owner`} value={review.preview.formerOwnerName} kind="name" /></strong> will lose owner access and keep any other assigned roles.</p>}
                 </div>
                 <label className="block space-y-1.5 text-sm font-semibold text-ui-fg">
                   <span>Reason for the change</span>
@@ -108,9 +111,9 @@ export function SchoolGovernanceModal({ school, onClose }: {
                   <select className={workspaceInputClass} value={selected?._id ?? ""} disabled={busy}
                     onChange={event => { setSelectedId(event.target.value); setEdits({}); setError(""); }}>
                     <option value="">Choose an administrator</option>
-                    {roster.staff.map(person => (
+                    {roster.staff.map((person, index) => (
                       <option key={person._id} value={person._id} disabled={!person.administrator}>
-                        {person.name} ({person.email}){!person.administrator ? " · Not an administrator" :
+                        {enabled ? `Staff member ${index + 1}` : `${person.name} (${person.email})`}{!person.administrator ? " · Not an administrator" :
                           person.currentAuthority === "primary_admin" ? " · Primary Admin" :
                           person.currentAuthority === "proprietor" ? ` · ${schoolAuthorityLabels.proprietor}` : ""}
                       </option>

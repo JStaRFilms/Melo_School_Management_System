@@ -4,6 +4,7 @@ import { usePaginatedQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBranchName } from "@school/shared";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { groupFieldClass, groupHintClass, groups, type GroupOverview } from "./group-ui";
 
@@ -38,10 +39,12 @@ const choices = [
 ] as const;
 
 export default function BranchInitialAccessFields({ overview, access, onChange }: { overview: GroupOverview; access: InitialAccess; onChange: (access: InitialAccess) => void }) {
+  const { enabled } = useStreamPrivacy();
   const candidates = usePaginatedQuery(groups.listGroupBranchCreationCandidates,
     access.kind === "existing_staff" && access.sourceSchoolId ? { groupId: overview.group._id, sourceSchoolId: access.sourceSchoolId } : "skip",
     { initialNumItems: 25 });
   const activeCampuses = overview.branches.filter((campus) => campus.status === "active");
+  const sourceCampus = access.kind === "existing_staff" ? activeCampuses.find((campus) => campus.schoolId === access.sourceSchoolId) : undefined;
 
   function select(kind: InitialAccess["kind"]) {
     if (kind === "proprietor_only") onChange({ kind });
@@ -63,17 +66,22 @@ export default function BranchInitialAccessFields({ overview, access, onChange }
           <label className={groupFieldClass}>Source campus
             <select required value={access.sourceSchoolId ?? ""} onChange={(event) => onChange({ ...access, sourceSchoolId: activeCampuses.find((campus) => campus.schoolId === event.target.value)?.schoolId, staff: undefined })} className={workspaceInputClass}>
               <option value="">Select a source campus</option>
-              {activeCampuses.map((campus) => <option key={campus.schoolId} value={campus.schoolId}>{formatBranchName(campus, activeCampuses)}</option>)}
+              {activeCampuses.map((campus, index) => <option key={campus.schoolId} value={campus.schoolId}>{enabled ? `Campus ${index + 1}` : formatBranchName(campus, activeCampuses)}</option>)}
             </select>
           </label>
+          {enabled && sourceCampus && <p className={groupHintClass}><PlatformRedactable id={`${sourceCampus.schoolId}:branch-access-source`} kind="name" value={formatBranchName(sourceCampus, activeCampuses)} /></p>}
           {access.sourceSchoolId && (
             <>
               <label className={groupFieldClass}>Staff member
                 <select required value={access.staff?.personId ?? ""} onChange={(event) => onChange({ ...access, staff: candidates.results.find((candidate) => candidate.personId === event.target.value) })} className={workspaceInputClass}>
                   <option value="">{candidates.status === "LoadingFirstPage" ? "Loading eligible staff…" : "Select a staff member"}</option>
-                  {candidates.results.map((candidate) => <option key={candidate.personId} value={candidate.personId}>{candidate.name} · {candidate.email}</option>)}
+                  {candidates.results.map((candidate, index) => <option key={candidate.personId} value={candidate.personId}>{enabled ? `Staff member ${index + 1}` : `${candidate.name} · ${candidate.email}`}</option>)}
                 </select>
               </label>
+              {enabled && access.staff && <p className={groupHintClass}>
+                <PlatformRedactable id={`${access.staff.personId}:branch-access-staff`} kind="name" value={access.staff.name} /> ·{" "}
+                <PlatformRedactable id={`${access.staff.personId}:branch-access-staff`} kind="email" value={access.staff.email} />
+              </p>}
               {candidates.status === "CanLoadMore" && <button type="button" className={workspaceControlClass} onClick={() => candidates.loadMore(25)}>Load more staff</button>}
               {candidates.status === "LoadingMore" && <p role="status" className={groupHintClass}>Loading more staff…</p>}
               {candidates.status === "Exhausted" && candidates.results.length === 0 && <p className={groupHintClass}>No eligible staff at this campus. Choose a different campus or access option.</p>}
@@ -98,10 +106,12 @@ export default function BranchInitialAccessFields({ overview, access, onChange }
       )}
       {access.kind === "new_admin" && (
         <div className="space-y-3 rounded-lg border border-ui-border p-3">
-          <label className={groupFieldClass}>Full name<input required maxLength={120} value={access.adminName} onChange={(event) => onChange({ ...access, adminName: event.target.value })} className={workspaceInputClass} /></label>
-          <label className={groupFieldClass}>Email<input required type="email" maxLength={254} autoComplete="off" value={access.adminEmail} onChange={(event) => onChange({ ...access, adminEmail: event.target.value })} className={workspaceInputClass} /></label>
-          <label className={groupFieldClass}>Temporary password<input required type="password" autoComplete="new-password" value={access.temporaryPassword} onChange={(event) => onChange({ ...access, temporaryPassword: event.target.value })} className={workspaceInputClass} /></label>
-          <p className={groupHintClass}>Use the current sign-in password rules. The password won’t appear in the review.</p>
+          <PlatformPrivateFields label="administrator sign-in fields">
+            <label className={groupFieldClass}>Full name<input required maxLength={120} value={access.adminName} onChange={(event) => onChange({ ...access, adminName: event.target.value })} className={workspaceInputClass} /></label>
+            <label className={groupFieldClass}>Email<input required type="email" maxLength={254} autoComplete="off" value={access.adminEmail} onChange={(event) => onChange({ ...access, adminEmail: event.target.value })} className={workspaceInputClass} /></label>
+            <label className={groupFieldClass}>Temporary password<input required type="password" autoComplete="new-password" value={access.temporaryPassword} onChange={(event) => onChange({ ...access, temporaryPassword: event.target.value })} className={workspaceInputClass} /></label>
+            <p className={groupHintClass}>Use the current sign-in password rules. The password won’t appear in the review.</p>
+          </PlatformPrivateFields>
           <label className={groupFieldClass}>Starting role
             <select value={access.startingAuthority} onChange={(event) => onChange({ ...access, startingAuthority: event.target.value === "primary_admin" ? "primary_admin" : "principal" })} className={workspaceInputClass}>
               {adminAuthorities.map(([code, label]) => <option key={code} value={code}>{label}</option>)}

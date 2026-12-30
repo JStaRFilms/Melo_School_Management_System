@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import type { AuditRow } from "../audit-export";
 
@@ -37,6 +37,8 @@ export function AuditExplorerView({
   scopeConfigured,
   scopeNote,
   tone = "default",
+  renderIdentity,
+  wrapIdentityFilter = (_label, field) => field,
 }: {
   rows: AuditRow[];
   loading: boolean;
@@ -51,6 +53,8 @@ export function AuditExplorerView({
   scopeConfigured: boolean;
   scopeNote: string;
   tone?: "default" | "first-bell";
+  renderIdentity?: (value: string, field: "actor" | "target" | "summary" | "before" | "after", row: AuditRow) => ReactNode;
+  wrapIdentityFilter?: (label: string, field: ReactNode) => ReactNode;
 }) {
   const [filters, setFilters] = useState(EMPTY_AUDIT_FILTERS);
   const [exporting, setExporting] = useState(false);
@@ -110,18 +114,22 @@ export function AuditExplorerView({
         className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4"
       >
         <legend className={firstBell ? "sr-only" : "mb-3 text-xs font-bold uppercase tracking-wider text-slate-700"}>Filter audit history</legend>
-        <label className={`block min-w-0 font-bold sm:col-span-2 ${label}`}>
-          {firstBell ? "Search audit events" : "Search safe summaries"}
-          <input
-            className={control}
-            maxLength={160}
-            value={filters.search}
-            onChange={(e) =>
-              setFilters({ ...filters, search: e.target.value })
-            }
-            placeholder="Summary, action or affected record"
-          />
-        </label>
+        <div className="min-w-0 sm:col-span-2">
+          {wrapIdentityFilter("summary search",
+            <label className={`block min-w-0 font-bold ${label}`}>
+              {firstBell ? "Search audit events" : "Search safe summaries"}
+              <input
+                className={control}
+                maxLength={160}
+                value={filters.search}
+                onChange={(e) =>
+                  setFilters({ ...filters, search: e.target.value })
+                }
+                placeholder="Summary, action or affected record"
+              />
+            </label>
+          )}
+        </div>
         <label className={`block min-w-0 font-bold ${label}`}>
           Module
           <select
@@ -173,30 +181,34 @@ export function AuditExplorerView({
             }
           />
         </label>
-        <label className={`block min-w-0 font-bold ${label}`}>
-          Actor ID contains
-          <input
-            className={control}
-            maxLength={160}
-            value={filters.actor}
-            onChange={(e) =>
-              setFilters({ ...filters, actor: e.target.value })
-            }
-            placeholder="User or admin ID"
-          />
-        </label>
-        <label className={`block min-w-0 font-bold ${label}`}>
-          Affected record contains
-          <input
-            className={control}
-            maxLength={160}
-            value={filters.target}
-            onChange={(e) =>
-              setFilters({ ...filters, target: e.target.value })
-            }
-            placeholder="Record ID or reference"
-          />
-        </label>
+        {wrapIdentityFilter("actor filter",
+          <label className={`block min-w-0 font-bold ${label}`}>
+            Actor ID contains
+            <input
+              className={control}
+              maxLength={160}
+              value={filters.actor}
+              onChange={(e) =>
+                setFilters({ ...filters, actor: e.target.value })
+              }
+              placeholder="User or admin ID"
+            />
+          </label>
+        )}
+        {wrapIdentityFilter("affected record filter",
+          <label className={`block min-w-0 font-bold ${label}`}>
+            Affected record contains
+            <input
+              className={control}
+              maxLength={160}
+              value={filters.target}
+              onChange={(e) =>
+                setFilters({ ...filters, target: e.target.value })
+              }
+              placeholder="Record ID or reference"
+            />
+          </label>
+        )}
       </fieldset>
       <div className="mt-4 flex flex-wrap gap-3">
         <button
@@ -310,7 +322,7 @@ export function AuditExplorerView({
               </div>
               <h3 className={`mt-2 break-words text-sm font-bold ${firstBell ? "text-ui-fg" : "text-slate-900"}`}>{row.action}</h3>
               <p className={`mt-1 whitespace-pre-wrap break-words ${firstBell ? "text-sm text-ui-fg-muted" : "text-xs text-slate-600"}`}>
-                {row.summary}
+                {renderIdentity?.(row.summary, "summary", row) ?? row.summary}
               </p>
               <details className="mt-3 group">
                 <summary className={firstBell ? `${workspaceControlClass} cursor-pointer` : "cursor-pointer text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline"}>
@@ -318,16 +330,16 @@ export function AuditExplorerView({
                 </summary>
                 <div className={`mt-3 rounded-lg border p-3 ${firstBell ? "border-ui-border bg-ui-surface-subtle" : "bg-slate-50 border-slate-200"}`}>
                   <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                    {[
-                      ["Actor", row.actor],
+                    {([
+                      ["Actor", renderIdentity?.(row.actor, "actor", row) ?? row.actor],
                       ["Branch", row.schoolId],
-                      ["Target", `${row.targetType} · ${row.targetId}`],
+                      ["Target", <span>{row.targetType} · {renderIdentity?.(row.targetId, "target", row) ?? row.targetId}</span>],
                       ["Correlation", row.correlationId],
-                      ["Before", row.before ?? "Not recorded"],
-                      ["After", row.after ?? "Not recorded"],
+                      ["Before", row.before == null ? "Not recorded" : (renderIdentity?.(row.before, "before", row) ?? row.before)],
+                      ["After", row.after == null ? "Not recorded" : (renderIdentity?.(row.after, "after", row) ?? row.after)],
                       ["Group snapshot", row.groupId ?? "Not recorded"],
                       ["Retention", row.retentionClass],
-                    ].map(([label, value]) => (
+                    ] satisfies [string, ReactNode][]).map(([label, value]) => (
                       <div key={label} className={`min-w-0 rounded border p-2 ${firstBell ? "border-ui-border bg-ui-surface" : "bg-white border-slate-100"}`}>
                         <dt className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>{label}</dt>
                         <dd className={`mt-0.5 whitespace-pre-wrap break-words font-mono text-[11px] ${firstBell ? "text-ui-fg" : "text-slate-700"}`}>

@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { render } from "./render-with-privacy";
 import { afterEach, expect, it, vi } from "vitest";
 import PlatformServicesPage from "../app/services/page";
 
@@ -12,6 +13,7 @@ vi.mock("@school/shared/toast", () => ({ appToast: { success: vi.fn(), error: vi
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
   vi.resetAllMocks();
 });
@@ -29,18 +31,23 @@ it("updates the quota query when the countdown reaches midnight UTC", () => {
 });
 
 it("only requests campaign or queue resumption after confirmation", async () => {
+  localStorage.setItem("melo.platform.streamPrivacy", "true");
   mocks.query.mockReturnValue({
     today: { utcDate: "2026-09-18", sentCount: 98, dailyCap: 100, reservedCount: 0, quotaPausedCount: 7, rateLimitedCount: 1, failedCount: 3 },
     monthToDate: { utcMonth: "2026-09", sentCount: 1218, monthlyCap: 3000, quotaPausedCount: 7, rateLimitedCount: 1, failedCount: 3 },
     configuredSenderStatus: { configured: true, domain: "melo.example" },
     attentionCampaigns: [{ campaignId: "campaign-one", schoolName: "Juniper Steps", triggerKind: "fee_notice", audienceKind: "parents", status: "paused_quota", sentCount: 98, totalRecipients: 105, pausedCount: 7, failedCount: 0 }],
-    perSchool30Day: [],
+    perSchool30Day: [{ schoolId: "school-one", schoolName: "Juniper Steps", sentCount: 98 }],
   });
   mocks.resume.mockResolvedValue({ scheduledCount: 1 });
   render(<PlatformServicesPage />);
 
+  expect(screen.getAllByRole("button", { name: "Reveal hidden name" })).toHaveLength(2);
+  expect(document.body.innerHTML).not.toContain("Juniper Steps");
   fireEvent.click(screen.getByRole("button", { name: "Resume campaign" }));
   const firstDialog = within(screen.getByRole("dialog", { name: "Resume campaign?" }));
+  expect(document.body.innerHTML).not.toContain("Juniper Steps");
+  expect(firstDialog.getByRole("button", { name: "Reveal hidden name" })).toBeVisible();
   expect(mocks.resume).not.toHaveBeenCalled();
   fireEvent.click(firstDialog.getByRole("button", { name: "Cancel" }));
   expect(mocks.resume).not.toHaveBeenCalled();

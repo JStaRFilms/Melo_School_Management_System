@@ -19,6 +19,7 @@ import {
 } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 
 const audit = api.functions.academic.audit;
@@ -73,6 +74,8 @@ function PlatformAuditWorkspace() {
   );
 
   const [schoolId, setSchoolId] = useState<Id<"schools">>();
+  const { enabled } = useStreamPrivacy();
+  const selectedSchool = schools.results.find(school => school.schoolId === schoolId);
 
   return (
     <div className={workspaceContentClass}>
@@ -91,13 +94,16 @@ function PlatformAuditWorkspace() {
               }}
             >
               <option value="">All platform schools</option>
-              {schools.results.map(school => (
+              {schools.results.map((school, index) => (
                 <option key={school.schoolId} value={school.schoolId}>
-                  {formatBranchName(school)} ({school.slug})
+                  {enabled ? `School ${index + 1}` : `${formatBranchName(school)} (${school.slug})`}
                 </option>
               ))}
             </select>
           </label>
+          {enabled && selectedSchool && <p className="text-xs">
+            <PlatformRedactable id={`${selectedSchool.schoolId}:audit-filter`} kind="name" value={`${formatBranchName(selectedSchool)} (${selectedSchool.slug})`} />
+          </p>}
           {(schools.status === "CanLoadMore" || schools.status === "LoadingMore") && (
             <button type="button" className={workspaceControlClass} disabled={schools.status === "LoadingMore"}
               onClick={() => schools.loadMore(25)}>
@@ -113,6 +119,7 @@ function PlatformAuditWorkspace() {
 
 function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
   const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
+  const { enabled } = useStreamPrivacy();
   const scope = { kind: "platform" as const };
   const access = useQuery(audit.getAuditAccess, { scope });
   const client = useConvex();
@@ -162,9 +169,11 @@ function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
       modules={access.modules}
       onApply={setFilters}
       canCsv={access.canCsv}
-      canPdf={access.canPdf}
+      canPdf={access.canPdf && !enabled}
+      renderIdentity={(value, field, row) => value && <PlatformRedactable id={`${row.id}:${field}`} value={value} kind={/^\S+@\S+\.\S+$/.test(value) ? "email" : "name"} />}
+      wrapIdentityFilter={(label, field) => <PlatformPrivateFields label={label}>{field}</PlatformPrivateFields>}
       scopeConfigured={access.scopeConfigured}
-      scopeNote={schoolId ? "Selected school · Times shown in UTC." : "All selected Platform records · Times shown in UTC."}
+      scopeNote={`${schoolId ? "Selected school" : "All selected Platform records"} · Times shown in UTC.${enabled && access.canPdf ? " Printable PDF is unavailable while Stream privacy is on." : ""}`}
       onExport={(format) => {
         const correlationId = crypto.randomUUID();
         const endDate = Math.min(args.endDate ?? Date.now(), Date.now());

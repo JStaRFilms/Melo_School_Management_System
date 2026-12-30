@@ -124,6 +124,28 @@ function FailingConfirmationHarness() {
 }
 
 describe("ConfirmationModal", () => {
+  it.each([
+    ["primary", "bg-ui-accent", "text-ui-accent-contrast"],
+    ["danger", "bg-status-error-bg", "text-status-error-fg"],
+    ["emerald", "bg-status-success-bg", "text-status-success-fg"],
+    ["warning", "bg-status-warning-bg", "text-status-warning-fg"],
+  ] as const)("uses the %s semantic colors for an accessible portal action", (variant, background, foreground) => {
+    const onConfirm = vi.fn();
+    const { container } = render(
+      <ConfirmationModal isOpen title="Restore record?" description="This returns it to the active list."
+        confirmVariant={variant} confirmLabel="Restore record" onClose={vi.fn()} onConfirm={onConfirm} />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Restore record?" });
+    const confirmButton = screen.getByRole("button", { name: "Restore record" });
+    expect(container).not.toContainElement(dialog);
+    expect(dialog).toHaveClass("bg-ui-surface", "border-ui-border", "text-ui-fg", "focus-visible:outline");
+    expect(dialog.parentElement).toHaveClass("bg-[color:var(--melo-scrim)]");
+    expect(confirmButton).toHaveClass(background, foreground);
+    fireEvent.click(confirmButton);
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
   it("focuses Cancel initially and contains keyboard navigation after a failed submission", async () => {
     render(<FailingConfirmationHarness />);
 

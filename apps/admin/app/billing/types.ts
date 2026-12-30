@@ -168,6 +168,7 @@ export type BillingDashboardData = {
   };
   feePlans: Array<{
     _id: string;
+    bankAccountId?: string;
     name: string;
     currency: string;
     billingMode: "class_default" | "manual_extra";

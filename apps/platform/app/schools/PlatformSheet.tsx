@@ -29,7 +29,7 @@ export function PlatformSheet({
   labelledBy: string;
   describedBy?: string;
   title: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   icon?: ReactNode;
   onClose: () => void;
   dismissDisabled?: boolean;

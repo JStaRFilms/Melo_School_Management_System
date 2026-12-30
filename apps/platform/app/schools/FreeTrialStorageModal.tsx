@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
@@ -120,7 +122,7 @@ export function FreeTrialStorageModal({
     <PlatformSheet
       labelledBy="free-trial-storage-title"
       title="Free-trial storage"
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:storage-dialog`} kind="name" value={school.name} />}
       closeLabel="Close storage provisioning"
       dismissDisabled={isSubmitting}
       onClose={onClose}

@@ -1,5 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
+import { PlatformPrivateFields } from "@/StreamPrivacy";
 import { StatusBadge, workspaceDangerTextClass, workspaceInputClass } from "@school/ui";
 
 export const groups = api.functions.academic.groups;
@@ -30,12 +31,12 @@ export function GroupError({ message }: { message: string }) {
 export function SlugConfirmation({ slug, value, onChange }: { slug: string; value: string; onChange: (value: string) => void }) {
   const mismatch = value !== "" && value !== slug;
   return (
-    <div className="space-y-1">
+    <PlatformPrivateFields label="slug confirmation"><div className="space-y-1">
       <label className={groupFieldClass}>
         <span>Type <code className="break-all">{slug}</code> to confirm</span>
         <input required value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={mismatch || undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} className={workspaceInputClass} />
       </label>
       <p className={mismatch ? "text-xs text-status-error-fg" : groupHintClass}>The slug must match exactly.</p>
-    </div>
+    </div></PlatformPrivateFields>
   );
 }

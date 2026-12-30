@@ -16,6 +16,7 @@ import {
 } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { AlertTriangle, CheckCircle2, Loader2, Plus } from "lucide-react";
 import { FreeTrialStorageModal } from "./FreeTrialStorageModal";
 import { PLATFORM_MODULE_DEFINITIONS } from "@school/shared";
@@ -60,9 +61,16 @@ function SchoolStatus({ status }: { status: string }) {
 
 type OpenSite = (school: SchoolItem, trigger: HTMLButtonElement) => void;
 
+function schoolActionLabel(school: SchoolItem, action: string, isRedacted: ReturnType<typeof useStreamPrivacy>["isRedacted"]) {
+  if (isRedacted(`name:${school._id}:directory`, school.name)) return undefined;
+  const branchLabel = school.branchLabel && !isRedacted(`name:${school._id}:directory-branch`, school.branchLabel) ? `, ${school.branchLabel}` : "";
+  return `${action} for ${school.name}${branchLabel}`;
+}
+
 function SchoolSiteButton({ school, onOpenSite }: { school: SchoolItem; onOpenSite: OpenSite }) {
+  const { isRedacted } = useStreamPrivacy();
   return <button type="button" className={workspaceControlClass} aria-haspopup="dialog"
-    aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}
+    aria-label={schoolActionLabel(school, "Site & domains", isRedacted)}
     onClick={event => onOpenSite(school, event.currentTarget)}>Site &amp; domains</button>;
 }
 
@@ -71,14 +79,18 @@ function SchoolDirectory({ schools, onOpenActions, onOpenSite }: {
   onOpenActions: (school: SchoolItem) => void;
   onOpenSite: OpenSite;
 }) {
+  const { isRedacted } = useStreamPrivacy();
   const identity = (school: SchoolItem) => <>
-    <p className="font-bold [overflow-wrap:anywhere]">{school.name}</p>
-    <p className="mt-0.5 text-xs text-ui-fg-muted [overflow-wrap:anywhere]">{school.branchLabel ? `${school.branchLabel} · ` : ""}{school.slug}</p>
+    <p className="font-bold [overflow-wrap:anywhere]"><PlatformRedactable id={`${school._id}:directory`} kind="name" value={school.name} /></p>
+    <p className="mt-0.5 text-xs text-ui-fg-muted [overflow-wrap:anywhere]">
+      {school.branchLabel && <><PlatformRedactable id={`${school._id}:directory-branch`} kind="name" value={school.branchLabel} /> · </>}
+      <PlatformRedactable id={`${school._id}:directory-slug`} kind="name" value={school.slug} />
+    </p>
   </>;
   const actions = (school: SchoolItem) => <>
     {school.status === "pending" && <Link className={workspacePrimaryClass} href={`/schools/${school._id}/assign-admin`}>Assign admin</Link>}
     <button className={workspaceControlClass} type="button" aria-haspopup="dialog"
-      aria-label={`Actions for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}
+      aria-label={schoolActionLabel(school, "Actions", isRedacted)}
       onClick={() => onOpenActions(school)}>Actions</button>
   </>;
 
@@ -149,7 +161,7 @@ function StatusConfirmModal({
     <PlatformSheet
       labelledBy="school-status-title"
       title={isSuspending ? "Suspend school?" : "Reactivate school?"}
-      subtitle={school.branchLabel ? `${school.name} · ${school.branchLabel}` : school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:status-dialog`} kind="name" value={school.branchLabel ? `${school.name} · ${school.branchLabel}` : school.name} />}
       closeLabel="Close school status dialog"
       dismissDisabled={isProcessing}
       onClose={onClose}
@@ -265,7 +277,7 @@ function SchoolsListPageWithConvex() {
       appToast.success(
         nextStatus === "suspended" ? "School suspended" : "School reactivated",
         {
-          description: `${statusModalSchool.name} is now ${nextStatus}.`,
+          description: `The school is now ${nextStatus}.`,
         }
       );
       setStatusModalSchool(null);
@@ -289,7 +301,7 @@ function SchoolsListPageWithConvex() {
   return (
     <>
       <div className="grid gap-3 rounded-xl border border-ui-border bg-ui-surface p-3 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,20%)] sm:p-4">
-        <label className="grid min-w-0 gap-1 text-sm font-bold">
+        <div className="min-w-0"><PlatformPrivateFields label="school search"><label className="grid min-w-0 gap-1 text-sm font-bold">
           Search schools
           <input
             type="search"
@@ -298,7 +310,7 @@ function SchoolsListPageWithConvex() {
             placeholder="Name, branch label, slug or administrator"
             className={`${workspaceInputClass} max-sm:text-base`}
           />
-        </label>
+        </label></PlatformPrivateFields></div>
 
         <label className="grid min-w-0 gap-1 text-sm font-bold">
           Tenant status
@@ -328,12 +340,15 @@ function SchoolsListPageWithConvex() {
 
       <MetricStrip schools={schools} />
 
-      {actionsSchool && <WorkspaceDialog title="School actions" description={actionsSchool.branchLabel ? `${actionsSchool.name} · ${actionsSchool.branchLabel}` : actionsSchool.name}
+      {actionsSchool && <WorkspaceDialog title="School actions" description={<PlatformRedactable id={`${actionsSchool._id}:school-actions`} kind="name" value={actionsSchool.branchLabel ? `${actionsSchool.name} · ${actionsSchool.branchLabel}` : actionsSchool.name} />}
         placement="right" scrollBody dismissOnBackdrop onClose={() => setActionsSchool(null)}>
         <div className="grid gap-4">
           <dl className="grid gap-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2"><dt>Status</dt><dd><SchoolStatus status={actionsSchool.status} /></dd></div>
-            <div><dt className="text-xs text-ui-fg-muted">Administrator</dt><dd className="[overflow-wrap:anywhere]">{[actionsSchool.adminName, actionsSchool.adminEmail].filter(Boolean).join(" · ") || "Unassigned"}</dd></div>
+            <div><dt className="text-xs text-ui-fg-muted">Administrator</dt><dd className="[overflow-wrap:anywhere]">{actionsSchool.adminName && <PlatformRedactable id={`${actionsSchool._id}:school-actions-admin`} kind="name" value={actionsSchool.adminName} />}
+              {actionsSchool.adminName && actionsSchool.adminEmail && " · "}
+              {actionsSchool.adminEmail && <PlatformRedactable id={`${actionsSchool._id}:school-actions-admin`} kind="email" value={actionsSchool.adminEmail} />}
+              {!actionsSchool.adminName && !actionsSchool.adminEmail && "Unassigned"}</dd></div>
             <div><dt className="text-xs text-ui-fg-muted">Enabled modules</dt><dd>{PLATFORM_MODULE_DEFINITIONS.filter(module => actionsSchool.features[module.key]).map(module => module.shortTitle).join(", ") || "None"}</dd></div>
             <div><dt className="text-xs text-ui-fg-muted">Created</dt><dd>{new Date(actionsSchool.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</dd></div>
           </dl>

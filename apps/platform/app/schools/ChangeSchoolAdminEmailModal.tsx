@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformPrivateFields, PlatformRedactable } from "@/StreamPrivacy";
+
 import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { Loader2 } from "lucide-react";
@@ -60,7 +62,7 @@ export function ChangeSchoolAdminEmailModal({ isOpen, onClose, school }: ChangeS
     try {
       await changeEmail({ schoolId: school._id as never, userId: school.adminUserId as never, newEmail: normalizedEmail } as never);
       appToast.success("Administrator email updated", {
-        description: `${school.adminName || "The administrator"} must sign in with the new email. A verification message was sent to it.`,
+        description: "The administrator must sign in with the new email. A verification message was sent to it.",
       });
       onClose();
     } catch (error) {
@@ -76,7 +78,7 @@ export function ChangeSchoolAdminEmailModal({ isOpen, onClose, school }: ChangeS
     <PlatformSheet
       labelledBy="change-admin-email-title"
       title="Change administrator email"
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:email-dialog`} kind="name" value={school.name} />}
       closeLabel="Close email change dialog"
       dismissDisabled={isSubmitting}
       onClose={onClose}
@@ -91,12 +93,14 @@ export function ChangeSchoolAdminEmailModal({ isOpen, onClose, school }: ChangeS
         <div className="space-y-4">
           <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Target administrator</div>
-            <div className="text-sm font-bold text-ui-fg">{school.adminName || "Assigned Administrator"}</div>
-            <div className="font-mono text-xs text-ui-fg-muted">{school.adminEmail || "No email on file"}</div>
+            <div className="text-sm font-bold text-ui-fg">{school.adminName ? <PlatformRedactable id={`${school._id}:email-dialog-admin`} kind="name" value={school.adminName} /> : "Assigned Administrator"}</div>
+            <div className="font-mono text-xs text-ui-fg-muted">{school.adminEmail ? <PlatformRedactable id={`${school._id}:email-dialog-admin`} kind="email" value={school.adminEmail} /> : "No email on file"}</div>
           </div>
           <p className="text-xs leading-relaxed text-ui-fg-muted">The administrator will be signed out of all devices and must use the new email to sign in. A verification message will be sent to the new address.</p>
-          <label className="grid gap-1 text-sm font-bold">New email<input required type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} disabled={isSubmitting} autoComplete="off" className={workspaceInputClass} /></label>
-          <label className="grid gap-1 text-sm font-bold">Confirm new email<input required type="email" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={isSubmitting} autoComplete="off" className={workspaceInputClass} /></label>
+          <PlatformPrivateFields label="email fields">
+            <label className="grid gap-1 text-sm font-bold">New email<input required type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} disabled={isSubmitting} autoComplete="off" className={workspaceInputClass} /></label>
+            <label className="grid gap-1 text-sm font-bold">Confirm new email<input required type="email" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={isSubmitting} autoComplete="off" className={workspaceInputClass} /></label>
+          </PlatformPrivateFields>
         </div>
       </form>
     </PlatformSheet>

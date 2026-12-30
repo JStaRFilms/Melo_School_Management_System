@@ -13,6 +13,7 @@ type BankAccountSelectionProps = {
   onChange: (value: string) => void;
   label?: string;
   currency?: string;
+  defaultOptionLabel?: string;
 };
 
 export function BankAccountSelection(props: BankAccountSelectionProps) {
@@ -28,7 +29,7 @@ function WorkspaceBankAccountField(props: BankAccountSelectionProps) {
   return <BankAccountField {...props} schoolId={schoolId} />;
 }
 
-function BankAccountField({ schoolId, value, onChange, label = "Bank account (optional)", currency }: BankAccountSelectionProps) {
+function BankAccountField({ schoolId, value, onChange, label = "Bank account (optional)", currency, defaultOptionLabel = "Use the school default" }: BankAccountSelectionProps) {
   const accounts = useQuery(
     api.functions.academic.bankAccounts.listBankAccounts,
     schoolId ? { schoolId } : "skip",
@@ -43,14 +44,14 @@ function BankAccountField({ schoolId, value, onChange, label = "Bank account (op
     <div className="grid gap-1 text-xs font-extrabold">
       <label htmlFor={fieldId}>{label}</label>
       <select id={fieldId} aria-describedby={hintId} className={workspaceInputClass} value={value} disabled={!accounts} onChange={event => onChange(event.target.value)}>
-        <option value="">{accounts ? "Use the school default" : "Loading bank accounts…"}</option>
+        <option value="">{accounts ? defaultOptionLabel : "Loading bank accounts…"}</option>
         {unavailable && <option value={value} disabled>{accounts ? "Account no longer available" : "Checking selected account…"}</option>}
         {activeAccounts.map(account => <option key={account._id} value={account._id}>
           {account.label || account.bankName} · {account.accountNumber} ({account.currency})
         </option>)}
       </select>
       <span id={hintId} className="font-medium text-ui-fg-muted">{unavailable && accounts
-        ? "Choose another account or use the school default." : "This account appears on the invoice payment instructions."}</span>
+        ? "Choose another account or reset to the default." : "This account appears on the invoice payment instructions."}</span>
     </div>
   );
 }

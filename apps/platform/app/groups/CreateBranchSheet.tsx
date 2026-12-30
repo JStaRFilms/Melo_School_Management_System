@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { PlatformPrivateFields, PlatformRedactable } from "@/StreamPrivacy";
 import { useAction, useMutation } from "convex/react";
 import { formatBranchName } from "@school/shared";
 import { appToast, getErrorMessage } from "@school/shared/toast";
@@ -27,17 +28,26 @@ export default function CreateBranchSheet({ overview, onClose, onBack }: { overv
     (access.kind === "new_admin" && !!access.adminName.trim() && !!access.adminEmail.trim() && !!access.temporaryPassword)
   );
   const sourceCampus = access.kind === "existing_staff" ? overview.branches.find((campus) => campus.schoolId === access.sourceSchoolId) : undefined;
-  const reviewRows: [string, string][] = [
-    ["School name", name.trim()], ["Branch label", branchLabel.trim() || "None"], ["Slug", slug],
-    ["Group proprietor", overview.proprietor?.name ?? "Unavailable"],
+  const groupId = overview.group._id;
+  const reviewRows: [string, ReactNode][] = [
+    ["School name", <PlatformRedactable id={`${groupId}:create-branch-name`} kind="name" value={name.trim()} />],
+    ["Branch label", branchLabel.trim() ? <PlatformRedactable id={`${groupId}:create-branch-label`} kind="name" value={branchLabel.trim()} /> : "None"],
+    ["Slug", <PlatformRedactable id={`${groupId}:create-branch-slug`} kind="name" value={slug} />],
+    ["Group proprietor", overview.proprietor?.name ? <PlatformRedactable id={`${groupId}:create-branch-proprietor`} kind="name" value={overview.proprietor.name} /> : "Unavailable"],
   ];
   if (access.kind === "proprietor_only") reviewRows.push(["Additional access", "None"]);
   if (access.kind === "existing_staff") reviewRows.push(
-    ["Existing staff member", access.staff ? `${access.staff.name} · ${access.staff.email}` : ""],
-    ["Source campus", sourceCampus ? formatBranchName(sourceCampus, overview.branches) : "Unavailable"],
+    ["Existing staff member", access.staff && <>
+      <PlatformRedactable id={`${access.staff.personId}:create-branch-staff`} kind="name" value={access.staff.name} /> ·{" "}
+      <PlatformRedactable id={`${access.staff.personId}:create-branch-staff`} kind="email" value={access.staff.email} />
+    </>],
+    ["Source campus", sourceCampus ? <PlatformRedactable id={`${sourceCampus.schoolId}:create-branch-source`} kind="name" value={formatBranchName(sourceCampus, overview.branches)} /> : "Unavailable"],
     ["Branch role", access.role],
   );
-  if (access.kind === "new_admin") reviewRows.push(["New administrator", `${access.adminName.trim()} · ${access.adminEmail.trim()}`]);
+  if (access.kind === "new_admin") reviewRows.push(["New administrator", <>
+    <PlatformRedactable id={`${groupId}:create-branch-admin`} kind="name" value={access.adminName.trim()} /> ·{" "}
+    <PlatformRedactable id={`${groupId}:create-branch-admin`} kind="email" value={access.adminEmail.trim()} />
+  </>]);
   if (access.kind !== "proprietor_only") reviewRows.push(["Starting authority", startingAuthorityLabel(access)], ["Job title", access.displayTitle.trim() || "Not specified"]);
 
   function invalidateIntent() {
@@ -46,7 +56,7 @@ export default function CreateBranchSheet({ overview, onClose, onBack }: { overv
   }
 
   return (
-    <WorkspaceDialog title={reviewing ? "Review new branch" : "Create new branch"} description={overview.group.name} placement="right" wide scrollBody onClose={onClose} closeDisabled={pending}>
+    <WorkspaceDialog title={reviewing ? "Review new branch" : "Create new branch"} description={<PlatformRedactable id={`${groupId}:create-branch-group`} kind="name" value={overview.group.name} />} placement="right" wide scrollBody onClose={onClose} closeDisabled={pending}>
       <form className="space-y-4" onSubmit={async (event) => {
         event.preventDefault();
         if (pending || !validDetails) return;
@@ -92,15 +102,17 @@ export default function CreateBranchSheet({ overview, onClose, onBack }: { overv
           <>
             <fieldset className="space-y-3">
               <legend className="mb-1 text-base font-bold">1. Branch details</legend>
-              <label className={groupFieldClass}>School name<input required maxLength={120} value={name} onChange={(event) => { setName(event.target.value); invalidateIntent(); }} className={workspaceInputClass} /></label>
-              <div className="space-y-1">
-                <label className={groupFieldClass}>Branch label (optional)<input maxLength={60} placeholder="e.g. Lekki Campus" value={branchLabel} onChange={(event) => { setBranchLabel(event.target.value); invalidateIntent(); }} className={workspaceInputClass} /></label>
-                <p className={groupHintClass}>Shown in the branch switcher.</p>
-              </div>
-              <div className="space-y-1">
-                <label className={groupFieldClass}>Branch slug<input required maxLength={80} pattern={groupSlugPattern} autoCapitalize="none" spellCheck={false} value={slug} onChange={(event) => { setCustomSlug(event.target.value); invalidateIntent(); }} className={workspaceInputClass} /></label>
-                <p className={groupHintClass}>Suggested from the school name and label. Use lowercase letters, numbers and hyphens.</p>
-              </div>
+              <PlatformPrivateFields label="branch name, label and slug fields">
+                <label className={groupFieldClass}>School name<input required maxLength={120} value={name} onChange={(event) => { setName(event.target.value); invalidateIntent(); }} className={workspaceInputClass} /></label>
+                <div className="space-y-1">
+                  <label className={groupFieldClass}>Branch label (optional)<input maxLength={60} placeholder="e.g. Lekki Campus" value={branchLabel} onChange={(event) => { setBranchLabel(event.target.value); invalidateIntent(); }} className={workspaceInputClass} /></label>
+                  <p className={groupHintClass}>Shown in the branch switcher.</p>
+                </div>
+                <div className="space-y-1">
+                  <label className={groupFieldClass}>Branch slug<input required maxLength={80} pattern={groupSlugPattern} autoCapitalize="none" spellCheck={false} value={slug} onChange={(event) => { setCustomSlug(event.target.value); invalidateIntent(); }} className={workspaceInputClass} /></label>
+                  <p className={groupHintClass}>Suggested from the school name and label. Use lowercase letters, numbers and hyphens.</p>
+                </div>
+              </PlatformPrivateFields>
             </fieldset>
             <BranchInitialAccessFields overview={overview} access={access} onChange={(next) => { setAccess(next); invalidateIntent(); }} />
           </>

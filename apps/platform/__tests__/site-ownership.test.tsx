@@ -1,8 +1,10 @@
 import {beforeEach, expect, it, vi} from "vitest";
-import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
+import {fireEvent, screen, waitFor, within} from "@testing-library/react";
+import {render} from "./render-with-privacy";
 import {getFunctionName, type FunctionReference} from "convex/server";
 import SchoolSiteOperationsPage from "../app/schools/[schoolId]/site/page";
 import SchoolsListPage from "../app/schools/page";
+import {StreamPrivacyToggle} from "../lib/StreamPrivacy";
 const mocks = vi.hoisted(() => ({read:vi.fn(),adopt:vi.fn(),check:vi.fn(),provider:vi.fn(),schools:vi.fn()}));
 vi.mock("@/convex-runtime", () => ({isConvexConfigured: () => true}));
 vi.mock("next/navigation",() => ({useParams:() => ({schoolId:"schoolSynthetic01"})}));
@@ -113,7 +115,7 @@ it("combines Schools filters and returns to the same search after reviewing a do
   expect(desktop.closest("td")).toHaveTextContent("Juniper Steps");
   expect(mocks.read).not.toHaveBeenCalled();
   fireEvent.click(phone);
-  const drawer = within(screen.getByRole("dialog", { name: "Juniper Steps · Site & domains" }));
+  const drawer = within(screen.getByRole("dialog", { name: "Site & domains", description: "Juniper Steps" }));
   expect(await drawer.findByText("Draft")).toBeVisible();
   expect(drawer.getByText("Awaiting verification")).toBeVisible();
   expect(drawer.getByText(/saving school details in Admin does not update the public site/i)).toBeVisible();
@@ -129,4 +131,35 @@ it("combines Schools filters and returns to the same search after reviewing a do
   expect(search).toHaveValue("juniper");
   expect(status).toHaveValue("active");
   expect(phone).toHaveFocus();
+});
+
+it("masks identity in both Schools layouts and the action sheet without blocking branch label editing", () => {
+  const school = { _id: "schoolSynthetic01", name: "Private Academy", slug: "private-academy", branchLabel: "West Campus", status: "active", adminName: "Ada Example", adminEmail: "ada@example.test", currentStudentCount: 832, features: {}, createdAt: 0 };
+  mocks.schools.mockReturnValue([school]);
+  render(<><StreamPrivacyToggle /><SchoolsListPage /></>);
+  try {
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions for Private Academy, West Campus" })[1]);
+    const actions = within(screen.getByRole("dialog", { name: "School actions" }));
+    fireEvent.click(actions.getByRole("button", { name: school.adminEmail }));
+    expect(actions.getByRole("button", { name: "Reveal hidden email" })).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(school.adminEmail);
+    expect(actions.getByRole("button", { name: school.adminName })).toBeVisible();
+    fireEvent.click(actions.getByRole("button", { name: "Close" }));
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search schools" }), { target: { value: school.name } });
+    fireEvent.click(screen.getByRole("button", { name: "Stream privacy" }));
+    for (const value of [school.name, school.slug, school.branchLabel, school.adminName, school.adminEmail]) {
+      expect(document.body.innerHTML).not.toContain(value);
+    }
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions" })[1]);
+    const maskedActions = within(screen.getByRole("dialog", { name: "School actions" }));
+    expect(maskedActions.getByRole("button", { name: "Reveal hidden email" })).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(school.adminName);
+    expect(document.body.innerHTML).not.toContain(school.adminEmail);
+    fireEvent.click(maskedActions.getByRole("button", { name: "Edit branch label" }));
+    const drawer = within(screen.getByRole("dialog", { name: "Edit branch label" }));
+    expect(drawer.getByRole("button", { name: "Reveal hidden name" })).toBeVisible();
+    expect(drawer.getByRole("button", { name: "Show branch label field" })).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(school.branchLabel);
+  } finally { localStorage.removeItem("melo.platform.streamPrivacy"); }
 });

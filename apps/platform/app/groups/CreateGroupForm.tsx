@@ -6,11 +6,13 @@ import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/reac
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBranchName } from "@school/shared";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { PageHeader, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { GroupError, groupEyebrow, groupFieldClass, groupHintClass, groupNoteClass, groups, groupSlugPattern, suggestSlug } from "./group-ui";
 
 export default function CreateGroupForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: (id: Id<"schoolGroups">) => void }) {
+  const { enabled } = useStreamPrivacy();
   const [name, setName] = useState("");
   const [customSlug, setCustomSlug] = useState<string>();
   const [schoolSelection, setSchoolSelection] = useState("");
@@ -50,10 +52,10 @@ export default function CreateGroupForm({ onCancel, onCreated }: { onCancel: () 
           }
         }}>
           <fieldset disabled={!!pending} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <PlatformPrivateFields label="group name and slug fields"><div className="grid gap-3 sm:grid-cols-2">
               <label className={groupFieldClass}>Group name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className={workspaceInputClass} /></label>
               <label className={groupFieldClass}>Group slug<input required pattern={groupSlugPattern} maxLength={80} value={slug} onChange={(event) => setCustomSlug(event.target.value)} className={workspaceInputClass} /></label>
-            </div>
+            </div></PlatformPrivateFields>
             <label className={groupFieldClass}>Headquarters campus
               <select required value={headquarters?.schoolId ?? ""} onChange={(event) => {
                 setSchoolSelection(event.target.value);
@@ -62,9 +64,10 @@ export default function CreateGroupForm({ onCancel, onCreated }: { onCancel: () 
                 setError("");
               }} className={workspaceInputClass}>
                 <option value="">{schools.status === "LoadingFirstPage" ? "Loading schools…" : "Select an active standalone school"}</option>
-                {eligibleSchools.map((school) => <option key={school.schoolId} value={school.schoolId}>{formatBranchName(school)} ({school.slug})</option>)}
+                {eligibleSchools.map((school, index) => <option key={school.schoolId} value={school.schoolId}>{enabled ? `School ${index + 1}` : `${formatBranchName(school)} (${school.slug})`}</option>)}
               </select>
             </label>
+            {enabled && headquarters && <p className={groupHintClass}><PlatformRedactable id={`${headquarters.schoolId}:group-hq-review`} kind="name" value={`${formatBranchName(headquarters)} (${headquarters.slug})`} /></p>}
             {schools.status === "CanLoadMore" && <button type="button" className={workspaceControlClass} onClick={() => schools.loadMore(50)}>Load more schools</button>}
             {schools.status === "LoadingMore" && <p role="status" className={groupHintClass}>Loading more schools…</p>}
             {schools.status === "Exhausted" && eligibleSchools.length === 0 && <p className={groupHintClass}>No active standalone schools are available.</p>}
@@ -77,9 +80,10 @@ export default function CreateGroupForm({ onCancel, onCreated }: { onCancel: () 
                     setError("");
                   }} className={workspaceInputClass}>
                     <option value="">{candidates === undefined ? "Loading eligible administrators…" : "Select an administrator"}</option>
-                    {candidates?.map((candidate) => <option key={candidate.userId} value={candidate.userId}>{candidate.name}</option>)}
+                    {candidates?.map((candidate, index) => <option key={candidate.userId} value={candidate.userId}>{enabled ? `Administrator ${index + 1}` : candidate.name}</option>)}
                   </select>
                 </label>
+                {enabled && chosenCandidate && <p className={groupHintClass}><PlatformRedactable id={`${chosenCandidate.userId}:group-proprietor-choice`} kind="name" value={chosenCandidate.name} /></p>}
                 {candidates?.length === 0 && <p className={groupHintClass}>No active administrator. <Link className="font-semibold text-ui-accent-fg underline" href={`/schools/${headquarters.schoolId}/assign-admin`}>Assign an administrator</Link> first.</p>}
                 {chosenCandidate && !proprietorPersonId && (
                   <div className={groupNoteClass}>

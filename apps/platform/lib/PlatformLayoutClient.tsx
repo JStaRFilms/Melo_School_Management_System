@@ -11,6 +11,7 @@ import { ConnectionIndicator, ThemeToggle, useThemePreference, WorkspaceDialog, 
 import { useAuth } from "@/AuthProvider";
 import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformRedactable, StreamPrivacyToggle } from "@/StreamPrivacy";
 
 const destinations = [
   { href: "/schools", label: "Schools", icon: School },
@@ -58,7 +59,7 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
     </div>;
   }
 
-  const userLabel = session?.user?.name ?? session?.user?.email ?? "Super Admin";
+  const userLabel = session?.user?.name || session?.user?.email;
   const closeMenu = () => { setMenu(undefined); setConfirmSignOut(false); };
   const links = (inMenu: boolean) => destinations.map(({ href, label, icon: Icon }) => {
     const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -80,14 +81,15 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
           <Image src="/melo-favicon.png" width={36} height={36} alt="" className="size-8 shrink-0 rounded-full lg:size-9" />
           <div className="min-w-0"><p className="text-sm font-extrabold">Melo Platform</p><p className="text-xs font-semibold text-ui-fg-muted">Super Admin</p></div>
         </div>
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Platform navigation">{links(false)}</nav>
+        <nav className="hidden items-center gap-1 xl:flex" aria-label="Platform navigation">{links(false)}</nav>
         <div className="flex shrink-0 items-center gap-2">
           {configured && <PlatformConnection />}
-          <div className="hidden items-center gap-2 lg:flex">
+          <div className="hidden items-center gap-2 xl:flex">
             <ThemeToggle preference={preference} onChange={onChange} label="Appearance" />
+            <StreamPrivacyToggle />
             <button type="button" className={workspaceControlClass} aria-haspopup="dialog" aria-expanded={openMenu === "account"} onClick={() => setMenu({ path: pathname, kind: "account" })}>Account</button>
           </div>
-          <button className={`${workspaceControlClass} shrink-0 lg:hidden`} type="button" aria-haspopup="dialog" aria-expanded={openMenu === "platform"} onClick={() => setMenu({ path: pathname, kind: "platform" })}><Menu className="size-4" aria-hidden="true" /> Platform menu</button>
+          <button className={`${workspaceControlClass} shrink-0 xl:hidden`} type="button" aria-haspopup="dialog" aria-expanded={openMenu === "platform"} onClick={() => setMenu({ path: pathname, kind: "platform" })}><Menu className="size-4" aria-hidden="true" /> Platform menu</button>
         </div>
       </div>
     </header>
@@ -111,8 +113,13 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
         <WorkspacePanel title={openMenu === "platform" ? "Account" : "Your account"} compact>
           <div className="grid gap-3 px-3 pb-3">
             <Link href="/schools/create" className={workspaceControlClass} onClick={closeMenu}><Plus className="size-4" aria-hidden="true" /> New school</Link>
-            <p className="text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{userLabel}</p>
-            {openMenu === "platform" && <ThemeToggle label="Change appearance" preference={preference} onChange={onChange} placement="above-start" />}
+            <p className="text-sm text-ui-fg-muted [overflow-wrap:anywhere]">
+              {userLabel ? <PlatformRedactable id="platform-account" kind={userLabel.includes("@") ? "email" : "name"} value={userLabel} /> : "Super Admin"}
+            </p>
+            {openMenu === "platform" && <div className="flex flex-wrap gap-2">
+              <ThemeToggle label="Change appearance" preference={preference} onChange={onChange} placement="above-start" />
+              <StreamPrivacyToggle />
+            </div>}
             <div className="flex flex-wrap gap-2">{accountActions}</div>
           </div>
         </WorkspacePanel>

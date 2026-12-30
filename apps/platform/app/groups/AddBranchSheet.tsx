@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import { formatBranchName } from "@school/shared";
+import { PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import CreateBranchSheet from "./CreateBranchSheet";
@@ -16,7 +17,7 @@ export default function AddBranchSheet({ overview, onClose }: Props) {
   if (mode === "create") return <CreateBranchSheet overview={overview} onClose={onClose} onBack={onBack} />;
   if (mode === "link") return <LinkBranchSheet overview={overview} onClose={onClose} onBack={onBack} />;
   return (
-    <WorkspaceDialog title="Add branch" description={overview.group.name} placement="right" wide scrollBody onClose={onClose}>
+    <WorkspaceDialog title="Add branch" description={<PlatformRedactable id={`${overview.group._id}:choose-add-branch`} kind="name" value={overview.group.name} />} placement="right" wide scrollBody onClose={onClose}>
       <div className="space-y-2">
         <button type="button" className={`${workspaceControlClass} w-full px-3 py-2.5 text-left`} onClick={() => setMode("create")}>
           <span className="w-full">
@@ -37,6 +38,7 @@ export default function AddBranchSheet({ overview, onClose }: Props) {
 
 function LinkBranchSheet({ overview, onClose, onBack }: Props & { onBack: () => void }) {
   const schools = usePaginatedQuery(groups.listLinkableSchools, {}, { initialNumItems: 50 });
+  const { enabled } = useStreamPrivacy();
   const [schoolId, setSchoolId] = useState("");
   const [review, setReview] = useState<LinkableSchool>();
   const [confirmation, setConfirmation] = useState("");
@@ -47,7 +49,7 @@ function LinkBranchSheet({ overview, onClose, onBack }: Props & { onBack: () => 
   const selected = eligible.find((school) => school.schoolId === schoolId);
 
   return (
-    <WorkspaceDialog title={review ? "Review existing school link" : "Link existing school"} description={overview.group.name} placement="right" wide scrollBody onClose={onClose} closeDisabled={pending}>
+    <WorkspaceDialog title={review ? "Review existing school link" : "Link existing school"} description={<PlatformRedactable id={`${overview.group._id}:link-branch`} kind="name" value={overview.group.name} />} placement="right" wide scrollBody onClose={onClose} closeDisabled={pending}>
       <form className="space-y-3" onSubmit={async (event) => {
         event.preventDefault();
         if (!review) {
@@ -68,13 +70,17 @@ function LinkBranchSheet({ overview, onClose, onBack }: Props & { onBack: () => 
         }
       }}>
         {review ? (
-          <WorkspaceDetail title="School to link" rows={[["School", formatBranchName(review)], ["Slug", review.slug], ["Group", overview.group.name]]} />
+          <WorkspaceDetail title="School to link" rows={[
+            ["School", <PlatformRedactable id={`${review.schoolId}:link-branch-name`} kind="name" value={formatBranchName(review)} />],
+            ["Slug", <PlatformRedactable id={`${review.schoolId}:link-branch-slug`} kind="name" value={review.slug} />],
+            ["Group", <PlatformRedactable id={`${overview.group._id}:link-branch-group`} kind="name" value={overview.group.name} />],
+          ]} />
         ) : (
           <>
             <label className={groupFieldClass}>School to link
               <select required value={selected?.schoolId ?? ""} onChange={(event) => setSchoolId(event.target.value)} className={workspaceInputClass}>
                 <option value="">{schools.status === "LoadingFirstPage" ? "Loading schools…" : "Select an active standalone school"}</option>
-                {eligible.map((school) => <option key={school.schoolId} value={school.schoolId}>{formatBranchName(school)} ({school.slug})</option>)}
+                {eligible.map((school, index) => <option key={school.schoolId} value={school.schoolId}>{enabled ? `School ${index + 1}` : `${formatBranchName(school)} (${school.slug})`}</option>)}
               </select>
             </label>
             {schools.status === "CanLoadMore" && <button type="button" className={workspaceControlClass} onClick={() => schools.loadMore(50)}>Load more schools</button>}

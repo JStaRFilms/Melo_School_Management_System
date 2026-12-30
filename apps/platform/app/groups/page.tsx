@@ -6,6 +6,7 @@ import { usePaginatedQuery, useQueries } from "convex/react";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
+import { PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { formatBranchName } from "@school/shared";
 import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
@@ -39,6 +40,7 @@ export default function GroupsPage() {
 }
 
 function GroupWorkbench() {
+  const { isRedacted } = useStreamPrivacy();
   const directory = usePaginatedQuery(groups.listGroups, {}, { initialNumItems: 25 });
   const [view, setView] = useState<View>({ kind: "directory" });
   const goBack = () => setView({ kind: "directory" });
@@ -62,12 +64,12 @@ function GroupWorkbench() {
                       {directory.results.map((group) => (
                         <tr key={group._id} className={rowClass} role="row">
                           <td role="cell">
-                            <p className="font-semibold">{group.name}</p>
-                            <p className="break-all text-xs text-ui-fg-muted">{group.status === "archived" ? "No active group campuses" : group.slug}</p>
+                            <p className="font-semibold"><PlatformRedactable id={`${group._id}:group-list`} kind="name" value={group.name} /></p>
+                            <p className="break-all text-xs text-ui-fg-muted">{group.status === "archived" ? "No active group campuses" : <PlatformRedactable id={`${group._id}:group-list-slug`} kind="name" value={group.slug} />}</p>
                           </td>
                           <td role="cell"><RecordStatus status={group.status} /></td>
                           <td role="cell">
-                            {group.status === "active" && <button type="button" aria-label={`Open group: ${group.name}`} className={workspaceControlClass} onClick={() => openGroup(group._id)}>Open group</button>}
+                            {group.status === "active" && <button type="button" aria-label={isRedacted(`name:${group._id}:group-list`, group.name) ? undefined : `Open group: ${group.name}`} className={workspaceControlClass} onClick={() => openGroup(group._id)}>Open group</button>}
                           </td>
                         </tr>
                       ))}
@@ -110,7 +112,8 @@ function GroupWorkspace({ groupId, onArchived }: { groupId: Id<"schoolGroups">; 
   const { group, branches, proprietor } = overview;
   return (
     <>
-      <PageHeader tone="first-bell" eyebrow={groupEyebrow} title={group.name} description={`Group proprietor: ${proprietor?.name ?? "Unavailable"}`} className="sm:items-end"
+      <PageHeader tone="first-bell" eyebrow={groupEyebrow} title={<PlatformRedactable id={`${group._id}:group-details`} kind="name" value={group.name} />}
+        description={<>Group proprietor: {proprietor?.name ? <PlatformRedactable id={`${group._id}:group-proprietor`} kind="name" value={proprietor.name} /> : "Unavailable"}</>} className="sm:items-end"
         actions={<button type="button" className={workspacePrimaryClass} onClick={() => setAdding(true)}>Add branch</button>} />
       <div role="group" aria-label="Group workspace" className="flex border-b border-ui-border">
         {(["campuses", "access"] as const).map((item) => (
@@ -132,8 +135,8 @@ function GroupWorkspace({ groupId, onArchived }: { groupId: Id<"schoolGroups">; 
                   {[...branches].sort((a, b) => Number(b.isHeadquarters) - Number(a.isHeadquarters)).map((campus) => (
                     <tr key={campus.schoolId} className={rowClass} role="row">
                       <td role="cell">
-                        <p className="font-semibold">{campus.branchLabel?.trim() || formatBranchName(campus, branches)}</p>
-                        <p className="break-all text-xs text-ui-fg-muted">{campus.slug}</p>
+                        <p className="font-semibold"><PlatformRedactable id={`${campus.schoolId}:group-campus`} kind="name" value={campus.branchLabel?.trim() || formatBranchName(campus, branches)} /></p>
+                        <p className="break-all text-xs text-ui-fg-muted"><PlatformRedactable id={`${campus.schoolId}:group-campus-slug`} kind="name" value={campus.slug} /></p>
                       </td>
                       <td role="cell"><StatusBadge label={campus.isHeadquarters ? "Headquarters" : "Branch"} tone={campus.isHeadquarters ? "info" : "neutral"} /></td>
                       <td role="cell"><RecordStatus status={campus.status} /></td>

@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useCallback, useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { Eye, EyeOff, Loader2, Check } from "lucide-react";
@@ -67,7 +69,7 @@ export function ResetSchoolAdminPasswordModal({
       } as never);
 
       appToast.success("Password reset successfully", {
-        description: `Admin password for ${school.adminEmail ?? school.name} has been updated.`,
+        description: "The administrator can sign in with the new password.",
       });
       resetForm();
       onClose();
@@ -85,7 +87,7 @@ export function ResetSchoolAdminPasswordModal({
       labelledBy="reset-school-admin-password-title"
       describedBy="reset-school-admin-password-description"
       title="Reset School Admin Password"
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:password-dialog`} kind="name" value={school.name} />}
       closeLabel="Close reset password dialog"
       dismissDisabled={isSubmitting}
       onClose={() => {
@@ -132,8 +134,8 @@ export function ResetSchoolAdminPasswordModal({
         <div className="space-y-4">
           <div className="rounded-xl bg-ui-surface-subtle p-3.5 border border-ui-border space-y-1">
             <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Target Admin Account</div>
-            <div className="text-sm font-bold text-ui-fg">{school.adminName || "Assigned Administrator"}</div>
-            <div className="text-xs text-ui-fg-muted font-mono">{school.adminEmail || "No email on file"}</div>
+            <div className="text-sm font-bold text-ui-fg">{school.adminName ? <PlatformRedactable id={`${school._id}:password-dialog-admin`} kind="name" value={school.adminName} /> : "Assigned Administrator"}</div>
+            <div className="text-xs text-ui-fg-muted font-mono">{school.adminEmail ? <PlatformRedactable id={`${school._id}:password-dialog-admin`} kind="email" value={school.adminEmail} /> : "No email on file"}</div>
           </div>
 
           <div className="space-y-1.5">

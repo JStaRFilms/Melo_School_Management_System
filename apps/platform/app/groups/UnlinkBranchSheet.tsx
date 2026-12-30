@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useConvex, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatBranchName } from "@school/shared";
+import { PlatformRedactable } from "@/StreamPrivacy";
 import { getErrorMessage } from "@school/shared/toast";
 import { MetricCard, StatusBadge, WorkspaceDialog, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { GroupError, SlugConfirmation, groupDangerClass, groupFieldClass, groupHintClass, groupNoteClass, groups, type Campus, type GroupOverview } from "./group-ui";
@@ -54,7 +55,7 @@ export default function UnlinkBranchSheet({ campus, overview, onClose, onUnlinke
   }
 
   return (
-    <WorkspaceDialog title={title} description={formatBranchName(campus, overview.branches)} placement="right" wide scrollBody onClose={onClose} closeDisabled={pending}>
+    <WorkspaceDialog title={title} description={<PlatformRedactable id={`${schoolId}:unlink-campus`} kind="name" value={formatBranchName(campus, overview.branches)} />} placement="right" wide scrollBody onClose={onClose} closeDisabled={pending}>
       <form className="space-y-3" onSubmit={async (event) => {
         event.preventDefault();
         if (pending || !preview || !canConfirm) return;
@@ -81,7 +82,7 @@ export default function UnlinkBranchSheet({ campus, overview, onClose, onUnlinke
             {preview.isHeadquarters && preview.remainingBranchCount > 0 && (
               <div className={groupNoteClass}>
                 <h3 className="font-bold">Other campuses</h3>
-                <ul className="list-disc pl-5">{overview.branches.filter((branch) => branch.schoolId !== schoolId).map((branch) => <li key={branch.schoolId}>{formatBranchName(branch, overview.branches)}</li>)}</ul>
+                <ul className="list-disc pl-5">{overview.branches.filter((branch) => branch.schoolId !== schoolId).map((branch) => <li key={branch.schoolId}><PlatformRedactable id={`${branch.schoolId}:unlink-other-campus`} kind="name" value={formatBranchName(branch, overview.branches)} /></li>)}</ul>
               </div>
             )}
           </>
@@ -95,11 +96,11 @@ export default function UnlinkBranchSheet({ campus, overview, onClose, onUnlinke
             <section aria-label="Impact summary" className="space-y-3 rounded-lg border border-ui-border p-3 text-sm">
               <h3 className="text-base font-bold">Impact summary</h3>
               <div className="grid grid-cols-2 gap-2">
-                <MetricCard compact label="Remaining branches" value={preview.remainingBranchCount} />
-                <MetricCard compact label="Staff at multiple branches" value={preview.multiBranchStaffCount} />
+                <MetricCard compact label="Remaining branches" value={preview.remainingBranchCount.toLocaleString()} />
+                <MetricCard compact label="Staff at multiple branches" value={preview.multiBranchStaffCount.toLocaleString()} />
               </div>
               <ul className="list-disc space-y-1 pl-5">
-                <li>This campus is removed from {preview.groupName}. The {willArchive ? "group will be archived because this is the last campus" : "group will remain active"}.</li>
+                <li>This campus is removed from <PlatformRedactable id={`${groupId}:unlink-group`} kind="name" value={preview.groupName} />. The {willArchive ? "group will be archived because this is the last campus" : "group will remain active"}.</li>
                 <li>{preview.clearsGroupInheritance ? "This campus stops inheriting group defaults." : "No inherited group overrides were found on this campus."}</li>
                 <li>Access based on group membership ends. Explicit local school access stays in place.</li>
               </ul>

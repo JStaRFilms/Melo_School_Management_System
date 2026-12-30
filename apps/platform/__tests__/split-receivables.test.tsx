@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { render } from "./render-with-privacy";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -217,8 +218,8 @@ it("shows per-school modes and distinguishes zero from unavailable without a fle
   ] });
   const select = vi.fn();
   render(<RecentSchoolBalances onSelectSchool={select} />);
-  expect(screen.getByRole("button", { name: /Test school.*Term 1.*Test.*Unavailable/ })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /Live school.*Session.*Live.*₦0.00/ }));
+  expect(screen.getByRole("button", { name: "Open school balance", description: /Test school.*Term 1.*Test.*Unavailable/ })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open school balance", description: /Live school.*Session.*Live.*₦0.00/ }));
   expect(select.mock.calls).toEqual([[{ schoolId: "live", name: "Live school", status: "active" }]]);
   expect(screen.queryByText("₦900,000.00")).not.toBeInTheDocument();
 });
