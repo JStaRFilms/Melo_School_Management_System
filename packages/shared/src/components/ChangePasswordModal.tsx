@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { Lock, Eye, EyeOff, X, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
 export interface ChangePasswordModalProps {
   isOpen: boolean;
+  tone?: "default" | "first-bell";
   onClose: () => void;
   /**
    * Async handler to execute password change against Better Auth or API.
@@ -19,6 +21,7 @@ export interface ChangePasswordModalProps {
 
 export function ChangePasswordModal({
   isOpen,
+  tone = "default",
   onClose,
   onChangePassword,
 }: ChangePasswordModalProps) {
@@ -33,7 +36,10 @@ export function ChangePasswordModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const fieldId = useId();
   if (!isOpen) return null;
+
+  const firstBell = tone === "first-bell";
 
   const resetForm = () => {
     setCurrentPassword("");
@@ -104,6 +110,136 @@ export function ChangePasswordModal({
     }
   };
 
+  const inputClass = firstBell ? `${workspaceInputClass} max-sm:text-base` : "w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent disabled:bg-slate-50 disabled:text-slate-400 transition";
+  const labelClass = `mb-1.5 block font-bold ${firstBell ? "text-sm text-ui-fg" : "text-xs text-slate-700"}`;
+  const revealClass = `absolute right-2 top-1/2 -translate-y-1/2 p-1 ${firstBell ? "grid size-9 place-items-center rounded text-ui-fg-muted hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg" : "text-slate-400 hover:text-slate-600"}`;
+
+  const form = (
+    <form onSubmit={handleSubmit} className={firstBell ? "space-y-4" : "p-6 space-y-4"}>
+      {errorMessage && (
+        <div role="alert" className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs ${firstBell ? "border-status-error-border bg-status-error-bg text-status-error-fg" : "text-rose-700 bg-rose-50 border-rose-200"}`}>
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
+
+      {successMessage && (
+        <div role="status" className={`flex items-center gap-2.5 rounded-xl border p-3 text-xs ${firstBell ? "border-status-success-border bg-status-success-bg text-status-success-fg" : "text-emerald-700 bg-emerald-50 border-emerald-200"}`}>
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span className="font-semibold">{successMessage}</span>
+        </div>
+      )}
+
+      <div>
+        <label htmlFor={`${fieldId}-current`} className={labelClass}>
+          Current Password
+        </label>
+        <div className="relative">
+          <input
+            id={`${fieldId}-current`}
+            type={showCurrent ? "text" : "password"}
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Enter current password"
+            disabled={isLoading || Boolean(successMessage)}
+            autoComplete="current-password"
+            className={`${inputClass} pr-12`}
+          />
+          <button
+            type="button"
+            onClick={() => setShowCurrent(!showCurrent)}
+            aria-label={showCurrent ? "Hide current password" : "Show current password"}
+            className={revealClass}
+          >
+            {showCurrent ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label htmlFor={`${fieldId}-new`} className={labelClass}>
+          New Password
+        </label>
+        <div className="relative">
+          <input
+            id={`${fieldId}-new`}
+            type={showNew ? "text" : "password"}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            disabled={isLoading || Boolean(successMessage)}
+            autoComplete="new-password"
+            className={`${inputClass} pr-12`}
+          />
+          <button
+            type="button"
+            onClick={() => setShowNew(!showNew)}
+            aria-label={showNew ? "Hide new password" : "Show new password"}
+            className={revealClass}
+          >
+            {showNew ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label htmlFor={`${fieldId}-confirm`} className={labelClass}>
+          Confirm New Password
+        </label>
+        <input
+          id={`${fieldId}-confirm`}
+          type="password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          placeholder="Confirm new password"
+          disabled={isLoading || Boolean(successMessage)}
+          autoComplete="new-password"
+          className={inputClass}
+        />
+      </div>
+
+      <div className="flex items-center gap-2 pt-1">
+        <input
+          type="checkbox"
+          id={`${fieldId}-revoke`}
+          checked={revokeOtherSessions}
+          onChange={(e) => setRevokeOtherSessions(e.target.checked)}
+          disabled={isLoading || Boolean(successMessage)}
+          className={`size-4 shrink-0 cursor-pointer ${firstBell ? "accent-ui-accent focus-visible:outline-ui-accent-fg" : "rounded border-slate-300 text-slate-900 focus:ring-slate-900"}`}
+        />
+        <label htmlFor={`${fieldId}-revoke`} className={`cursor-pointer ${firstBell ? "text-sm text-ui-fg-muted" : "text-[11px] text-slate-500"}`}>
+          Sign out of other devices and browser sessions
+        </label>
+      </div>
+
+      {/* Footer Buttons */}
+      <div className={`mt-2 flex items-center justify-end gap-2 border-t pt-3 ${firstBell ? "border-ui-border" : "border-slate-100"}`}>
+        <button
+          type="button"
+          onClick={handleClose}
+          disabled={isLoading}
+          className={firstBell ? workspaceControlClass : "px-3.5 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50"}
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={isLoading || Boolean(successMessage)}
+          className={firstBell ? workspacePrimaryClass : "flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors disabled:opacity-50 shadow-sm"}
+        >
+          {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          {isLoading ? "Updating..." : "Update Password"}
+        </button>
+      </div>
+    </form>
+  );
+
+  if (firstBell) {
+    return <WorkspaceDialog title="Change password" onClose={handleClose} closeDisabled={isLoading} placement="right" scrollBody dismissOnBackdrop>
+      {form}
+    </WorkspaceDialog>;
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm animate-in fade-in duration-200"
@@ -134,121 +270,7 @@ export function ChangePasswordModal({
           </button>
         </div>
 
-        {/* Content / Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {errorMessage && (
-            <div className="flex items-start gap-2.5 p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-500" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="flex items-center gap-2.5 p-3 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
-              <span className="font-semibold">{successMessage}</span>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Current Password
-            </label>
-            <div className="relative">
-              <input
-                type={showCurrent ? "text" : "password"}
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Enter current password"
-                disabled={isLoading || Boolean(successMessage)}
-                autoComplete="current-password"
-                className="w-full px-3 py-2 pr-10 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent disabled:bg-slate-50 disabled:text-slate-400 transition"
-              />
-              <button
-                type="button"
-                onClick={() => setShowCurrent(!showCurrent)}
-                tabIndex={-1}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-              >
-                {showCurrent ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              New Password
-            </label>
-            <div className="relative">
-              <input
-                type={showNew ? "text" : "password"}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                disabled={isLoading || Boolean(successMessage)}
-                autoComplete="new-password"
-                className="w-full px-3 py-2 pr-10 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent disabled:bg-slate-50 disabled:text-slate-400 transition"
-              />
-              <button
-                type="button"
-                onClick={() => setShowNew(!showNew)}
-                tabIndex={-1}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-              >
-                {showNew ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Confirm New Password
-            </label>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Confirm new password"
-              disabled={isLoading || Boolean(successMessage)}
-              autoComplete="new-password"
-              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent disabled:bg-slate-50 disabled:text-slate-400 transition"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="checkbox"
-              id="revokeSessions"
-              checked={revokeOtherSessions}
-              onChange={(e) => setRevokeOtherSessions(e.target.checked)}
-              disabled={isLoading || Boolean(successMessage)}
-              className="rounded border-slate-300 text-slate-900 focus:ring-slate-900 h-3.5 w-3.5 cursor-pointer"
-            />
-            <label htmlFor="revokeSessions" className="text-[11px] text-slate-500 cursor-pointer select-none">
-              Sign out of other devices and browser sessions
-            </label>
-          </div>
-
-          {/* Footer Buttons */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 mt-2">
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={isLoading}
-              className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isLoading || Boolean(successMessage)}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors disabled:opacity-50 shadow-sm"
-            >
-              {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {isLoading ? "Updating..." : "Update Password"}
-            </button>
-          </div>
-        </form>
+        {form}
       </div>
     </div>
   );

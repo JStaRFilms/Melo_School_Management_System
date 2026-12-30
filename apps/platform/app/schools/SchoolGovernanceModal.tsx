@@ -69,7 +69,7 @@ export function SchoolGovernanceModal({ school, onClose }: {
   }
 
   return (
-    <PlatformSheet title="Owner & Admin roles" subtitle={school.name} labelledBy="school-governance-title"
+    <PlatformSheet title="Owner & Admin roles" subtitle={school.name} labelledBy="school-governance-title" maxWidth="lg"
       onClose={onClose} dismissDisabled={busy} footer={
         <SheetFooterButtons>
           <button type="button" className={sheetSecondaryButton} disabled={busy}
@@ -118,10 +118,11 @@ export function SchoolGovernanceModal({ school, onClose }: {
                   </select>
                 </label>
                 {selected && (
-                  <div className="space-y-1 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm text-ui-fg">
+                  <section aria-label="Current role and job title" className="space-y-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm text-ui-fg">
+                    <h3 className="font-extrabold">Current role and job title</h3>
                     <p>Current role: {selected.currentAuthority ? schoolAuthorityLabels[selected.currentAuthority] : "Not assigned yet"}</p>
-                    {selected.displayTitle && <p className="text-ui-fg-muted">Current job title: {selected.displayTitle}</p>}
-                  </div>
+                    {selected.displayTitle && <p className="border-t border-ui-border pt-2">Current job title: {selected.displayTitle}</p>}
+                  </section>
                 )}
                 {!roster.staff.some(person => person.administrator) && <p className="text-xs text-ui-fg-muted">No active administrators on this page.</p>}
                 {(cursor || roster.nextCursor) && <div className="flex gap-2">

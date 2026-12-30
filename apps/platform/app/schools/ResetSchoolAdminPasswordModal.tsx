@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAction } from "convex/react";
-import { Eye, EyeOff, KeyRound, Loader2, Check } from "lucide-react";
+import { Eye, EyeOff, Loader2, Check } from "lucide-react";
+import { workspaceInputClass } from "@school/ui";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import {
   PlatformSheet,
@@ -92,11 +93,6 @@ export function ResetSchoolAdminPasswordModal({
         resetForm();
         onClose();
       }}
-      icon={
-        <div aria-hidden="true" className="rounded-xl bg-status-warning-bg p-2.5 text-status-warning-fg border border-status-warning-border">
-          <KeyRound className="h-5 w-5" />
-        </div>
-      }
       footer={
         <SheetFooterButtons>
           <button
@@ -155,7 +151,7 @@ export function ResetSchoolAdminPasswordModal({
                 autoFocus
                 aria-describedby="reset-school-admin-password-requirements"
                 disabled={isSubmitting}
-                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-3 pr-12 text-base font-mono text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50 sm:py-2.5 sm:text-sm"
+                className={`${workspaceInputClass} pr-12`}
               />
               <button
                 type="button"
@@ -163,7 +159,7 @@ export function ResetSchoolAdminPasswordModal({
                 disabled={isSubmitting}
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
-                className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ui-fg-muted hover:text-ui-fg-muted disabled:opacity-50"
+                className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded text-ui-fg-muted hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:opacity-50"
               >
                 {showPassword ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
               </button>

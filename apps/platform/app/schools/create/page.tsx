@@ -1,6 +1,8 @@
 "use client";
 
-import { Suspense, useCallback, useState } from "react";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
@@ -69,7 +71,7 @@ function CreateSchoolForm() {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(trimmedSlug)) {
       appToast.warning("Review required before creating", {
         id: "platform-create-school-error",
-        description: "Slug must be lowercase alphanumeric with hyphens (e.g. my-school).",
+        description: "Use lowercase letters, numbers and hyphens (for example, my-school).",
       });
       return;
     }
@@ -80,7 +82,7 @@ function CreateSchoolForm() {
       if (!isConvexConfigured()) {
         appToast.error("Unable to create school", {
           id: "platform-create-school-error",
-          description: "Convex is not configured. Cannot create school.",
+          description: "The school directory is not connected.",
         });
         return;
       }
@@ -101,151 +103,55 @@ function CreateSchoolForm() {
   };
 
   if (success) {
-    return (
-      <div className="max-w-lg mx-auto">
-        <div className="bg-ui-surface rounded-lg border border-ui-border p-6 text-center">
-          <div className="w-12 h-12 bg-status-success-bg rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-status-success-fg"
-            >
-              <polyline points="20,6 9,17 4,12" />
-            </svg>
-          </div>
-          <h2 className="text-lg font-bold text-ui-fg mb-1">
-            School Created
-          </h2>
-          <p className="text-sm text-ui-fg-muted">
-            Redirecting to schools list...
-          </p>
+    return <div className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Platform / Schools" title="School created" />
+      <WorkspacePanel title={name.trim()}>
+        <div className="space-y-3 p-4" role="status">
+          <StatusBadge label="Created" tone="success" />
+          <p className="text-sm text-ui-fg-muted">{slug} · Returning to the school directory…</p>
         </div>
-      </div>
-    );
+      </WorkspacePanel>
+    </div>;
   }
 
-  return (
-    <div className="max-w-lg mx-auto">
-      {/* Breadcrumb */}
-      <div className="mb-6">
-        <button
-          onClick={() => router.push("/schools")}
-          className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg-muted transition-colors uppercase tracking-wider"
-        >
-          &larr; Back to Schools
-        </button>
-      </div>
-
-      <div className="bg-ui-surface rounded-lg border border-ui-border shadow-sm">
-        <div className="p-6 border-b border-ui-border">
-          <h1 className="text-xl font-bold text-ui-fg">Create School</h1>
-          <p className="text-sm text-ui-fg-muted mt-1">
-            Add a new school tenant to the platform.
+  return <div className={workspaceContentClass}>
+    <div><Link href="/schools" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-ui-accent-fg underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+      <span aria-hidden="true">←</span> Schools
+    </Link></div>
+    <PageHeader tone="first-bell" eyebrow="Platform / Schools" title="Create school"
+      description="Set up a standalone school workspace." />
+    <p className="text-sm text-ui-fg-muted">To create a branch within an existing group, go to <Link href="/groups" className="font-bold text-ui-accent-fg underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">School groups</Link>.</p>
+    <WorkspacePanel title="School details" compact>
+      <form onSubmit={handleSubmit} className="grid gap-3 px-3 pb-3 sm:px-4 sm:pb-4">
+        <label className="grid gap-1 text-sm font-bold">
+          School name
+          <input required value={name} onChange={handleNameChange} className={`${workspaceInputClass} max-sm:text-base`} disabled={isSubmitting} />
+        </label>
+        <div className="grid gap-1">
+          <label className="grid gap-1 text-sm font-bold">
+            School slug
+            <input required value={slug} onChange={handleSlugChange} className={`${workspaceInputClass} max-sm:text-base`}
+              aria-describedby="school-slug-help" autoCapitalize="none" spellCheck={false} disabled={isSubmitting} />
+          </label>
+          <p id="school-slug-help" className="text-xs text-ui-fg-muted">
+            Suggested from the school name. The slug must be unique and cannot be changed after creation.
           </p>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* School Name */}
-          <div>
-            <label
-              htmlFor="name"
-              className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
-            >
-              School Name *
-            </label>
-            <input
-              id="name"
-              type="text"
-              value={name}
-              onChange={handleNameChange}
-              placeholder="e.g. Greenfield Academy"
-              className="editor-input"
-              disabled={isSubmitting}
-              autoFocus
-            />
-          </div>
-
-          {/* School Slug */}
-          <div>
-            <label
-              htmlFor="slug"
-              className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
-            >
-              School Slug *
-            </label>
-            <input
-              id="slug"
-              type="text"
-              value={slug}
-              onChange={handleSlugChange}
-              placeholder="e.g. greenfield-academy"
-              className="editor-input font-mono"
-              disabled={isSubmitting}
-            />
-            <p className="text-xs text-ui-fg-muted mt-1">
-              Unique URL identifier. Lowercase, alphanumeric, hyphens only.
-              Immutable after creation.
-            </p>
-          </div>
-
-          {/* Submit */}
-          <div className="flex items-center gap-3 pt-2">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex-1 py-2.5 px-4 bg-ui-accent text-ui-accent-contrast rounded-md text-sm font-bold hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-ui-accent-fg focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              {isSubmitting ? "Creating..." : "Create School"}
-            </button>
-            <button
-              type="button"
-              onClick={() => router.push("/schools")}
-              disabled={isSubmitting}
-              className="py-2.5 px-4 text-sm font-bold text-ui-fg-muted hover:bg-ui-surface-subtle rounded-md transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={workspaceControlClass} onClick={() => router.push("/schools")} disabled={isSubmitting}>Cancel</button>
+          <button type="submit" className={workspacePrimaryClass} disabled={isSubmitting}>{isSubmitting ? "Creating…" : "Create school"}</button>
+        </div>
+      </form>
+    </WorkspacePanel>
+  </div>;
 }
 
 export default function CreateSchoolPage() {
-  if (!isConvexConfigured()) {
-    return (
-      <div className="max-w-lg mx-auto">
-        <div className="bg-ui-surface rounded-lg border border-status-warning-border p-8 text-center">
-          <h2 className="text-lg font-bold text-ui-fg mb-2">
-            Convex Not Configured
-          </h2>
-          <p className="text-sm text-ui-fg-muted">
-            Set <code>NEXT_PUBLIC_CONVEX_URL</code> to enable school creation.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <Suspense
-      fallback={
-        <div className="max-w-lg mx-auto">
-          <div className="bg-ui-surface rounded-lg border border-ui-border p-8 text-center">
-            <p className="text-ui-fg-muted">Loading...</p>
-          </div>
-        </div>
-      }
-    >
-      <CreateSchoolForm />
-    </Suspense>
-  );
+  if (isConvexConfigured()) return <CreateSchoolForm />;
+  return <div className={workspaceContentClass}>
+    <PageHeader tone="first-bell" eyebrow="Platform / Schools" title="Create school" />
+    <WorkspacePanel title="School creation unavailable">
+      <p role="alert" className="p-4 text-sm text-ui-fg-muted">This workspace is not connected to the school directory.</p>
+    </WorkspacePanel>
+  </div>;
 }

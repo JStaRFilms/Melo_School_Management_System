@@ -37,7 +37,7 @@ export function BranchLabelSheet({ schoolId, name, slug, branchLabel = "", onClo
         setError(getUserFacingErrorMessage(cause, "Couldn’t save the branch label. Try again."));
       } finally { setPending(false); }
     }}>
-      <label className="block text-sm font-semibold">Branch label (optional)
+      <label className="grid gap-1 text-sm font-bold">Branch label (optional)
         <input className={workspaceInputClass} value={value} onChange={event => setValue(event.target.value)} maxLength={60} disabled={pending} />
       </label>
       <p className="text-xs text-ui-fg-muted">Leave blank to remove the label. The school name on report cards stays the same.</p>
