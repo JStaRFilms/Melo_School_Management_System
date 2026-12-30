@@ -81,6 +81,52 @@ describe("settings navigation", () => {
     compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, adminParity: "review_required" },
   };
 
+  const settingsPages = [
+    ["School Settings", "/admin/settings"],
+    ["School Website", "/admin/settings/site"],
+    ["Institutional Email", "/admin/settings/email-domains"],
+    ["Group Defaults", "/admin/settings/group-defaults"],
+    ["Admission Numbering", "/admin/settings/admission-numbering"],
+  ] as const;
+
+  it.each(settingsPages)("shows %s under Operations and marks only its link current", (label, route) => {
+    path = route;
+    access = { ...settingsAccess, effectiveCapabilities: ["settings.branding.manage", "settings.domains.manage", "enrollment.intakes.manage"] };
+    mocks.query.mockImplementation((_query, args) => args === "skip" ? undefined : {
+      ...ready.branch, features: { admissions: true },
+    });
+    render(<StaffWorkspace><p>Settings content</p></StaffWorkspace>);
+
+    const header = within(screen.getByRole("banner"));
+    expect(header.getByText("Operations")).toBeVisible();
+    expect(header.queryByText("Admissions")).not.toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    const operations = nav.getByRole("button", { name: "Operations" });
+    expect(operations).toHaveAttribute("aria-current", "true");
+    expect(nav.getByRole("button", { name: "Admissions" })).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(operations);
+    const dialog = within(screen.getByRole("dialog", { name: "Operations" }));
+    const group = within(dialog.getByRole("region", { name: "School settings" }));
+    expect(group.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(settingsPages.map(([, href]) => href));
+    for (const [pageLabel, href] of settingsPages) {
+      expect(group.getByRole("link", { name: pageLabel })).toHaveAttribute("href", href);
+    }
+    expect(dialog.getAllByRole("link", { current: "page" })).toEqual([group.getByRole("link", { name: label })]);
+  });
+
+  it("only lists Institutional Email in Operations for staff with email management alone", () => {
+    path = "/admin/settings/email-domains";
+    access = { ...settingsAccess, effectiveCapabilities: ["settings.domains.manage"] };
+    render(<StaffWorkspace><p>Email settings content</p></StaffWorkspace>);
+
+    const nav = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    fireEvent.click(nav.getByRole("button", { name: "Operations" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Operations" }));
+    const group = within(dialog.getByRole("region", { name: "School settings" }));
+    expect(group.getAllByRole("link")).toEqual([group.getByRole("link", { name: "Institutional Email" })]);
+  });
+
   it("shows only the current route to staff with email management alone", () => {
     path = "/admin/settings/email-domains";
     access = { ...settingsAccess, effectiveCapabilities: ["settings.domains.manage"] };
@@ -546,13 +592,20 @@ describe("default-school shell", () => {
     for (const [area, destinations] of [
       ["Finance", ["Collections", "Billing & Invoices", "Fee clearance policy", "Bank accounts", "Settlements"]],
       ["People", ["Students", "Teachers"]],
-      ["Operations", ["School Settings"]],
     ] as const) {
       fireEvent.click(nav.getByRole("button", { name: area }));
       const dialog = screen.getByRole("dialog", { name: area });
       for (const destination of destinations) expect(within(dialog).getByRole("link", { name: destination })).toBeVisible();
       fireEvent(dialog, new Event("cancel", { cancelable: true }));
     }
+    fireEvent.click(nav.getByRole("button", { name: "Operations" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Operations" }));
+    const group = within(dialog.getByRole("region", { name: "School settings" }));
+    expect(group.getAllByRole("link")).toEqual([
+      group.getByRole("link", { name: "School Settings" }),
+      group.getByRole("link", { name: "Institutional Email" }),
+      group.getByRole("link", { name: "Admission Numbering" }),
+    ]);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
     expect(screen.getByText("Collections content")).toBeVisible();
   });

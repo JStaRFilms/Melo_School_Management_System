@@ -44,6 +44,9 @@ import {
   History,
   School,
   Mail,
+  Globe,
+  Network,
+  Hash,
 } from "lucide-react";
 import { DraftHeaderContext } from "../drafts/WorkspaceStatus";
 import { ChangePasswordModal } from "./ChangePasswordModal";
@@ -1150,9 +1153,16 @@ function getSectionIcon(href: string) {
     case "/learning/topics":
       return <BookOpenText className="h-4 w-4 shrink-0" />;
     case "/admin/communications":
+    case "/admin/settings/email-domains":
       return <Mail className="h-4 w-4 shrink-0" />;
     case "/admin/settings":
       return <Settings className="h-4 w-4 shrink-0" />;
+    case "/admin/settings/site":
+      return <Globe className="h-4 w-4 shrink-0" />;
+    case "/admin/settings/group-defaults":
+      return <Network className="h-4 w-4 shrink-0" />;
+    case "/admin/settings/admission-numbering":
+      return <Hash className="h-4 w-4 shrink-0" />;
     case "/admin":
       return <ShieldCheck className="h-4 w-4 shrink-0" />;
     case "/academic/archived-records":
