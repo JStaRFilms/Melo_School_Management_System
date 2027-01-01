@@ -11,10 +11,13 @@ import {
 } from "@school/shared";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { api } from "@school/convex/_generated/api";
+import { useDirtyForm } from "@school/shared/drafts";
+import { useAuth } from "@/lib/AuthProvider";
 
 import { TeacherHeader } from "@/lib/components/ui/TeacherHeader";
 import { QuestionBankWorkspaceScreen } from "./components/QuestionBankWorkspaceScreen";
 import { useAiSpendReview } from "../AiSpendReview";
+import { getPlanningSourceSyncKey } from "../source-sync";
 import type {
   AssessmentBankGenerationResult,
   AssessmentBankSaveResult,
@@ -22,26 +25,6 @@ import type {
   AssessmentWorkspaceData,
 } from "./types";
 import { normalizeAssessmentSourceIds, assessmentDraftModeOptions } from "./types";
-
-function getPlanningSourceSyncKey(planningContext: ReturnType<typeof parsePlanningContextFromSearchParams>) {
-  if (!planningContext) {
-    return null;
-  }
-
-  if (planningContext.kind === "topic") {
-    return [
-      "teacher-planning-sources",
-      "topic",
-      planningContext.classId,
-      planningContext.termId,
-      planningContext.subjectId,
-      planningContext.level,
-      planningContext.topicId,
-    ].join(":");
-  }
-
-  return null;
-}
 
 function LoadingShell() {
   return (
@@ -85,12 +68,27 @@ function getQuestionBankGenerationToast(error: unknown): {
 }
 
 export default function QuestionBankPage() {
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  if (workspaceAccess?.state !== "ready" || (selectedSchoolId && selectedSchoolId !== workspaceAccess.branch.schoolId)) {
+    return <p role="status">Checking branch access…</p>;
+  }
+  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  return <QuestionBankWorkspace key={schoolId} schoolId={schoolId} actorId={workspaceAccess.compatibility.legacyUserId} />;
+}
+
+function QuestionBankWorkspace({ schoolId, actorId }: { schoolId: Id<"schools">; actorId?: string | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [draftMode, setDraftMode] = useState<AssessmentDraftMode>(parseDraftMode(searchParams.get("mode")));
   const [targetTopicLabel, setTargetTopicLabel] = useState("");
+  const [savedTopicLabel, setSavedTopicLabel] = useState("");
   const [settingsKey, setSettingsKey] = useState("");
+  const requestDeparture = useDirtyForm({
+    name: "Assessment topic",
+    isDirty: targetTopicLabel !== savedTopicLabel,
+    discard: () => setTargetTopicLabel(savedTopicLabel),
+  });
 
   const sourceIdsParam = searchParams.get("sourceIds");
   const selectedSourceIds = useMemo(
@@ -105,6 +103,7 @@ export default function QuestionBankPage() {
   const workspace = useQuery(
     "functions/academic/lessonKnowledgeAssessmentDrafts:getTeacherAssessmentBankWorkspace" as never,
     {
+      schoolId,
       draftMode,
       sourceIds: selectedSourceIds,
       planningContext:
@@ -128,7 +127,7 @@ export default function QuestionBankPage() {
     }
     return workspace?.selectedSources.map((source) => source._id) ?? [];
   }, [selectedSourceIds, workspace?.sourceIds, workspace?.selectedSources]);
-  const sourceSyncKey = useMemo(() => getPlanningSourceSyncKey(planningContext), [planningContext]);
+  const sourceSyncKey = getPlanningSourceSyncKey(schoolId, actorId ?? undefined, workspace?.planningContext ?? null);
 
   useEffect(() => {
     if (!sourceSyncKey || selectedSourceIds.length > 0) {
@@ -148,12 +147,9 @@ export default function QuestionBankPage() {
   }, [pathname, router, searchParams, selectedSourceIds.length, sourceSyncKey]);
 
   useEffect(() => {
-    if (!sourceSyncKey) {
-      return;
-    }
-
-    window.localStorage.setItem(sourceSyncKey, effectiveSourceIds.join(","));
-  }, [effectiveSourceIds, sourceSyncKey]);
+    if (!sourceSyncKey || !workspace) return;
+    window.localStorage.setItem(sourceSyncKey, workspace.selectedSources.map(source => source._id).join(","));
+  }, [workspace, sourceSyncKey]);
 
   const updateSelectedSourceIds = (nextIds: string[]) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -182,22 +178,18 @@ export default function QuestionBankPage() {
     updateSelectedSourceIds(effectiveSourceIds.filter((id) => id !== sourceId));
   };
 
-  const handleOpenLibrary = () => {
+  const handleOpenLibrary = async () => {
     const currentQuery = searchParams.toString();
     const returnTo = currentQuery ? `${pathname}?${currentQuery}` : pathname;
-    router.push(
-      buildTeacherPlanningLibraryAttachHref({
-        returnTo,
-        sourceIds: effectiveSourceIds,
-      })
-    );
+    const href = buildTeacherPlanningLibraryAttachHref({ returnTo, sourceIds: effectiveSourceIds });
+    if (await requestDeparture({ kind: "router", href })) router.push(href);
   };
 
   const effectiveTopicLabel =
     workspace?.planningContext?.kind === "topic"
       ? workspace.planningContext.topicTitle
       : workspace?.sourceContext.topicLabel ?? (targetTopicLabel.trim() || null);
-  const { reviewAfterQuote, reviewDialog } = useAiSpendReview(JSON.stringify({ draftMode, sourceIds: effectiveSourceIds, topic: effectiveTopicLabel, planningContext, settingsKey }));
+  const { reviewAfterQuote, reviewDialog } = useAiSpendReview(JSON.stringify({ draftMode, sourceIds: effectiveSourceIds, topic: effectiveTopicLabel, planningContext, settingsKey }), schoolId);
 
   useEffect(() => {
     if (planningContext?.kind === "exam_scope" && draftMode !== "exam_draft") {
@@ -206,7 +198,9 @@ export default function QuestionBankPage() {
   }, [draftMode, planningContext, updateDraftMode]);
 
   useEffect(() => {
-    setTargetTopicLabel(workspace?.sourceContext.topicLabel ?? "");
+    const label = workspace?.sourceContext.topicLabel ?? "";
+    setTargetTopicLabel(label);
+    setSavedTopicLabel(label);
   }, [workspace?.sourceContext.topicLabel, effectiveSourceIds, draftMode]);
 
   const handleSaveDraft = async (draft: {
@@ -240,6 +234,7 @@ export default function QuestionBankPage() {
 
     try {
       const result = (await saveDraft({
+        schoolId,
         bankId: workspace.draft.bankId ?? null,
         draftMode,
         title: draft.title,
@@ -257,6 +252,7 @@ export default function QuestionBankPage() {
         items: draft.items,
       } as never)) as AssessmentBankSaveResult;
 
+      setSavedTopicLabel(targetTopicLabel);
       return result;
     } catch (error) {
       const message = getErrorMessage(error, "Failed to save assessment draft.");
@@ -318,6 +314,7 @@ export default function QuestionBankPage() {
       }
 
       const request = {
+        schoolId,
         draftMode,
         sourceIds: effectiveSourceIds as Array<Id<"knowledgeMaterials">>,
         targetTopicLabel: effectiveTopicLabel ?? undefined,
@@ -333,7 +330,7 @@ export default function QuestionBankPage() {
       const attemptId = await reviewAfterQuote(
         () => quoteDraft({ ...request, idempotencyKey: crypto.randomUUID().replaceAll("-", "") }),
         draftMode.replaceAll("_", " "), effectiveSourceIds.length);
-      const result = (await generateDraftAction({ attemptId })) as AssessmentBankGenerationResult;
+      const result = (await generateDraftAction({ schoolId, attemptId })) as AssessmentBankGenerationResult;
       return result;
     } catch (error) {
       const toastMessage = getQuestionBankGenerationToast(error);

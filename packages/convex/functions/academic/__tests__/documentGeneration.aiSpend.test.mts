@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import schema from "../../../schema";
 import { captureObservability } from "../../__tests__/observabilityFixtures.fixture";
 import type { Id } from "../../../_generated/dataModel";
+import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 
 const mock = vi.hoisted(() => ({ generate: vi.fn() }));
 vi.mock("ai", async original => ({ ...await original<typeof import("ai")>(), generateObject: mock.generate }));
@@ -105,28 +106,48 @@ it("keeps a claimed hold through quote expiry and stages a slow result after the
     expect(mock.generate).toHaveBeenCalledTimes(1);
   } finally { Date.now = clock; }
 });
-it("generates an assessment with effective settings, binds profile edits and settles the saved bank", async () => {
+it("generates and settles only in the selected assessment school, even if the same teacher can use another branch", async () => {
   const f = await setup();
-  const settings = { profileId: f.assessmentProfileId, questionStyle: "balanced", totalQuestions: 1,
+  await f.t.run(async ctx => {
+    const token = "test|ai-teacher";
+    const { personId, memberships } = await seedReviewedTenantOperatorWithCapabilities(ctx, [f.otherSchoolId], token, ["academic.planning.use"], { role: "teacher" });
+    const selected = await ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", personId).eq("schoolId", f.schoolId)).unique();
+    if (!selected) throw new Error("Missing selected-school membership");
+    await ctx.db.patch(selected._id, { isDefaultBranch: false });
+    await ctx.db.patch(memberships[0].membershipId, { isDefaultBranch: true });
+  });
+  const generation = api.functions.academic.documentGeneration;
+  const spend = api.functions.academic.aiSpend;
+  const settings = { profileId: f.assessmentProfileId, questionStyle: "balanced" as const, totalQuestions: 1,
     questionMix: { multiple_choice: 0, short_answer: 1, essay: 0, true_false: 0, fill_in_the_blank: 0 }, allowTeacherOverrides: true };
-  const request = { draftMode: "practice_quiz", sourceIds: [f.sourceId], targetTopicLabel: "Algebra", effectiveGenerationSettings: settings };
+  const request = { schoolId: f.schoolId, draftMode: "practice_quiz" as const, sourceIds: [f.sourceId], targetTopicLabel: "Algebra", effectiveGenerationSettings: settings };
   mock.generate.mockResolvedValue({ object: { title: "Algebra quiz", subject: "Mathematics", level: "JSS 1", topic: "Algebra", blueprint: "One question", questions: [{ number: 1, prompt: "Solve x+2=5", answer: "3", explanation: "Subtract 2", difficulty: "easy", marks: 2, tags: ["algebra"] }], answerKeyNotes: "Check working", sourceNotes: ["Source"] }, usage: { inputTokens: 40, outputTokens: 50 }, response: { id: "assessment-response-1" } });
-  const quoted = await f.teacher.action(api.functions.academic.documentGeneration.quoteTeacherAssessmentDraft, { ...request, idempotencyKey: "assessment-001" }) as { attemptId: Id<"usageOperationAttempts">; estimate: number };
-  await f.confirm(quoted.attemptId, quoted.estimate);
-  const saved = await f.teacher.action(api.functions.academic.documentGeneration.generateTeacherAssessmentDraft, { attemptId: quoted.attemptId }) as { bankId: string; itemCount: number };
+  const quoted = await f.teacher.action(generation.quoteTeacherAssessmentDraft, { ...request, idempotencyKey: "assessment-001" });
+  const correctScope = { schoolId: f.schoolId, attemptId: quoted.attemptId };
+  const wrongScope = { ...correctScope, schoolId: f.otherSchoolId };
+  const confirmArgs = { expectedUnits: quoted.estimate, confirmation: "CONFIRM" };
+  await expect(f.teacher.query(spend.status, wrongScope)).rejects.toThrow("AI attempt unavailable");
+  await expect(f.teacher.mutation(spend.confirm, { ...wrongScope, ...confirmArgs })).rejects.toThrow("AI quote unavailable");
+  await expect(f.teacher.mutation(spend.cancel, wrongScope)).rejects.toThrow("AI quote unavailable");
+  await f.teacher.mutation(spend.confirm, { ...correctScope, ...confirmArgs });
+  await expect(f.teacher.action(generation.generateTeacherAssessmentDraft, wrongScope)).rejects.toThrow("AI attempt unavailable");
+  expect(mock.generate).not.toHaveBeenCalled();
+  const saved = await f.teacher.action(generation.generateTeacherAssessmentDraft, correctScope) as { bankId: Id<"assessmentBanks">; itemCount: number };
   expect(saved.itemCount).toBe(1);
+  expect(await f.t.run(ctx => ctx.db.get(saved.bankId))).toMatchObject({ schoolId: f.schoolId });
   expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ consumedUnits: 90, reservedUnits: 0 });
-  expect(await f.teacher.query(api.functions.academic.aiSpend.status, { attemptId: quoted.attemptId })).toMatchObject({ resultId: saved.bankId });
+  expect(await f.teacher.query(spend.status, correctScope)).toMatchObject({ resultId: saved.bankId });
+  await expect(f.teacher.action(generation.recoverTeacherGenerationDraft, wrongScope)).rejects.toThrow("Generation result unavailable");
   await expect(f.teacher.mutation(api.functions.academic.lessonKnowledgeAssessmentDrafts.saveTeacherAssessmentBankDraft,
     { attemptId: quoted.attemptId, bankId: null, draftMode: "practice_quiz", title: "Forged bank",
       sourceIds: [f.sourceId], sourceSelectionSnapshot: "forged", effectiveGenerationSettings: settings,
       subjectId: f.subjectId, level: "JSS 1", topicLabel: "Algebra",
       items: [{ questionType: "short_answer", difficulty: "easy", promptText: "Forged",
         answerText: "Forged", explanationText: "Forged", marks: 1, tags: [] }] } as never)).rejects.toThrow();
-  const second = await f.teacher.action(api.functions.academic.documentGeneration.quoteTeacherAssessmentDraft, { ...request, idempotencyKey: "assessment-002" }) as { attemptId: Id<"usageOperationAttempts">; estimate: number };
-  await f.confirm(second.attemptId, second.estimate);
+  const second = await f.teacher.action(generation.quoteTeacherAssessmentDraft, { ...request, idempotencyKey: "assessment-002" });
+  await f.teacher.mutation(spend.confirm, { schoolId: f.schoolId, attemptId: second.attemptId, expectedUnits: second.estimate, confirmation: "CONFIRM" });
   await f.t.run(ctx => ctx.db.patch(f.assessmentProfileId, { name: "Renamed profile" }));
-  await expect(f.teacher.action(api.functions.academic.documentGeneration.generateTeacherAssessmentDraft, { attemptId: second.attemptId })).rejects.toThrow("changed");
+  await expect(f.teacher.action(generation.generateTeacherAssessmentDraft, { schoolId: f.schoolId, attemptId: second.attemptId })).rejects.toThrow("changed");
   expect(mock.generate).toHaveBeenCalledTimes(1);
 });
 for (const editTiming of ["during_provider", "before_recovery"] as const) {

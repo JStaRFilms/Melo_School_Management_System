@@ -5,8 +5,8 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { buildReportCardHref, getUserFacingErrorMessage } from "@school/shared";
-import type { ReportCardSheetData } from "@school/shared";
+import { buildReportCardHref, getUserFacingErrorMessage, type ReportCardSheetData, type WorkspaceAccessSummary } from "@school/shared";
+import { useDepartureGuard } from "@school/shared/drafts";
 import { useAuth } from "@/lib/AuthProvider";
 import Link from "next/link";
 import { SignatureUpload, workspaceInputClass } from "@school/ui";
@@ -27,12 +27,6 @@ import type {
 interface LegacySelectorOption {
   _id: string;
   name: string;
-}
-
-interface BatchStudentRecord {
-  studentId: string;
-  studentName: string;
-  admissionNumber: string;
 }
 
 function normalizeLegacyOptions(
@@ -56,10 +50,21 @@ function MySignature({ schoolId }: { schoolId: Id<"schools"> }) {
 }
 
 export default function TeacherReportCardWorkbenchPage() {
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  if (workspaceAccess?.state !== "ready" || (selectedSchoolId && selectedSchoolId !== workspaceAccess.branch.schoolId)) {
+    return <p role="status">Checking branch access…</p>;
+  }
+  return <ReportCardWorkbench key={workspaceAccess.branch.schoolId} access={workspaceAccess} />;
+}
+
+function ReportCardWorkbench({ access }: { access: Extract<WorkspaceAccessSummary, { state: "ready" }> }) {
+  const schoolId = access.branch.schoolId as Id<"schools">;
+  const { requestDeparture } = useDepartureGuard();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { session } = useAuth();
+  const canEditAssessment = !access.compatibility.permissionManaged || access.effectiveCapabilities.includes("academic.assessments.enter");
+  const canLoadSubjectMatrix = !access.compatibility.permissionManaged || access.effectiveCapabilities.includes("enrollment.intakes.manage");
   const releaseKind = searchParams.get("releaseKind") === "midterm_ca" ? "midterm_ca" : "full_term";
 
   const searchParamsString = searchParams.toString();
@@ -69,43 +74,38 @@ export default function TeacherReportCardWorkbenchPage() {
   const urlStudentId = searchParams.get("studentId");
 
   const sessions = useQuery(
-    "functions/academic/teacherSelectors:getTeacherSessions" as never
-  ) as LegacySelectorOption[] | undefined;
+    api.functions.academic.teacherSelectors.getTeacherSessions, { schoolId },
+  );
   const activeTerms = useQuery(
-    "functions/academic/teacherSelectors:getTeacherActiveTerms" as never
-  ) as Array<SelectorOption & { isActive: boolean }> | undefined;
+    api.functions.academic.teacherSelectors.getTeacherActiveTerms, { schoolId },
+  );
   const classes = useQuery(
-    "functions/academic/teacherSelectors:getTeacherAssignableClasses" as never
-  ) as LegacySelectorOption[] | undefined;
+    api.functions.academic.teacherSelectors.getTeacherAssignableClasses, { schoolId },
+  );
 
   const normalizedSessions = useMemo(() => normalizeLegacyOptions(sessions), [sessions]);
   const normalizedClasses = useMemo(() => normalizeLegacyOptions(classes), [classes]);
 
   // Compute effective selection synchronously during render so downstream queries
   // fire immediately without waiting for router.replace round-trips.
-  const effectiveSessionId = urlSessionId ?? normalizedSessions[0]?.id ?? null;
+  const effectiveSessionId = normalizedSessions.some((option) => option.id === urlSessionId)
+    ? urlSessionId
+    : normalizedSessions[0]?.id ?? null;
 
   const terms = useQuery(
-    "functions/academic/teacherSelectors:getTermsBySession" as never,
-    effectiveSessionId
-      ? ({ sessionId: effectiveSessionId } as never)
-      : ("skip" as never)
-  ) as SelectorOption[] | undefined;
+    api.functions.academic.teacherSelectors.getTermsBySession,
+    effectiveSessionId ? { schoolId, sessionId: effectiveSessionId as Id<"academicSessions"> } : "skip",
+  );
 
   const effectiveTermId = useMemo(() => {
-    if (urlTermId) {
-      if (terms === undefined) return urlTermId;
-      if (terms.some((term) => term.id === urlTermId)) return urlTermId;
-    }
+    if (urlTermId && terms?.some((term) => term.id === urlTermId)) return urlTermId;
     if (effectiveSessionId && terms && terms.length > 0 && activeTerms !== undefined) {
       return getDefaultTermId(terms, activeTerms);
     }
     return null;
   }, [activeTerms, effectiveSessionId, terms, urlTermId]);
 
-  const isUrlClassValid =
-    Boolean(urlClassId) &&
-    (classes === undefined || normalizedClasses.some((option) => option.id === urlClassId));
+  const isUrlClassValid = normalizedClasses.some((option) => option.id === urlClassId);
   const effectiveClassId = isUrlClassValid
     ? urlClassId
     : (normalizedClasses[0]?.id ?? null);
@@ -113,7 +113,7 @@ export default function TeacherReportCardWorkbenchPage() {
   // ── URL param helpers ──────────────────────────────────────────
 
   const replaceSelection = useCallback(
-    (next: Partial<WorkbenchSelection>) => {
+    async (next: Partial<WorkbenchSelection>) => {
       const params = new URLSearchParams(searchParamsString);
       const apply = (key: keyof WorkbenchSelection) => {
         const value = next[key];
@@ -132,11 +132,10 @@ export default function TeacherReportCardWorkbenchPage() {
 
       const nextQuery = params.toString();
       if (nextQuery === searchParamsString) return;
-      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
-        scroll: false,
-      });
+      const href = nextQuery ? `${pathname}?${nextQuery}` : pathname;
+      if (await requestDeparture({ kind: "router", href })) router.replace(href, { scroll: false });
     },
-    [pathname, router, searchParamsString]
+    [pathname, requestDeparture, router, searchParamsString]
   );
 
   // ── Student roster ────────────────────────────────────────────
@@ -146,15 +145,14 @@ export default function TeacherReportCardWorkbenchPage() {
   );
 
   const rosterRows = useQuery(
-    "functions/academic/reportCards:getStudentsForReportCardBatch" as never,
-    hasClassAndSession
-      ? ({
-          classId: effectiveClassId,
-          sessionId: effectiveSessionId,
-          termId: effectiveTermId,
-        } as never)
-      : ("skip" as never)
-  ) as BatchStudentRecord[] | undefined;
+    api.functions.academic.reportCards.getStudentsForReportCardBatch,
+    effectiveClassId && effectiveSessionId && effectiveTermId ? {
+      schoolId,
+      classId: effectiveClassId as Id<"classes">,
+      sessionId: effectiveSessionId as Id<"academicSessions">,
+      termId: effectiveTermId as Id<"academicTerms">,
+    } : "skip",
+  );
 
   const roster = useMemo<StudentOption[]>(
     () =>
@@ -167,7 +165,7 @@ export default function TeacherReportCardWorkbenchPage() {
   );
 
   const effectiveStudentId = useMemo(() => {
-    if (!hasClassAndSession || rosterRows === undefined) return urlStudentId;
+    if (!hasClassAndSession || rosterRows === undefined) return null;
     if (urlStudentId && roster.some((student) => student.id === urlStudentId)) {
       return urlStudentId;
     }
@@ -240,12 +238,13 @@ export default function TeacherReportCardWorkbenchPage() {
 
   // ── Report card data ──────────────────────────────────────────
 
-  const mode = useQuery("functions/academic/narrativeReports:getClassMode" as never,
-    effectiveClassId && effectiveSessionId ? { classId: effectiveClassId, sessionId: effectiveSessionId } as never : "skip") as "graded" | "narrative" | undefined;
+  const mode = useQuery(api.functions.academic.narrativeReports.getClassMode,
+    effectiveClassId && effectiveSessionId ? { schoolId, classId: effectiveClassId as Id<"classes">, sessionId: effectiveSessionId as Id<"academicSessions"> } : "skip");
   const reportCard = useQuery(
     "functions/academic/reportCards:getStudentReportCard" as never,
     mode === "graded" && effectiveStudentId && effectiveSessionId && effectiveTermId
       ? ({
+          schoolId,
           studentId: effectiveStudentId,
           sessionId: effectiveSessionId,
           termId: effectiveTermId,
@@ -268,8 +267,9 @@ export default function TeacherReportCardWorkbenchPage() {
 
   const subjectMatrix = useQuery(
     "functions/academic/studentEnrollment:getClassStudentSubjectMatrix" as never,
-    mode === "graded" && effectiveClassId && effectiveSessionId
+    canLoadSubjectMatrix && mode === "graded" && effectiveClassId && effectiveSessionId
       ? ({
+          schoolId,
           classId: effectiveClassId,
           sessionId: effectiveSessionId,
         } as never)
@@ -278,13 +278,12 @@ export default function TeacherReportCardWorkbenchPage() {
 
   // ── Mutations ─────────────────────────────────────────────────
 
-  const saveComment = useMutation(
-    "functions/academic/reportCards:saveStudentReportCardComments" as never
-  );
+  const saveComment = useMutation(api.functions.academic.reportCards.saveStudentReportCardComments);
   const extrasEntry = useQuery(
     "functions/academic/reportCardExtras:getStudentReportCardExtrasEntry" as never,
     mode === "graded" && effectiveStudentId && effectiveSessionId && effectiveTermId && resolvedClassId
       ? ({
+          schoolId,
           studentId: effectiveStudentId,
           sessionId: effectiveSessionId,
           termId: effectiveTermId,
@@ -333,12 +332,8 @@ export default function TeacherReportCardWorkbenchPage() {
         }>;
       }
     | undefined;
-  const saveExtras = useMutation(
-    "functions/academic/reportCardExtras:saveStudentReportCardExtrasEntry" as never
-  );
-  const saveSubjectSelections = useMutation(
-    "functions/academic/studentEnrollment:setStudentSubjectSelections" as never
-  );
+  const saveExtras = useMutation(api.functions.academic.reportCardExtras.saveStudentReportCardExtrasEntry);
+  const saveSubjectSelections = useMutation(api.functions.academic.studentEnrollment.setStudentSubjectSelections);
 
   // ── Handlers ──────────────────────────────────────────────────
 
@@ -395,27 +390,24 @@ export default function TeacherReportCardWorkbenchPage() {
     if (next) handleStudentChange(next.id);
   }, [effectiveStudentId, handleStudentChange, roster]);
 
-  const isAdmin = session?.user?.role === "admin";
+  const isAdmin = access.compatibility.legacyRole === "admin";
+  const selectionKey = `${effectiveSessionId}:${effectiveTermId}:${effectiveClassId}:${effectiveStudentId}`;
 
   const handleSaveComment = useCallback(
     async (payload: { classTeacherComment: string | null; headTeacherComment?: string | null }) => {
       if (!effectiveStudentId || !effectiveSessionId || !effectiveTermId)
         return;
 
-      const args: Record<string, any> = {
-        studentId: effectiveStudentId,
-        sessionId: effectiveSessionId,
-        termId: effectiveTermId,
+      await saveComment({
+        schoolId,
+        studentId: effectiveStudentId as Id<"students">,
+        sessionId: effectiveSessionId as Id<"academicSessions">,
+        termId: effectiveTermId as Id<"academicTerms">,
         classTeacherComment: payload.classTeacherComment,
-      };
-
-      if (isAdmin && payload.headTeacherComment !== undefined) {
-        args.headTeacherComment = payload.headTeacherComment;
-      }
-
-      await saveComment(args as never);
+        ...(isAdmin && payload.headTeacherComment !== undefined ? { headTeacherComment: payload.headTeacherComment } : {}),
+      });
     },
-    [effectiveSessionId, effectiveStudentId, effectiveTermId, isAdmin, saveComment]
+    [effectiveSessionId, effectiveStudentId, effectiveTermId, isAdmin, saveComment, schoolId]
   );
 
   const handleSaveSubjects = useCallback(
@@ -424,17 +416,19 @@ export default function TeacherReportCardWorkbenchPage() {
         return;
 
       await saveSubjectSelections({
-        studentId: effectiveStudentId,
-        classId: effectiveClassId,
-        sessionId: effectiveSessionId,
-        subjectIds,
-      } as never);
+        schoolId,
+        studentId: effectiveStudentId as Id<"students">,
+        classId: effectiveClassId as Id<"classes">,
+        sessionId: effectiveSessionId as Id<"academicSessions">,
+        subjectIds: subjectIds as Id<"subjects">[],
+      });
     },
     [
       effectiveClassId,
       effectiveSessionId,
       effectiveStudentId,
       saveSubjectSelections,
+      schoolId,
     ]
   );
 
@@ -456,14 +450,15 @@ export default function TeacherReportCardWorkbenchPage() {
       }
 
       await saveExtras({
-        studentId: effectiveStudentId,
-        classId: resolvedClassId,
-        sessionId: effectiveSessionId,
-        termId: effectiveTermId,
-        bundleValues,
-      } as never);
+        schoolId,
+        studentId: effectiveStudentId as Id<"students">,
+        classId: resolvedClassId as Id<"classes">,
+        sessionId: effectiveSessionId as Id<"academicSessions">,
+        termId: effectiveTermId as Id<"academicTerms">,
+        bundleValues: bundleValues.map(bundle => ({ ...bundle, bundleId: bundle.bundleId as Id<"reportCardExtraBundles"> })),
+      });
     },
-    [effectiveSessionId, effectiveStudentId, effectiveTermId, resolvedClassId, saveExtras]
+    [effectiveSessionId, effectiveStudentId, effectiveTermId, resolvedClassId, saveExtras, schoolId]
   );
 
   // ── Render ────────────────────────────────────────────────────
@@ -505,15 +500,14 @@ export default function TeacherReportCardWorkbenchPage() {
         printHref={printHref}
       />
 
-      {session?.user.role === "teacher" && session.user.schoolId && (
-        <MySignature key={session.user.schoolId} schoolId={session.user.schoolId as Id<"schools">} />
-      )}
+      {access.compatibility.legacyRole === "teacher" && <MySignature schoolId={schoolId} />}
 
       {mode === "graded" && <label className="block max-w-xs space-y-1 text-xs font-bold text-ui-fg-muted">Report type
-        <select className={workspaceInputClass} value={releaseKind} onChange={event => {
+        <select className={workspaceInputClass} value={releaseKind} onChange={async event => {
           const params = new URLSearchParams(searchParams.toString());
           params.set("releaseKind", event.target.value);
-          router.replace(`${pathname}?${params}`, { scroll: false });
+          const href = `${pathname}?${params}`;
+          if (await requestDeparture({ kind: "router", href })) router.replace(href, { scroll: false });
         }}>
           <option value="full_term">Full-Term Report Card</option>
           <option value="midterm_ca">Midterm / CA Report</option>
@@ -534,14 +528,17 @@ export default function TeacherReportCardWorkbenchPage() {
           <div className="space-y-4">
             <ResultsSummary reportCard={reportCard} />
 
-            <SubjectSection
+            {canLoadSubjectMatrix && <SubjectSection
+              key={`subjects:${selectionKey}`}
               matrix={subjectMatrix}
               selectedStudentId={selectedStudent?.id ?? effectiveStudentId}
               isLoading={hasClassAndSession && subjectMatrix === undefined}
               onSave={handleSaveSubjects}
-            />
+            />}
 
             <ExtrasSection
+              key={`extras:${selectionKey}`}
+              canEditAssessment={canEditAssessment}
               reportCard={reportCard}
               entry={extrasEntry}
               isLoading={Boolean(
@@ -557,8 +554,10 @@ export default function TeacherReportCardWorkbenchPage() {
 
           <div className="space-y-6 pt-4">
           <CommentSection
+            key={selectionKey}
             reportCard={reportCard}
             isLoading={reportCard === undefined}
+            canEdit={canEditAssessment}
             canEditHeadTeacherComment={isAdmin}
             onSave={handleSaveComment}
           />

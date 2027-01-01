@@ -11,6 +11,7 @@ import { effectiveAllowance } from "./usageEntitlements";
 import { recordAuditEventHelper } from "./audit";
 
 const attemptId = v.id("usageOperationAttempts");
+const attemptScope = { attemptId, schoolId: v.optional(v.id("schools")) };
 const TTL = 5 * 60_000;
 
 async function owner(ctx: MutationCtx, attempt: Doc<"usageOperationAttempts">) {
@@ -69,11 +70,11 @@ export const quote = internalMutation({
 
 // Internal dispatch reads only the request identifiers and settings bound to the quote.
 export const load = internalQuery({
-  args: { attemptId },
-  handler: async (ctx, { attemptId }) => {
+  args: attemptScope,
+  handler: async (ctx, { attemptId, schoolId }) => {
     const row = await ctx.db.get(attemptId);
     const identity = await ctx.auth.getUserIdentity();
-    if (!row?.requestArgs || !identity || identity.tokenIdentifier !== row.actorTokenIdentifier) throw new ConvexError("AI attempt unavailable");
+    if (!row?.requestArgs || (schoolId && row.schoolId !== schoolId) || !identity || identity.tokenIdentifier !== row.actorTokenIdentifier) throw new ConvexError("AI attempt unavailable");
     await requireCapability(ctx, row.schoolId, "academic.planning.use");
     return { requestArgs: row.requestArgs, digest: row.requestDigest!, modelId: row.modelId!, status: row.status, estimate: row.estimatedUnits, schoolId: row.schoolId, task: row.task };
   },
@@ -95,11 +96,11 @@ export const stage = internalMutation({
   },
 });
 export const staged = internalQuery({
-  args: { attemptId },
-  handler: async (ctx, { attemptId }) => {
+  args: attemptScope,
+  handler: async (ctx, { attemptId, schoolId }) => {
     const attempt = await ctx.db.get(attemptId);
     const identity = await ctx.auth.getUserIdentity();
-    if (!attempt?.requestArgs || !identity || identity.tokenIdentifier !== attempt.actorTokenIdentifier) throw new ConvexError("Generation result unavailable");
+    if (!attempt?.requestArgs || (schoolId && attempt.schoolId !== schoolId) || !identity || identity.tokenIdentifier !== attempt.actorTokenIdentifier) throw new ConvexError("Generation result unavailable");
     await requireCapability(ctx, attempt.schoolId, "academic.planning.use");
     const row = await ctx.db.query("aiGenerationResults").withIndex("by_attempt", q => q.eq("attemptId", attemptId)).unique();
     if (!row && !attempt.resultId) throw new ConvexError("No measured result was staged; Platform must reconcile this attempt");
@@ -122,10 +123,10 @@ export const runLogId = internalQuery({
 });
 
 export const confirm = mutation({
-  args: { attemptId, expectedUnits: v.number(), confirmation: v.string() },
+  args: { ...attemptScope, expectedUnits: v.number(), confirmation: v.string() },
   handler: async (ctx, args) => {
     const attempt = await ctx.db.get(args.attemptId);
-    if (!attempt || !attempt.requestDigest) throw new ConvexError("AI quote unavailable");
+    if (!attempt?.requestDigest || (args.schoolId && attempt.schoolId !== args.schoolId)) throw new ConvexError("AI quote unavailable");
     await owner(ctx, attempt);
     if (args.confirmation !== "CONFIRM" || args.expectedUnits !== attempt.estimatedUnits) throw new ConvexError("Review the token hold and confirm it explicitly");
     if (attempt.status === "reserved") return { status: attempt.status, attemptId: attempt._id };
@@ -160,7 +161,7 @@ export const claim = internalMutation({
     const allowance = await effectiveAllowance(ctx, cycle, "ai_tokens");
     if (!allowance || meter.aiOverageRequiresReview || (meter.aiOutstandingOverageCount ?? 0) > 0 || meter.reservedUnits < attempt.estimatedUnits || Math.floor(allowance.allocatedUnits * cycle.entitlement.hardStopPercent / 100) < meter.consumedUnits + meter.reservedUnits) throw new ConvexError("Held AI allowance needs review");
     if (attempt.requestArgs && attempt.requestArgs.length > 6000) throw new ConvexError("Bound request invalid");
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: attempt.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
     if (actor.schoolId !== attempt.schoolId || (actor.role !== "teacher" && actor.role !== "admin" && !actor.isSchoolAdmin)) throw new ConvexError("Teacher generation is restricted to school staff");
     // Charge the rate bucket in this claim transaction, after checking the
     // attempt is still reserved. A competing dispatch cannot debit it twice.
@@ -304,10 +305,10 @@ export const expire = internalMutation({
 });
 
 export const cancel = mutation({
-  args: { attemptId },
+  args: attemptScope,
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.attemptId);
-    if (!row?.requestDigest) throw new ConvexError("AI quote unavailable");
+    if (!row?.requestDigest || (args.schoolId && row.schoolId !== args.schoolId)) throw new ConvexError("AI quote unavailable");
     await owner(ctx, row);
     if (row.status === "cancelled") return row._id;
     if (row.status !== "quoted" && row.status !== "reserved") throw new ConvexError("Dispatched AI work cannot be cancelled");
@@ -323,11 +324,11 @@ export const cancel = mutation({
 });
 
 export const status = query({
-  args: { attemptId },
+  args: attemptScope,
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.attemptId);
     const identity = await ctx.auth.getUserIdentity();
-    if (!row?.requestDigest || !identity || row.actorTokenIdentifier !== identity.tokenIdentifier) throw new ConvexError("AI attempt unavailable");
+    if (!row?.requestDigest || (args.schoolId && row.schoolId !== args.schoolId) || !identity || row.actorTokenIdentifier !== identity.tokenIdentifier) throw new ConvexError("AI attempt unavailable");
     await requireCapability(ctx, row.schoolId, "academic.planning.use");
     return { status: row.status, estimate: row.estimatedUnits, actualUnits: row.actualUnits ?? null, outcome: row.outcome ?? null, resultId: row.resultId ?? null, expiresAt: row.expiresAt ?? null };
   },

@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useDirtyForm } from "@school/shared/drafts";
+import { useAuth } from "@/lib/AuthProvider";
 import { 
   ClipboardList, 
   FileText, 
@@ -105,12 +109,19 @@ function normalizeTopicTitle(value: string) {
 }
 
 export default function PlanningIndexPage() {
-  const classes = useQuery(
-    "functions/academic/teacherSelectors:getTeacherAssignableClasses" as never
-  ) as ClassOption[] | undefined;
-  const terms = useQuery(
-    "functions/academic/teacherSelectors:getTeacherActiveTerms" as never
-  ) as TermOption[] | undefined;
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  if (workspaceAccess?.state !== "ready" || (selectedSchoolId && selectedSchoolId !== workspaceAccess.branch.schoolId)) {
+    return <p role="status">Checking branch access…</p>;
+  }
+  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  return <PlanningWorkspace key={schoolId} schoolId={schoolId} />;
+}
+
+function PlanningWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
+  const selectors = api.functions.academic.teacherSelectors;
+  const knowledge = api.functions.academic.lessonKnowledgeTeacher;
+  const classes = useQuery(selectors.getTeacherAssignableClasses, { schoolId });
+  const terms = useQuery(selectors.getTeacherActiveTerms, { schoolId });
 
   const [topicClassId, setTopicClassId] = useState("");
   const [topicTermId, setTopicTermId] = useState("");
@@ -131,6 +142,14 @@ export default function PlanningIndexPage() {
   
   const [isMobile, setIsMobile] = useState(false);
   const [activeForm, setActiveForm] = useState<"topic" | "exam" | null>(null);
+  useDirtyForm({
+    name: "New planning topic",
+    isDirty: creatingTopic || Boolean(!topicId && topicInput.trim()),
+    discard: () => {
+      if (creatingTopic) throw new Error("Wait for the topic to finish saving.");
+      setTopicInput("");
+    },
+  });
 
   const topicClass = useMemo(
     () => classes?.find((item) => item._id === topicClassId) ?? null,
@@ -145,41 +164,40 @@ export default function PlanningIndexPage() {
   const examLevel = readClassLevel(examClass);
 
   const topicSubjects = useQuery(
-    "functions/academic/teacherSelectors:getTeacherAssignableSubjectsByClass" as never,
-    topicClassId ? ({ classId: topicClassId } as never) : ("skip" as never)
-  ) as SubjectOption[] | undefined;
+    selectors.getTeacherAssignableSubjectsByClass,
+    topicClass ? { schoolId, classId: topicClass._id } : "skip",
+  );
   const examSubjects = useQuery(
-    "functions/academic/teacherSelectors:getTeacherAssignableSubjectsByClass" as never,
-    examClassId ? ({ classId: examClassId } as never) : ("skip" as never)
-  ) as SubjectOption[] | undefined;
+    selectors.getTeacherAssignableSubjectsByClass,
+    examClass ? { schoolId, classId: examClass._id } : "skip",
+  );
 
   const topicOptions = useQuery(
-    "functions/academic/lessonKnowledgeTeacher:listTeacherKnowledgeTopics" as never,
+    knowledge.listTeacherKnowledgeTopics,
     topicSubjectId && topicLevel && topicTermId
-      ? ({ subjectId: topicSubjectId, level: topicLevel, termId: topicTermId, limit: 80 } as never)
-      : ("skip" as never)
-  ) as TopicOption[] | undefined;
-  
-  const createTopic = useMutation(
-    "functions/academic/lessonKnowledgeTeacher:createTeacherKnowledgeTopic" as never
+      ? { schoolId, subjectId: topicSubjectId as Id<"subjects">, level: topicLevel, termId: topicTermId as Id<"academicTerms">, limit: 80 }
+      : "skip",
   );
-  
+
+  const createTopic = useMutation(knowledge.createTeacherKnowledgeTopic);
+
   const examTopics = useQuery(
-    "functions/academic/lessonKnowledgeTeacher:listTeacherKnowledgeTopics" as never,
+    knowledge.listTeacherKnowledgeTopics,
     examSubjectId && examLevel && examTermId
-      ? ({ subjectId: examSubjectId, level: examLevel, termId: examTermId, limit: 80 } as never)
-      : ("skip" as never)
-  ) as TopicOption[] | undefined;
+      ? { schoolId, subjectId: examSubjectId as Id<"subjects">, level: examLevel, termId: examTermId as Id<"academicTerms">, limit: 80 }
+      : "skip",
+  );
   
   const debouncedWorkSearchQuery = useDebouncedValue(workSearchQuery, 250);
   const planningWorkResponse = useQuery(
-    "functions/academic/lessonKnowledgeTeacher:listTeacherPlanningTopicWork" as never,
+    knowledge.listTeacherPlanningTopicWork,
     {
+      schoolId,
       searchQuery: debouncedWorkSearchQuery.trim() || undefined,
-      subjectId: selectedSubjectFilter === "all" ? undefined : selectedSubjectFilter,
+      subjectId: selectedSubjectFilter === "all" ? undefined : selectedSubjectFilter as Id<"subjects">,
       limit: planningWorkLimit,
-    } as never
-  ) as PlanningWorkResult | PlanningWorkItem[] | undefined;
+    },
+  );
   const normalizedPlanningWorkResult = useMemo<PlanningWorkResult | undefined>(() => {
     if (!Array.isArray(planningWorkResponse)) return planningWorkResponse;
 
@@ -320,15 +338,16 @@ export default function PlanningIndexPage() {
     setCreatingTopic(true);
     setTopicNotice(null);
     try {
-      const created = (await createTopic({
+      const created = await createTopic({
+        schoolId,
         title,
-        subjectId: topicSubjectId as never,
+        subjectId: topicSubjectId as Id<"subjects">,
         level: topicLevel,
-        termId: topicTermId as never,
-      } as never)) as { topicId: string; title: string; duplicateOf?: string | null };
-      setTopicId(created.topicId);
+        termId: topicTermId as Id<"academicTerms">,
+      });
+      setTopicId(created._id);
       setTopicInput(created.title);
-      setTopicNotice(created.duplicateOf ? "Existing topic selected." : "Topic created.");
+      setTopicNotice("Topic selected.");
     } catch (error) {
       setTopicNotice(error instanceof Error ? error.message : "Creation failed.");
     } finally {

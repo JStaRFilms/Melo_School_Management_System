@@ -1372,6 +1372,7 @@ export const finalizeKnowledgeMaterialUpload = mutation({
 
 export const registerKnowledgeMaterialLink = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     title: v.string(),
     externalUrl: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
@@ -1410,7 +1411,7 @@ export const registerKnowledgeMaterialLink = mutation({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
     assertKnowledgeMaterialIngestionAccess({
       userId,
       schoolId,

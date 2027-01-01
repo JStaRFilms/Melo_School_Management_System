@@ -577,8 +577,8 @@ export const getStudentReportCardExtrasEntry = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
     const scopedStaff = args.schoolId && role !== "teacher";
-    if (scopedStaff) {
-      await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+    if (args.schoolId) {
       const classDoc = await ctx.db.get(args.classId);
       if (!classDoc || classDoc.schoolId !== schoolId || classDoc.isArchived) throw new ConvexError("Class not found");
     }
@@ -631,7 +631,7 @@ export const getStudentReportCardExtrasEntry = query({
 
     return {
       studentId: args.studentId,
-      studentName: getReadableUserName(studentUser).displayName || "Unnamed Student",
+      studentName: getReadableUserName(studentUser?.schoolId === schoolId ? studentUser : null).displayName || "Unnamed Student",
       classId: args.classId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -666,6 +666,7 @@ export const saveStudentReportCardExtrasEntry = mutation({
       schoolId: args.schoolId,
       capability: "academic.assessments.enter",
     });
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "academic.assessments.enter");
     const access = await getExtrasWorkspaceAccess(ctx, {
       userId,
       schoolId,
@@ -732,7 +733,7 @@ export const saveStudentReportCardExtrasEntry = mutation({
       .query("reportCardExtraClassAssignments")
       .withIndex("by_class", (q) => q.eq("classId", args.classId))
       .collect();
-    const assignedBundleIds = new Set(assignments.map((assignment) => String(assignment.bundleId)));
+    const assignedBundleIds = new Set(assignments.filter(assignment => assignment.schoolId === schoolId).map(assignment => String(assignment.bundleId)));
     const existingDocs = await ctx.db
       .query("reportCardExtraStudentValues")
       .withIndex("by_student_session_term", (q) =>

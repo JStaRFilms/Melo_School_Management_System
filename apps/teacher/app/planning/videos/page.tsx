@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useDirtyForm } from "@school/shared/drafts";
+import { useAuth } from "@/lib/AuthProvider";
 import { 
   Link2, 
   Loader2, 
@@ -23,12 +27,6 @@ import { StatGroup } from "@/lib/components/ui/StatGroup";
 import { TeacherSheet } from "@/lib/components/ui/TeacherSheet";
 import { cn } from "@/lib/utils";
 
-interface TeacherVideoSubject {
-  id: string;
-  name: string;
-  code: string;
-}
-
 interface TeacherVideoClassSummary {
   _id: string;
   name: string;
@@ -38,40 +36,6 @@ interface TeacherVideoClassSummary {
 interface LevelOption {
   value: string;
   label: string;
-}
-
-interface TeacherVideoMaterial {
-  _id: string;
-  title: string;
-  description: string | null;
-  ownerName: string;
-  sourceType: "youtube_link";
-  visibility: "private_owner" | "staff_shared" | "class_scoped" | "student_approved";
-  reviewStatus: "draft" | "pending_review" | "approved" | "rejected" | "archived";
-  processingStatus: "awaiting_upload" | "queued" | "extracting" | "ocr_needed" | "ready" | "failed";
-  subjectName: string;
-  subjectCode: string;
-  level: string;
-  topicLabel: string;
-  externalUrl: string | null;
-  createdAt: number;
-  updatedAt: number;
-  isOwnedByMe: boolean;
-  canEdit: boolean;
-  canPublish: boolean;
-  canSelectAsSource: boolean;
-}
-
-interface TeacherVideoResponse {
-  summary: {
-    loaded: number;
-    privateOwner: number;
-    staffVisible: number;
-    readyToSelect: number;
-    publishable: number;
-    needsAttention: number;
-  };
-  materials: TeacherVideoMaterial[];
 }
 
 function badgeTone(kind: "visibility" | "review" | "processing", value: string) {
@@ -136,10 +100,19 @@ function buildLevelOptions(classes: TeacherVideoClassSummary[] | undefined): Lev
 }
 
 export default function TeacherVideosPage() {
-  const subjects = useQuery("functions/academic/lessonKnowledgeTeacher:listTeacherLibrarySubjects" as never) as TeacherVideoSubject[] | undefined;
-  const assignableClasses = useQuery("functions/academic/teacherSelectors:getTeacherAssignableClasses" as never) as TeacherVideoClassSummary[] | undefined;
-  const videosData = useQuery("functions/academic/lessonKnowledgeTeacher:listTeacherYoutubeSubmissions" as never, { limit: 100 } as never) as TeacherVideoResponse | undefined;
-  const submitVideo = useMutation("functions/academic/lessonKnowledgeIngestion:registerKnowledgeMaterialLink" as never);
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  if (workspaceAccess?.state !== "ready" || (selectedSchoolId && selectedSchoolId !== workspaceAccess.branch.schoolId)) {
+    return <p role="status">Checking branch access…</p>;
+  }
+  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  return <VideosWorkspace key={schoolId} schoolId={schoolId} />;
+}
+
+function VideosWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
+  const subjects = useQuery(api.functions.academic.lessonKnowledgeTeacher.listTeacherLibrarySubjects, { schoolId });
+  const assignableClasses = useQuery(api.functions.academic.teacherSelectors.getTeacherAssignableClasses, { schoolId });
+  const videosData = useQuery(api.functions.academic.lessonKnowledgeTeacher.listTeacherYoutubeSubmissions, { schoolId, limit: 100 });
+  const submitVideo = useMutation(api.functions.academic.lessonKnowledgeIngestion.registerKnowledgeMaterialLink);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -164,7 +137,20 @@ export default function TeacherVideosPage() {
   const videos = useMemo(() => videosData?.materials ?? [], [videosData]);
   const summary = videosData?.summary ?? { loaded: 0, privateOwner: 0, staffVisible: 0, readyToSelect: 0, publishable: 0, needsAttention: 0 };
 
-  const showNotice = (notice: { tone: "success" | "error"; title?: string; message: string }) => {
+  useDirtyForm({
+    name: "Video submission",
+    isDirty: busy || Boolean(title || description || externalUrl || topicLabel),
+    discard: () => {
+      if (busy) throw new Error("Wait for the video link to finish submitting.");
+      setTitle("");
+      setDescription("");
+      setExternalUrl("");
+      setTopicLabel("");
+      setActiveForm(null);
+    },
+  });
+
+  const showNotice = useCallback((notice: { tone: "success" | "error"; title?: string; message: string }) => {
     const title = notice.title ?? (notice.tone === "success" ? "Success" : "Something went wrong");
 
     if (notice.tone === "success") {
@@ -173,7 +159,7 @@ export default function TeacherVideosPage() {
     }
 
     appToast.error(title, { description: notice.message });
-  };
+  }, []);
 
   const filteredVideos = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -197,14 +183,15 @@ export default function TeacherVideosPage() {
     setBusy(true);
     try {
       await submitVideo({
+        schoolId,
         title: title.trim(),
         externalUrl: normalizedUrl,
         description: description.trim() ? description.trim() : null,
-        subjectId,
+        subjectId: subjectId as Id<"subjects">,
         level: level.trim(),
         topicLabel: topicLabel.trim(),
         uploadIntent: "request_review",
-      } as never);
+      });
       showNotice({ tone: "success", message: "Video link submitted for review." });
       setTitle("");
       setDescription("");
@@ -216,7 +203,7 @@ export default function TeacherVideosPage() {
     } finally {
       setBusy(false);
     }
-  }, [description, externalUrl, level, submitVideo, subjectId, title, topicLabel]);
+  }, [description, externalUrl, level, schoolId, showNotice, submitVideo, subjectId, title, topicLabel]);
 
   useEffect(() => {
     if (!level && levelOptions.length > 0) {

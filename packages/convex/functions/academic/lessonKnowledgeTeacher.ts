@@ -502,17 +502,14 @@ async function readTeacherLibraryMaterials(
     Promise.all(topicIds.map((id) => ctx.db.get(id as Id<"knowledgeTopics">))),
   ]);
 
-  const ownerMap = new Map<string, Doc<"users"> | null>();
-  ownerIds.forEach((id, index) => ownerMap.set(id, owners[index] as Doc<"users"> | null));
-  const subjectMap = new Map<string, Doc<"subjects"> | null>();
-  subjectIds.forEach((id, index) => subjectMap.set(id, subjects[index] as Doc<"subjects"> | null));
-  const topicMap = new Map<string, Doc<"knowledgeTopics"> | null>();
-  topicIds.forEach((id, index) => topicMap.set(id, topics[index] as Doc<"knowledgeTopics"> | null));
+  const ownerMap = new Map(owners.flatMap(owner => owner?.schoolId === actor.schoolId ? [[owner._id, owner] as const] : []));
+  const subjectMap = new Map(subjects.flatMap(subject => subject?.schoolId === actor.schoolId ? [[subject._id, subject] as const] : []));
+  const topicMap = new Map(topics.flatMap(topic => topic?.schoolId === actor.schoolId ? [[topic._id, topic] as const] : []));
 
   const materials = sortedRows.slice(0, limit).map(({ material, accessContext }) => {
-    const owner = ownerMap.get(String(material.ownerUserId)) ?? null;
-    const subject = material.subjectId ? subjectMap.get(String(material.subjectId)) ?? null : null;
-    const topic = material.topicId ? topicMap.get(String(material.topicId)) ?? null : null;
+    const owner = ownerMap.get(material.ownerUserId);
+    const subject = material.subjectId ? subjectMap.get(material.subjectId) : undefined;
+    const topic = material.topicId ? topicMap.get(material.topicId) : undefined;
     const isOwnedByMe = String(material.ownerUserId) === String(actor.userId);
     const canEdit = canManageKnowledgeMaterial(actor, material);
     const canPublish =
@@ -828,6 +825,7 @@ export const listTeacherKnowledgeTopics = query({
 
 export const listTeacherPlanningTopicWork = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     searchQuery: v.optional(v.string()),
     subjectId: v.optional(v.id("subjects")),
     level: v.optional(v.string()),
@@ -846,9 +844,18 @@ export const listTeacherPlanningTopicWork = query({
     })),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
     const actor = buildActorContext({ userId, schoolId, role, isSchoolAdmin });
     assertTeacherLibraryAccess(actor);
+
+    if (args.schoolId) {
+      const [subject, term] = await Promise.all([
+        args.subjectId ? ctx.db.get(args.subjectId) : null,
+        args.termId ? ctx.db.get(args.termId) : null,
+      ]);
+      if (args.subjectId && (subject?.schoolId !== schoolId || subject.isArchived)) throw new ConvexError("Subject not found");
+      if (args.termId && term?.schoolId !== schoolId) throw new ConvexError("Academic term not found");
+    }
 
     const limit = Math.min(Math.max(args.limit ?? 18, 1), MAX_PLANNING_TOPIC_SCOPE);
     const search = normalizeKnowledgeSearchQuery(args.searchQuery ?? "");
@@ -863,7 +870,7 @@ export const listTeacherPlanningTopicWork = query({
       : await Promise.all([...(assignableClassIds ?? new Set<string>())].map((id) => ctx.db.get(id as Id<"classes">)));
     const classes: Doc<"classes">[] = [];
     for (const classDoc of classRows) {
-      if (classDoc && !classDoc.isArchived) {
+      if (classDoc?.schoolId === schoolId && !classDoc.isArchived) {
         classes.push(classDoc);
       }
     }
@@ -927,6 +934,7 @@ export const listTeacherPlanningTopicWork = query({
       return subjectsForClass?.has(String(topic.subjectId)) ?? false;
     };
     const filteredTopics = scopedTopics.filter((topic) => {
+      if (subjectMap.get(String(topic.subjectId))?.schoolId !== schoolId || termMap.get(String(topic.termId))?.schoolId !== schoolId) return false;
       if (args.termId && String(topic.termId) !== String(args.termId)) return false;
       if (levelFilter && !levelMatchesKnowledgeScope(topic.level, levelFilter)) return false;
       return canAccessTopic(topic);
@@ -1047,6 +1055,7 @@ export const listTeacherPlanningTopicWork = query({
 
 export const listTeacherYoutubeSubmissions = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     limit: v.optional(v.number()),
   },
   returns: v.object({
@@ -1054,7 +1063,7 @@ export const listTeacherYoutubeSubmissions = query({
     materials: v.array(lessonVideoSubmissionValidator),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
     const actor = buildActorContext({
       userId,
       schoolId,
@@ -1292,6 +1301,7 @@ export const updateTeacherKnowledgeMaterialDetails = mutation({
 
 export const createTeacherKnowledgeTopic = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     title: v.string(),
     summary: v.optional(v.union(v.string(), v.null())),
     subjectId: v.id("subjects"),
@@ -1309,7 +1319,7 @@ export const createTeacherKnowledgeTopic = mutation({
     status: v.union(v.literal("draft"), v.literal("active"), v.literal("retired")),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
     const actor = buildActorContext({
       userId,
       schoolId,
