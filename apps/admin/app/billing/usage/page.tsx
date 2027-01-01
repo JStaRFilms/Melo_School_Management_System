@@ -1,4 +1,5 @@
 "use client";
+import { useDirtyForm } from "@school/shared/drafts";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
@@ -60,6 +61,8 @@ export default function UsagePage() {
   const [allocationId, setAllocationId] = useState(() => crypto.randomUUID());
   const [exceptionRequestKey, setExceptionRequestKey] = useState(() => crypto.randomUUID());
   const [message, setMessage] = useState("");
+  const [poolDirty, setPoolDirty] = useState(false);
+  useDirtyForm({ name: "Group allowance", isDirty: poolDirty, discard: () => setPoolDirty(false) });
   const [poolMessage, setPoolMessage] = useState("");
   const [requesting, setRequesting] = useState(false);
   const [exceptionError, setExceptionError] = useState("");
@@ -131,13 +134,14 @@ export default function UsagePage() {
       </form>
     </WorkspaceDialog>}
     {cycle && entitlement.canAllocatePool && <WorkspacePanel compact title="Allocate group allowance to this branch">
-      <form className="grid gap-2 border-t border-ui-border p-3.5 text-sm sm:grid-cols-2" onSubmit={async event => {
+      <form onChange={() => setPoolDirty(true)} className="grid gap-2 border-t border-ui-border p-3.5 text-sm sm:grid-cols-2" onSubmit={async event => {
         event.preventDefault();
         const formElement = event.currentTarget;
         const form = new FormData(formElement);
         try {
           await allocatePool({ poolId: String(form.get("poolId")) as Id<"usageGroupPools">, schoolId, cycleId: cycle._id, idempotencyKey: allocationId, units: Number(form.get("units")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
           formElement.reset();
+          setPoolDirty(false);
           setAllocationId(crypto.randomUUID());
           setPoolMessage("Pool units allocated to this branch.");
         } catch (error) { setPoolMessage(error instanceof Error ? error.message : "Allocation failed; values retained."); }

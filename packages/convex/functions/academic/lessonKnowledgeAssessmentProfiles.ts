@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, query, type MutationCtx } from "../../_generated/server";
 import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 import { TEACHER_PLANNING_CAPABILITIES } from "./rbac";
 
 const questionStyleValidator = v.union(
@@ -99,7 +100,7 @@ function mapProfile(profile: Doc<"assessmentGenerationProfiles">) {
 }
 
 export const listAssessmentGenerationProfiles = query({
-  args: { includeInactive: v.optional(v.boolean()) },
+  args: { schoolId: v.optional(v.id("schools")), includeInactive: v.optional(v.boolean()) },
   returns: v.array(v.object({
     _id: v.id("assessmentGenerationProfiles"),
     name: v.string(),
@@ -113,7 +114,9 @@ export const listAssessmentGenerationProfiles = query({
     updatedAt: v.number(),
   })),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const { userId, schoolId, role } = args.schoolId
+      ? await requireAdminCurriculumAccess(ctx, args.schoolId)
+      : await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
     const isTeacher = role === "teacher";
     if (!isTeacher) {
       await assertAdminForSchool(ctx, userId, schoolId, role);
@@ -160,11 +163,10 @@ async function ensureUniqueProfileName(args: {
 }
 
 export const saveAssessmentGenerationProfile = mutation({
-  args: profilePayloadValidator,
+  args: profilePayloadValidator.extend({ schoolId: v.optional(v.id("schools")) }),
   returns: v.id("assessmentGenerationProfiles"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
 
     const normalized = validateProfile(args);
     const description = normalizeOptionalText(args.description);

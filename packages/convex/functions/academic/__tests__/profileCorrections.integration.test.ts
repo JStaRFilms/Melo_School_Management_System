@@ -5,6 +5,7 @@ import { api } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import schema from "../../../schema";
 import type { CorrectionScope, CorrectionPayload } from "../profileCorrectionContract";
+import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 const failures = vi.hoisted(() => ({ audit: false }));
 vi.mock("../audit", async () => {
   const original = await vi.importActual<typeof import("../audit")>("../audit");
@@ -56,6 +57,23 @@ async function fixture(role: "parent" | "teacher" | "student" = "parent") {
   const rows = () => t.run(async ctx => ({ parent: await ctx.db.get(ids.parentId), childUser: await ctx.db.get(ids.childUserId), child: await ctx.db.get(ids.childId), member: await ctx.db.get(ids.memberId), family: await ctx.db.get(ids.familyId), other: await ctx.db.get(ids.otherParentId), person: await ctx.db.get(ids.personId) }));
   return { t, ids, parent, admin, scope, request, context, grant, save, review, prepare, rows };
 }
+
+test("selected-branch correction reads and decisions never cross branch permissions", async () => {
+  const f = await fixture();
+  const requestId = await f.request();
+  const tokenIdentifier = "https://auth.test|regional-operator";
+  await f.t.run(async ctx => {
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.ids.otherSchoolId, f.ids.schoolId], tokenIdentifier, ["enrollment.intakes.manage"]);
+  });
+  const operator = f.t.withIdentity({ subject: "regional-operator", tokenIdentifier });
+  const otherScope = { schoolId: f.ids.otherSchoolId, requestId };
+  const paginationOpts = { cursor: null, numItems: 20 };
+  expect((await operator.query(refs.listRequests, { schoolId: f.ids.otherSchoolId, state: "requested", paginationOpts })).page).toEqual([]);
+  await expect(operator.query(refs.getAdminRequest, otherScope)).rejects.toThrow("Correction request not found");
+  await expect(operator.mutation(refs.decide, { ...otherScope, expectedRevision: 0, decision: "reject", reason: "Wrong branch" })).rejects.toThrow("Correction request not found");
+  await expect(operator.query(refs.getAdminRequest, f.context(requestId))).resolves.toMatchObject({ state: "requested" });
+  await expect(f.parent.query(refs.listRequests, { schoolId: f.ids.otherSchoolId, state: "requested", paginationOpts })).rejects.toThrow();
+});
 
 test.each(["abc", "parent@example.test", "12", "123456", "1234567890123456"])("rejects invalid correction phone %s before draft persistence", async phone => {
   const f = await fixture(); const id = await f.request(); await f.grant(id);

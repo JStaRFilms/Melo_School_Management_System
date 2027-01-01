@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useDirtyForm } from "@school/shared/drafts";
 import { Component, useId, useState, type ReactNode } from "react";
 import { formatBranchName } from "@school/shared";
 import { StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
@@ -59,14 +60,12 @@ export default function GroupDomainDefaults({
   branches,
   branchOnly = false,
   branchSchoolId,
-  branchPicker,
 }: {
   contextSchoolId?: Id<"schools">;
   groupId: Id<"schoolGroups">;
   branches: Array<{ schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }>;
   branchOnly?: boolean;
   branchSchoolId?: Id<"schools">;
-  branchPicker?: ReactNode;
 }) {
   const [domain, setDomain] = useState<Domain>("role_templates");
   const [overrideSchoolId, setOverrideSchoolId] = useState<Id<"schools">>();
@@ -85,7 +84,6 @@ export default function GroupDomainDefaults({
     <div className="grid min-w-0 items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
       <WorkspacePanel compact headingTone="hero" eyebrow="Group defaults" title={selected.label}>
         <div className="space-y-4 p-3.5">
-          {branchPicker}
           <label className={fieldLabelClass}>
             Setting
             <select className={workspaceInputClass} value={domain} onChange={(event) => setDomain(event.target.value as Domain)}>
@@ -231,11 +229,13 @@ function BranchEditor({ contextSchoolId, groupId, schoolId, data }: { contextSch
   const [confirmation, setConfirmation] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useDirtyForm({ name: "Branch defaults", isDirty: dirty, discard: () => setDirty(false) });
   const change: Change = mode === "inherit"
     ? { domain: data.domain, mode: "inherit" } as Change
     : { ...setting, mode: "override" } as Change;
   return (
-    <div className="space-y-3 text-sm">
+    <div className="space-y-3 text-sm" onChange={() => setDirty(true)}>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2">
         <span className="font-semibold">Current source</span>
         <StatusBadge label={sourceLabels[data.source]} tone={data.source === "group" ? "info" : "neutral"} />
@@ -262,7 +262,7 @@ function BranchEditor({ contextSchoolId, groupId, schoolId, data }: { contextSch
           setPending(true); setMessage("");
           try {
             await save({ contextSchoolId, groupId, schoolId, expectedGroupVersion: data.groupVersion, expectedRevision: data.revision, confirmation, change });
-            setConfirmation(""); setMessage(mode === "inherit" ? "Branch now follows group defaults" : "Branch override saved");
+            setDirty(false); setConfirmation(""); setMessage(mode === "inherit" ? "Branch now follows group defaults" : "Branch override saved");
           } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save the branch setting. Try again."); }
           finally { setPending(false); }
         }}>Save branch setting</button>

@@ -26,12 +26,12 @@ function importError(code: keyof typeof templateImportMessages) {
 }
 
 export const analyze = action({
-  args: { extension: v.string(), mime: v.string(), bytes: v.bytes() },
+  args: { schoolId: v.optional(v.id("schools")), extension: v.string(), mime: v.string(), bytes: v.bytes() },
   returns: templateImportProposal,
-  handler: async (ctx, { extension, mime, bytes }): Promise<TemplateImportProposal> => {
+  handler: async (ctx, { schoolId, extension, mime, bytes }): Promise<TemplateImportProposal> => {
     let actor: FunctionReturnType<typeof workers.reserve>;
     try {
-      actor = await ctx.runMutation(workers.reserve, {});
+      actor = await ctx.runMutation(workers.reserve, { schoolId });
     } catch (error) {
       if (error instanceof ConvexError) throw importError("forbidden");
       await reportFailure("generation_failed");
@@ -96,7 +96,7 @@ export const analyze = action({
     if (failure && operational) await reportFailure(failure, actor.schoolId);
     let deliver: boolean;
     try {
-      deliver = await ctx.runMutation(workers.finish, { actor, startedAt, failure, run });
+      deliver = await ctx.runMutation(workers.finish, { actor, selectedSchoolId: schoolId, startedAt, failure, run });
     } catch {
       await reportFailure("generation_failed", actor.schoolId);
       throw importError("generation_failed");

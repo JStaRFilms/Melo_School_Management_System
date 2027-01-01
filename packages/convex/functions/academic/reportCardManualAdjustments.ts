@@ -6,6 +6,7 @@ import {
   assertAdminForSchool,
   getAuthenticatedSchoolMembership,
 } from "./auth";
+import { requireCapability } from "./rbac";
 import { calculateLiveReportCard } from "./reportCardLive";
 import {
   loadReportCardPeriod, loadReportCardClassPeriod, loadReportCardStudentEvidence, resolveUnissuedReportClass,
@@ -88,6 +89,7 @@ async function assertAdjustmentContext(
 
 export const listManualAdjustmentsForStudent = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
     classId: v.id("classes"),
@@ -107,9 +109,21 @@ export const listManualAdjustmentsForStudent = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.assessments.adjust" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.assessments.adjust" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
-    await assertAdjustmentContext(ctx, { ...args, schoolId });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.assessments.adjust");
+    const student = await assertAdjustmentContext(ctx, { ...args, schoolId });
+    if (args.schoolId) {
+      const [period, issued] = await Promise.all([
+        loadReportCardPeriod(ctx, { ...args, schoolId }),
+        resolveStudentTermIssuedReports(ctx, { ...args, expectedSchoolId: schoolId, expectedClassId: args.classId }),
+      ]);
+      if (issued.status === "conflict") throw new ConvexError("Conflicting report records");
+      if (issued.status === "none") {
+        const evidence = await loadReportCardStudentEvidence(ctx, period, student._id);
+        await resolveUnissuedReportClass(ctx, period, student, evidence, args.classId);
+      }
+    }
 
     const rows = await ctx.db
       .query("reportCardManualAdjustments")
@@ -140,6 +154,7 @@ export const listManualAdjustmentsForStudent = query({
 
 export const saveManualAdjustmentsBulk = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
     classId: v.id("classes"),
@@ -160,8 +175,9 @@ export const saveManualAdjustmentsBulk = mutation({
     reset: v.number(),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.assessments.adjust" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.assessments.adjust" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.assessments.adjust");
     const student = await assertAdjustmentContext(ctx, { ...args, schoolId });
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();

@@ -384,7 +384,7 @@ describe("selected branch route adapters", () => {
   it("admits only audited explicit-school callers and requires canonical target membership", () => {
     expect(isWorkspaceBranchScopedRoute("admin", "/admin/permissions")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("admin", "/admin/dashboard")).toBe(true);
-    for (const unaudited of ["/admin/dashboard/extra", "/billing/subscription", "/academic/students/onboarding", "/admin/settings/group-defaults", "/admin/group/extra"]) {
+    for (const unaudited of ["/admin/dashboard/extra", "/billing/subscription/extra", "/admin/settings/group-defaults/extra", "/admin/group/extra"]) {
       expect(isWorkspaceBranchScopedRoute("admin", unaudited)).toBe(false);
       expect(getBranchScopedWorkspaceAccess("admin", unaudited, selected).state).toBe("reconciliation_required");
     }
@@ -401,12 +401,39 @@ describe("selected branch route adapters", () => {
     ["/assessments/results/entry", "academic.assessments.enter"],
     ["/assessments/report-cards", "academic.report_cards.preview"],
     ["/assessments/report-cards/release", "academic.report_cards.preview"],
+    ["/billing/subscription", "finance.reports.view"],
+    ["/billing/usage", "finance.reports.view"],
+    ["/assessments/report-card-extras", "academic.report_cards.preview"],
+    ["/assessments/report-cards/manual-adjustments", "academic.assessments.adjust"],
+    ["/assessments/report-cards/backfill", "academic.assessments.adjust"],
+    ["/assessments/setup/report-card-bundles", "academic.grading_bands.manage"],
+    ["/assessments/setup/reporting-modes", "academic.grading_bands.manage"],
+    ["/academic/knowledge/library", "academic.curriculum.manage"],
+    ["/academic/knowledge/templates", "academic.curriculum.manage"],
+    ["/academic/knowledge/curriculum-import", "academic.curriculum.manage"],
+    ["/academic/knowledge/curriculum-readiness", "academic.curriculum.manage"],
+    ["/academic/knowledge/assessment-profiles", "academic.curriculum.manage"],
+    ["/admin/settings/group-defaults", "settings.general.edit"],
+    ["/academic/students/onboarding", "enrollment.intakes.manage"],
+    ["/academic/students/profile-corrections", "enrollment.intakes.manage"],
+    ["/academic/students/transfers", "enrollment.intakes.manage"],
+    ["/admin/records/family", "enrollment.intakes.manage"],
+    ["/students/import", "system.migration.execute"],
+    ["/academic/students/import", "system.migration.execute"],
+    ["/admin/settings/site", "settings.branding.manage"],
     ["/admin", "staff.list.view"],
     ["/admin/group", "audit.group.view"],
     ["/admin/records/student", "enrollment.intakes.manage"],
     ["/admin/records/class", "academic.classes.manage"],
   ])("scopes %s exactly and requires %s", (path, capability) => {
-    const operator = { ...selected, effectiveCapabilities: [capability] };
+    const secondary = path === "/assessments/setup/reporting-modes" ? "academic.classes.manage"
+      : capability === "academic.assessments.adjust" ? "academic.report_cards.preview" : undefined;
+    const operator = { ...selected, effectiveCapabilities: secondary ? [capability, secondary] : [capability] };
+    if (secondary) {
+      for (const single of [capability, secondary]) {
+        expect(getBranchScopedWorkspaceAccess("admin", path, { ...selected, effectiveCapabilities: [single] }).state).toBe("forbidden");
+      }
+    }
     expect(WORKSPACE_ROUTE_REGISTRY.find(route => route.workspace === "admin" && route.path === path))
       .toMatchObject({ branchScoped: true, branchScopedExact: true });
     expect(getBranchScopedWorkspaceAccess("admin", path, operator).state).toBe("allowed");
@@ -415,22 +442,40 @@ describe("selected branch route adapters", () => {
   });
 
   it.each([
-    "/assessments/report-cards/manual-adjustments",
-    "/assessments/report-cards/backfill",
-    "/assessments/report-card-extras",
+    "/assessments/report-cards/unreviewed",
+    "/academic/timetable/unreviewed",
+    "/admin/audit/unreviewed",
   ])("keeps the unaudited %s route unavailable on a selected branch", path => {
     expect(getAdminWorkspaceAccess(path, {
       ...selected, effectiveCapabilities: ["academic.report_cards.preview", "academic.assessments.adjust", "academic.report_cards.publish_final"],
     }, true).state).toBe("reconciliation_required");
   });
 
-  it("allows the scoped student editor without opening legacy or family routes on a selected branch", () => {
+  it("allows the student editor without opening unknown descendants", () => {
     const editor = "/academic/students/edit";
     const enrollmentAccess = { ...selected, effectiveCapabilities: ["enrollment.intakes.manage"] };
     expect(getBranchScopedWorkspaceAccess("admin", editor, enrollmentAccess).state).toBe("allowed");
     expect(getBranchScopedWorkspaceAccess("admin", editor, selected).state).toBe("forbidden");
-    for (const unaudited of [`${editor}/extra`, "/academic/students/onboarding", "/admin/records/family"]) {
+    for (const unaudited of [`${editor}/extra`, "/academic/students/unreviewed", "/admin/records/family/extra"]) {
       expect(getBranchScopedWorkspaceAccess("admin", unaudited, enrollmentAccess).state).toBe("reconciliation_required");
+    }
+  });
+
+  it("does not extend an audited page to an unregistered child", () => {
+    expect(isWorkspaceBranchScopedRoute("admin", "/admin/assets/unknown")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("admin", "/admin/admissions/example/unknown")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("teacher", "/planning/library/unknown")).toBe(false);
+  });
+
+  it("requires a target admin and branch audit authority for archives without changing default access", () => {
+    const path = "/academic/archived-records";
+    expect(getAdminWorkspaceAccess(path, ready).state).toBe("allowed");
+    expect(getAdminWorkspaceAccess(path, selected, true).state).toBe("allowed");
+    expect(getAdminWorkspaceAccess(path, { ...selected, effectiveCapabilities: [] }, true).state).toBe("forbidden");
+    for (const change of [{ legacyUserId: null }, { legacyRole: "teacher" }]) {
+      expect(getAdminWorkspaceAccess(path, {
+        ...selected, compatibility: { ...selected.compatibility, ...change },
+      }, true).state).toBe("forbidden");
     }
   });
 
@@ -442,11 +487,32 @@ describe("selected branch route adapters", () => {
     expect(getBranchScopedWorkspaceAccess("admin", "/admin/assets", selected).state).toBe("forbidden");
   });
 
+  it.each([
+    ["/assessments/exams", "academic.assessments.enter"],
+    ["/assessments/report-card-workbench", "academic.report_cards.preview"],
+    ["/assessments/report-card-extras", "academic.report_cards.preview"],
+    ["/planning", "academic.planning.use"],
+    ["/planning/videos", "academic.planning.use"],
+    ["/planning/question-bank", "academic.planning.use"],
+  ])("requires a target Teacher workspace role and authority on %s", (path, capability) => {
+    const viewer = {
+      ...selected, effectiveCapabilities: [capability],
+      compatibility: { ...selected.compatibility, permissionManaged: true, legacyRole: "teacher" },
+    };
+    expect(getBranchScopedWorkspaceAccess("teacher", path, viewer).state).toBe("allowed");
+    expect(getBranchScopedWorkspaceAccess("teacher", path, { ...viewer, effectiveCapabilities: [] }).state).toBe("forbidden");
+    for (const change of [{ legacyRole: "staff" }, { legacyUserId: null }]) {
+      expect(getBranchScopedWorkspaceAccess("teacher", path, {
+        ...viewer, compatibility: { ...viewer.compatibility, ...change },
+      }).state).toBe("forbidden");
+    }
+  });
+
   it("allows only the fully scoped teacher assessment, enrollment, and planning chains", () => {
     const teacher = {
       ...selected,
       effectiveCapabilities: ["academic.assessments.enter", "enrollment.intakes.manage", "academic.planning.use"],
-      compatibility: { ...selected.compatibility, legacyRole: "teacher" },
+      compatibility: { ...selected.compatibility, legacyRole: "teacher", permissionManaged: true },
       teacherAssignments: { source: "domain_checks_required" as const, legacyTeacherId: "teacher-two" },
     };
     expect(isWorkspaceBranchScopedRoute("teacher", "/")).toBe(true);
@@ -455,16 +521,16 @@ describe("selected branch route adapters", () => {
     expect(isWorkspaceBranchScopedRoute("teacher", "/enrollment/subjects")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/planning/lesson-plans")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/planning/library")).toBe(true);
-    expect(isWorkspaceBranchScopedRoute("teacher", "/planning/videos")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("teacher", "/planning/videos")).toBe(true);
     expect(getAccessibleWorkspaceSections("teacher", { access: teacher, branchScopedOnly: true }).map(section => section.href))
-      .toEqual(["/", "/assessments/exams/entry", "/enrollment/subjects", "/planning/library"]);
+      .toEqual(["/", "/assessments/exams/entry", "/enrollment/subjects", "/planning", "/planning/library", "/planning/videos"]);
     expect(getAccessibleWorkspaceSections("teacher", { access: teacher, branchScopedOnly: true, teacherHasAssignments: false }).map(section => section.href))
-      .toEqual(["/", "/planning/library"]);
+      .toEqual(["/", "/planning", "/planning/library", "/planning/videos"]);
     expect(getBranchScopedWorkspaceAccess("teacher", "/assessments/report-cards", {
       ...teacher,
       effectiveCapabilities: [...teacher.effectiveCapabilities, "academic.report_cards.preview"],
     }).state).toBe("allowed");
-    const unscopedDecision = getBranchScopedWorkspaceAccess("teacher", "/planning/videos", teacher);
+    const unscopedDecision = getBranchScopedWorkspaceAccess("teacher", "/planning/videos/unreviewed", teacher);
     expect(unscopedDecision.state).toBe("reconciliation_required");
     expect("message" in unscopedDecision ? unscopedDecision.message : "").not.toMatch(/domain adapters|data calls/i);
 

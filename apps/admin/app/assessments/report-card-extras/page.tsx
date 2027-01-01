@@ -8,6 +8,7 @@ import { ClassWorkspaceContext, UnavailableClassSelection } from "@/ClassWorkspa
 import { useClassPeriod } from "@/useClassPeriod";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useEffect, useMemo, useState } from "react";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import { ExtrasSelectionBar } from "./components/ExtrasSelectionBar";
@@ -16,8 +17,7 @@ import type { ExtrasEntry,ExtrasSelection,SelectorOption } from "./components/ty
 
 export default function AdminReportCardExtrasPage() {
   const { workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready"
-    ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
+  const { activeBranchId: schoolId } = useActiveBranch();
   const [branch, setBranch] = useState<{ schoolId: Id<"schools"> | null; switched: boolean }>({ schoolId: null, switched: false });
   if (schoolId && branch.schoolId !== schoolId)
     setBranch({ schoolId, switched: branch.schoolId !== null || branch.switched });

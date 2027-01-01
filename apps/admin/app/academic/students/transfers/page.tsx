@@ -31,7 +31,7 @@ export default function TransfersPage() {
   );
 }
 function WorkspaceGate() {
-  const { workspaceAccess } = useAuth();
+  const { workspaceAccess, session } = useAuth();
   const schoolId =
     workspaceAccess?.state === "ready"
       ? (workspaceAccess.branch.schoolId as Id<"schools">)
@@ -40,7 +40,7 @@ function WorkspaceGate() {
     transfers.getTransferWorkspace,
     schoolId ? { schoolId } : "skip",
   );
-  if (!schoolId || workspace === undefined)
+  if (workspaceAccess?.state !== "ready" || !schoolId || workspace === undefined)
     return <p role="status">Checking transfer authority…</p>;
   if (!workspace.allowed)
     return (
@@ -50,7 +50,7 @@ function WorkspaceGate() {
     );
   return (
     <TransferWorkspace
-      key={`${schoolId}:${workspaceAccess?.state === "ready" ? workspaceAccess.compatibility.legacyUserId : ""}`}
+      key={`${schoolId}:${workspaceAccess.compatibility.legacyUserId}:${session?.user.id}`}
       schoolId={schoolId}
       workspace={workspace}
     />
@@ -68,7 +68,7 @@ function TransferWorkspace({
   const [selected, setSelected] = useState<Id<"studentTransfers">>();
   // IDs from links are untrusted input; the history query normalizes strings without throwing.
   const [historyStudent, setHistoryStudent] = useState<string | undefined>(
-    () => params.get("student") ?? undefined,
+    () => params.getAll("schoolId").every(id => id === schoolId) ? params.get("student") ?? undefined : undefined,
   );
   const outgoing = usePaginatedQuery(
     transfers.listTransfersBySchool,
@@ -179,7 +179,7 @@ function TransferWorkspace({
           )}
         </div>
       </div>
-      {historyStudent && <History studentId={historyStudent} />}
+      {historyStudent && <History schoolId={schoolId} studentId={historyStudent} />}
       <p className="text-sm text-ui-fg-muted">
         Only identity and explicitly supplied academic/attendance summaries are
         shared. No financial, health, safeguarding or disciplinary records are
@@ -506,7 +506,7 @@ function Review({
   workspace: Workspace;
   onHistory: (id: Id<"students">) => void;
 }) {
-  const record = useQuery(transfers.getTransfer, { transferId });
+  const record = useQuery(transfers.getTransfer, { schoolId, transferId });
   const release = useMutation(transfers.authorizeSourceRelease);
   const accept = useMutation(transfers.acceptDestinationTransfer);
   const abort = useMutation(transfers.rejectOrCancelTransfer);
@@ -796,7 +796,7 @@ function Review({
                 onClick={() =>
                   void perform(() =>
                     release({
-                      transferId,
+                      schoolId, transferId,
                       sourceReleaseNote: reason.trim() || undefined,
                     }),
                   )
@@ -822,7 +822,7 @@ function Review({
                 onClick={() => {
                   if (!classId || !sessionId) return;
                   const args = {
-                    transferId,
+                    schoolId, transferId,
                     destinationClassId: classId,
                     destinationSessionId: sessionId,
                     expectedPolicyVersion: number?.available
@@ -871,7 +871,7 @@ function Review({
               onClick={() =>
                 void perform(() =>
                   abort({
-                    transferId,
+                    schoolId, transferId,
                     action: source ? "cancelled" : "rejected",
                     reason,
                   }),
@@ -898,7 +898,7 @@ function Review({
           <button
             className="rounded border border-status-warning-border p-2"
             disabled={!confirmed || reason.trim().length < 12}
-            onClick={() => void perform(() => reverseCompleted({ transferId, reason, confirmation: "REVERSE COMPLETED TRANSFER" }))}
+            onClick={() => void perform(() => reverseCompleted({ schoolId, transferId, reason, confirmation: "REVERSE COMPLETED TRANSFER" }))}
           >
             Reverse completed transfer
           </button>
@@ -964,8 +964,8 @@ function Timeline({ record }: { record: Transfer }) {
     </ol>
   );
 }
-function History({ studentId }: { studentId: string }) {
-  const history = useQuery(transfers.getStudentTransferHistory, { studentId });
+function History({ schoolId, studentId }: { schoolId: Id<"schools">; studentId: string }) {
+  const history = useQuery(transfers.getStudentTransferHistory, { schoolId, studentId });
   return (
     <section
       className="space-y-3"

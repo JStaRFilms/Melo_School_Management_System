@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { DepartureGuardProvider } from "@school/shared/drafts";
+import { DepartureGuardProvider, useDepartureGuard } from "@school/shared/drafts";
 import StudentOnboardingPage from "../app/academic/students/onboarding/page";
 import StudentsPage from "../app/academic/students/page";
 import StudentEditorPage from "../app/academic/students/edit/page";
@@ -11,10 +11,10 @@ const mocks = vi.hoisted(() => ({
   classes: [{ _id: "class-one", name: "Synthetic Class", level: "P1" }],
   profile: undefined as Record<string, unknown> | undefined,
   matrix: { subjects: [{ _id: "math", name: "Math", code: "MTH" }], students: [] as Array<Record<string, unknown>> },
-  queryParams: "",
+  queryParams: "", school: "school-one",
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.queryParams) }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school-one" }, effectiveCapabilities: [] }, session: { user: { id: "operator" } } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: mocks.school }, compatibility: { legacyUserId: "operator" }, effectiveCapabilities: [] }, session: { user: { id: "operator" } } }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "operator" }) }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: (options: { onRestore: (payload: unknown) => void }) => {
   mocks.restore = options.onRestore;
@@ -29,7 +29,7 @@ vi.mock("convex/react", () => ({
   useQuery: (reference: FunctionReference<"query"> | string, args: unknown) => {
     if (args === "skip") return undefined;
     const name = typeof reference === "string" ? reference : getFunctionName(reference);
-    mocks.queries(name);
+    mocks.queries(name, args);
     if (name.endsWith(":listClasses") || name.endsWith(":listClassOptions")) return mocks.classes;
     if (name.endsWith(":listSessions")) return [{ _id: "session-new", name: "Promoted session", isActive: true }];
     if (name.endsWith(":listTermsBySession")) return [];
@@ -50,11 +50,33 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("../app/academic/students/components/StudentPhotoPanel", () => ({ StudentPhotoPanel: () => <p>Photo upload</p> }));
 beforeEach(() => {
-  mocks.create.mockResolvedValue("student-one"); mocks.closure.mockResolvedValue(null); mocks.queryParams = ""; mocks.profile = undefined;
+  mocks.create.mockResolvedValue("student-one"); mocks.closure.mockResolvedValue(null); mocks.queryParams = ""; mocks.profile = undefined; mocks.school = "school-one";
   mocks.matrix.students = [];
   Object.defineProperty(window, "matchMedia", { writable: true, value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+it("guards unsaved onboarding data and mounts a clean form for the next branch", async () => {
+  const switchBranch = vi.fn();
+  function BranchControl() {
+    const { requestDeparture } = useDepartureGuard();
+    return <button onClick={async () => { if (await requestDeparture({ kind: "branch", schoolId: "school-two" })) switchBranch(); }}>Switch branch</button>;
+  }
+  const page = <DepartureGuardProvider><BranchControl /><StudentOnboardingPage /></DepartureGuardProvider>;
+  const view = render(page);
+  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Only in the original branch" } });
+  fireEvent.click(screen.getByRole("button", { name: "Switch branch" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Stay here" }));
+  expect(switchBranch).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("First name")).toHaveValue("Only in the original branch");
+  fireEvent.click(screen.getByRole("button", { name: "Switch branch" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Discard and leave" }));
+  await waitFor(() => expect(switchBranch).toHaveBeenCalledOnce());
+  mocks.school = "school-two";
+  view.rerender(<DepartureGuardProvider><BranchControl /><StudentOnboardingPage /></DepartureGuardProvider>);
+  expect(screen.getByLabelText("First name")).toHaveValue("");
+  expect(mocks.queries).toHaveBeenCalledWith("functions/academic/academicSetup:listClassOptions", { schoolId: "school-two" });
+});
 
 function fillStudent() {
   fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Mary Jane" } });
@@ -77,8 +99,8 @@ for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage]
   it(`${entry} submits structured names and all captured fields in one atomic request`, async () => {
     render(<DepartureGuardProvider><Page /></DepartureGuardProvider>);
     if (entry === "standalone student-first") {
-      expect(mocks.queries).toHaveBeenCalledWith("functions/academic/academicSetup:listClassOptions");
-      expect(mocks.queries).not.toHaveBeenCalledWith("functions/academic/academicSetup:listClasses");
+      expect(mocks.queries).toHaveBeenCalledWith("functions/academic/academicSetup:listClassOptions", { schoolId: "school-one" });
+      expect(mocks.queries.mock.calls.map(([name]) => name)).not.toContain("functions/academic/academicSetup:listClasses");
     } else {
       fireEvent.click(screen.getByRole("button", { name: "New admission" }));
     }
@@ -92,7 +114,7 @@ for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage]
     fireEvent.click(screen.getByRole("button", { name: "Admit student" }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
-      ...(Page === StudentEditorPage && { schoolId: "school-one" }),
+      schoolId: "school-one",
       firstName: "Mary", middleName: "Jane", lastName: "De La Cruz", admissionNumber: "TEST-1", classId: "class-one",
       gender: "Female", houseName: "Blue", dateOfBirth: Date.UTC(2014, 4, 15), address: "Captured student address", addressMode: "residential",
       emergencyContactMode: "override", guardianName: "Separate Contact", guardianPhone: "+2348098765432",

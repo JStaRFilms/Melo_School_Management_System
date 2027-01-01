@@ -5,6 +5,7 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { getUserFacingErrorMessage } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { CORRECTION_FIELD_LABELS, toggleCorrectionField, hasUsableCorrectionNameScope, type ParentCorrectionField, type ChildCorrectionField } from "@school/shared/profile-corrections";
 import { ProfileCorrectionChanges } from "@school/shared/components/ProfileCorrectionChanges";
@@ -15,12 +16,16 @@ const refs = api.functions.academic.profileCorrections;
 export function InvalidCorrectionRequestAction({ schoolId, request }: { schoolId: Id<"schools">; request: FunctionReturnType<typeof refs.listRequests>["page"][number] }) {
   const decide = useMutation(refs.decide);
   const [reason, setReason] = useState(""); const [pending, setPending] = useState(false); const [error, setError] = useState("");
+  useDirtyForm({ name: "Profile correction decision", isDirty: Boolean(reason) || pending, discard: () => {
+    if (pending) throw new Error("Wait for the profile correction decision to finish.");
+    setReason("");
+  } });
   return <div className="mt-3 space-y-2">
     <p className="text-sm">Current profile access changed. Only closing this permission is available. Profile values and draft details are withheld.</p>
     <label className="grid gap-1 text-sm font-bold">Reason to close invalid permission<input className={workspaceInputClass} value={reason} maxLength={500} disabled={pending} onChange={e => setReason(e.target.value)} /></label>
     <button type="button" className={workspaceControlClass} disabled={pending || !reason.trim()} onClick={async () => {
       setPending(true); setError("");
-      try { await decide({ schoolId, requestId: request.requestId, expectedRevision: request.revision, decision: request.state === "requested" ? "reject" : "revoke", reason }); }
+      try { await decide({ schoolId, requestId: request.requestId, expectedRevision: request.revision, decision: request.state === "requested" ? "reject" : "revoke", reason }); setReason(""); }
       catch (e) { setError(getUserFacingErrorMessage(e, "Permission could not be closed. Reload before retrying.")); }
       finally { setPending(false); }
     }}>Close invalid permission</button>
@@ -33,6 +38,10 @@ export function CorrectionDecision({ schoolId, request }: { schoolId: Id<"school
   const [parentFields, setParentFields] = useState<ParentCorrectionField[]>([]);
   const [childFields, setChildFields] = useState<ChildCorrectionField[]>([]);
   const [reason, setReason] = useState(""); const [pending, setPending] = useState(false); const [error, setError] = useState("");
+  useDirtyForm({ name: "Profile correction decision", isDirty: Boolean(reason || parentFields.length || childFields.length) || pending, discard: () => {
+    if (pending) throw new Error("Wait for the profile correction decision to finish.");
+    setReason(""); setParentFields([]); setChildFields([]);
+  } });
   async function decision(value: "grant" | "reject" | "revoke") {
     setPending(true); setError("");
     try {
@@ -40,6 +49,7 @@ export function CorrectionDecision({ schoolId, request }: { schoolId: Id<"school
         ...(value === "grant" ? { allowedScope: { parentFields, childFields,
           parentMemberId: parentFields.includes("address") ? request.requestedScope.parentMemberId : undefined,
           childId: childFields.length ? request.requestedScope.childId : undefined } } : { reason }) });
+      setReason(""); setParentFields([]); setChildFields([]);
     } catch (e) { setError(getUserFacingErrorMessage(e, "Permission decision failed. Reload the request before retrying.")); } finally { setPending(false); }
   }
   return <section aria-label="Restricted correction request detail" className="space-y-4 border-t border-ui-border pt-6">
