@@ -17,6 +17,7 @@ import {
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import { TeacherSheet } from "@/lib/components/ui/TeacherSheet";
 import { getUserFacingErrorMessage } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 
 import type {
   AssessmentDraftItem,
@@ -492,6 +493,25 @@ export function QuestionBankWorkspaceScreen({
       }
     };
   }, [canAutosave, dirty, isGenerating, persistDraft, signature]);
+
+  useDirtyForm({
+    name: "Assessment draft",
+    isDirty: dirty || isGenerating || saveState === "saving",
+    save: canAutosave && !isGenerating ? async () => {
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      await persistDraft("generation");
+    } : undefined,
+    discard: () => {
+      if (isGenerating || saveState === "saving") throw new Error("Wait for the assessment draft to finish saving.");
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      setTitle(workspace.draft.title);
+      setDescription(workspace.draft.description ?? "");
+      setItems(workspace.items.map(mapWorkspaceItem));
+      setEffectiveGenerationSettings(getSettingsFromWorkspace(workspace));
+      lastSavedSignatureRef.current = workspaceSignature;
+      setLastSavedSignature(workspaceSignature);
+    },
+  });
 
   const handleManualSave = useCallback(async () => {
     if (!dirty) {

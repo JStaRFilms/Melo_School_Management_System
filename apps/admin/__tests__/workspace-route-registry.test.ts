@@ -3,25 +3,41 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { expect, it } from "vitest";
-import { ADMIN_AGENT_CONTROL_PATH, WORKSPACE_ROUTE_REGISTRY, getAccessibleWorkspaceSections, getAdminWorkspaceAccess, type WorkspaceAccessSummary } from "@school/shared";
+import { CAPABILITY_CATALOG } from "../../../packages/shared/src/capability-contract";
+import { getBranchScopedWorkspaceAccess, ADMIN_AGENT_CONTROL_PATH, WORKSPACE_ROUTE_REGISTRY, getAccessibleWorkspaceSections, getAdminWorkspaceAccess, type WorkspaceAccessSummary } from "@school/shared";
 
-function adminPagePaths(directory: string, segments: string[] = []): string[] {
+function pagePaths(directory: string, segments: string[] = []): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     if (entry.isDirectory()) {
       const hidden = entry.name.startsWith("@") || /^\(.+\)$/.test(entry.name);
-      return adminPagePaths(join(directory, entry.name), hidden ? segments : [...segments, entry.name]);
+      return pagePaths(join(directory, entry.name), hidden ? segments : [...segments, entry.name]);
     }
     return entry.name === "page.tsx" ? [`/${segments.join("/")}`] : [];
   });
 }
 
-it("has an explicit registry entry for every Admin App Router page", () => {
-  const directory = fileURLToPath(new URL("../app/", import.meta.url));
-  const registered = new Set(WORKSPACE_ROUTE_REGISTRY
-    .filter(route => route.workspace !== "teacher" && route.page !== false)
-    .map(route => route.path));
-  const missing = adminPagePaths(directory).filter(path => !registered.has(path));
-  expect(missing.sort(), "Unregistered Admin pages").toEqual([]);
+const selected: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
+  state: "ready", branch: { schoolId: "second", name: "Annex", slug: "annex", status: "active" },
+  membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: false },
+  displayTitle: null, effectiveCapabilities: [...CAPABILITY_CATALOG],
+  compatibility: { mode: "canonical", permissionManaged: true, legacyUserId: "target-user", legacyRole: "admin",
+    legacyIsSchoolAdmin: true, adminParity: "not_applicable", legacyDefaultSchoolId: "first" },
+  teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
+};
+
+it.each(["admin", "teacher"] as const)("checks every %s workspace page against selected-branch access", workspace => {
+  const directory = fileURLToPath(new URL(`../../${workspace}/app/`, import.meta.url));
+  for (const path of pagePaths(directory)) {
+    if (workspace === "teacher" && ["/invite/[token]", "/sign-in", "/forgot-password", "/reset-password", "/switch-areas"].includes(path)) continue;
+    const route = WORKSPACE_ROUTE_REGISTRY.find(item => item.page !== false && item.path === path &&
+      (workspace === "teacher" ? item.workspace === "teacher" : item.workspace !== "teacher"));
+    expect(route, `Unregistered ${workspace} page: ${path}`).toBeDefined();
+    if (route?.workspace !== workspace || route.access === "entry" || route.access === "public") continue;
+    expect(route.branchScoped, `Audit and scope ${path} before exposing it on a second branch`).toBe(true);
+    const url = path.replace("[publicId]", "application-example");
+    expect(getBranchScopedWorkspaceAccess(workspace, url, selected).state, path).toBe("allowed");
+    expect(getBranchScopedWorkspaceAccess(workspace, url, { ...selected, membership: null }).state, path).toBe("forbidden");
+  }
 });
 
 it("exposes Agent Control in Operations only with managed membership and an explicit Agent Control capability", () => {

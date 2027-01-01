@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import { QuestionBankWorkspaceScreen } from "../components/QuestionBankWorkspaceScreen";
 import type { AssessmentBankSaveResult, AssessmentWorkspaceData } from "../types";
 
@@ -39,7 +40,7 @@ function saveResult(title: string): AssessmentBankSaveResult {
 }
 function renderScreen(onSaveDraft: Parameters<typeof QuestionBankWorkspaceScreen>[0]["onSaveDraft"], onGenerateDraft: Parameters<typeof QuestionBankWorkspaceScreen>[0]["onGenerateDraft"]) {
   render(<QuestionBankWorkspaceScreen workspace={workspace()} onDraftModeChange={vi.fn()}
-    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={onSaveDraft} onGenerateDraft={onGenerateDraft} />);
+    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={onSaveDraft} onGenerateDraft={onGenerateDraft} />, { wrapper: DepartureGuardProvider });
 }
 function editDraft() {
   fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Unsaved title" } });
@@ -133,7 +134,7 @@ it("does not save or quote after unmount while an older autosave is pending", as
   const save = vi.fn().mockImplementation(() => new Promise(resolve => { finishOld = resolve; }));
   const generate = vi.fn();
   const view = render(<QuestionBankWorkspaceScreen workspace={workspace()} onDraftModeChange={vi.fn()}
-    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={save} onGenerateDraft={generate} />);
+    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={save} onGenerateDraft={generate} />, { wrapper: DepartureGuardProvider });
   fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Older autosave" } });
   await act(async () => { vi.advanceTimersByTime(1200); });
   vi.useRealTimers();

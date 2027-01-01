@@ -1,5 +1,6 @@
 "use client";
 
+import { useDirtyForm } from "@school/shared/drafts";
 import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { encodeSiteUploadMetadata } from "@school/shared/site-upload-metadata";
 import { appToast } from "@school/shared/toast";
@@ -90,6 +91,11 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
   const [decorative, setDecorative] = useState(false);
   const [uploadKind, setUploadKind] = useState<"hero" | "logo" | "favicon" | "gallery" | "staff" | "facility" | "social_share">("hero");
   const [validation, setValidation] = useState<boolean | null>(null);
+  useDirtyForm({
+    name: "School website",
+    isDirty: dirty || Boolean(file || alt || hostname || reference || expiry || confirmed),
+    discard: () => setDirty(false),
+  });
   async function load(replace = false) {
     const result = await read({ schoolId });
     setView(result);

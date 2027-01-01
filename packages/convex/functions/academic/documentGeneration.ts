@@ -1143,6 +1143,7 @@ const lessonArgs = v.object({
   planningContext: planningContextValidator,
 });
 const assessmentArgs = v.object({
+  schoolId: v.optional(v.id("schools")),
   draftMode: draftModeValidator,
   sourceIds: v.array(v.id("knowledgeMaterials")),
   targetTopicLabel: v.optional(v.string()),
@@ -1157,7 +1158,7 @@ type PreparedLesson = {
   prompt: { system: string; prompt: string }; modelId: string; digest: string; minimumUnits: number;
 };
 type PreparedAssessment = {
-  kind: "assessment"; args: AssessmentArgs; workspace: AssessmentWorkspace; settings: EffectiveGenerationSettings; outputCap: number;
+  kind: "assessment"; args: AssessmentArgs; schoolId: Id<"schools">; workspace: AssessmentWorkspace; settings: EffectiveGenerationSettings; outputCap: number;
   sourceIds: Array<Id<"knowledgeMaterials">>; subjectId: Id<"subjects">; level: string; topic: string | null;
   outputType: AssessmentOutputType; prompt: { system: string; prompt: string }; modelId: string; digest: string; minimumUnits: number;
 };
@@ -1232,13 +1233,14 @@ async function prepareLesson(ctx: ActionCtx, args: LessonArgs): Promise<Prepared
   const bound = await boundRequest("lesson", args, args.outputType, modelId, outputCap, prompt, { workspace, excerpts });
   return { kind: "lesson", args, workspace, excerpts, sourceIds, subjectId, level, topic, prompt, modelId, outputCap, ...bound };
 }
-async function prepareAssessment(ctx: ActionCtx, args: AssessmentArgs): Promise<PreparedAssessment> {
-  await requireStaffGenerationContext(ctx);
+async function prepareAssessment(ctx: ActionCtx, args: AssessmentArgs, expectedSchoolId?: Id<"schools">): Promise<PreparedAssessment> {
+  const { schoolId } = await requireStaffGenerationContext(ctx, args.schoolId);
+  if (expectedSchoolId && expectedSchoolId !== schoolId) throw new ConvexError("AI attempt unavailable for this school");
   const sourceIds = checkedSources(args.sourceIds);
   args = { ...args, sourceIds };
   const outputType: AssessmentOutputType = args.draftMode === "exam_draft" ? "cbt_draft" : "question_bank_draft";
   const workspace = await ctx.runQuery(api.functions.academic.lessonKnowledgeAssessmentDrafts.getTeacherAssessmentBankWorkspace,
-    { draftMode: args.draftMode, sourceIds, planningContext: args.planningContext }) as AssessmentWorkspace;
+    { schoolId: args.schoolId, draftMode: args.draftMode, sourceIds, planningContext: args.planningContext }) as AssessmentWorkspace;
   if (!workspace.canGenerate) throw new ConvexError(workspace.warnings[0] ?? "Generation blocked for the selected sources.");
   const requested = args.effectiveGenerationSettings ?? workspace.draft.effectiveGenerationSettings;
   if (!requested) throw new ConvexError("Assessment generation settings are required.");
@@ -1262,15 +1264,12 @@ async function prepareAssessment(ctx: ActionCtx, args: AssessmentArgs): Promise<
   const prompt = buildPromptForAssessmentOutputType(outputType, context);
   const modelId = resolveDocumentModelId(outputType);
   const bound = await boundRequest("assessment", args, outputType, modelId, outputCap, prompt, { workspace, settings });
-  return { kind: "assessment", args, workspace, settings, sourceIds, subjectId, level, topic, outputType, prompt, modelId, outputCap, ...bound };
+  return { kind: "assessment", args, schoolId, workspace, settings, sourceIds, subjectId, level, topic, outputType, prompt, modelId, outputCap, ...bound };
 }
 async function quotePrepared(ctx: ActionCtx, prepared: PreparedLesson | PreparedAssessment, key: string): Promise<{ attemptId: Id<"usageOperationAttempts">; estimate: number; modelProfile: string; expiresAt: number; status: string; availableUnits: number; remainingAfterHold: number }> {
-  const viewer = await requireStaffGenerationContext(
-    ctx,
-    prepared.kind === "lesson" ? prepared.args.schoolId : undefined,
-  );
+  const schoolId = prepared.kind === "assessment" ? prepared.schoolId : (await requireStaffGenerationContext(ctx, prepared.args.schoolId)).schoolId;
   return await ctx.runMutation(internal.functions.academic.aiSpend.quote, {
-    schoolId: viewer.schoolId, task: prepared.kind === "lesson" ? "teacher_lesson_plan" : "teacher_assessment",
+    schoolId, task: prepared.kind === "lesson" ? "teacher_lesson_plan" : "teacher_assessment",
     digest: prepared.digest, modelId: prepared.modelId, minimumUnits: prepared.minimumUnits,
     idempotencyKey: key,
     requestArgs: JSON.stringify({ kind: prepared.kind, args: prepared.args }),
@@ -1305,8 +1304,8 @@ function sdkFailureUsage(error: unknown, attemptId: Id<"usageOperationAttempts">
     return undefined;
   }
 }
-async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">, kind: "lesson" | "assessment"): Promise<unknown> {
-  const row = await ctx.runQuery(internal.functions.academic.aiSpend.load, { attemptId });
+async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">, kind: "lesson" | "assessment", schoolId?: Id<"schools">): Promise<unknown> {
+  const row = await ctx.runQuery(internal.functions.academic.aiSpend.load, { attemptId, schoolId });
   if (row.status !== "reserved") throw new ConvexError("Attempt is not awaiting dispatch. Check its status; never replay a claimed call.");
   // The persisted JSON contains identifiers/settings only. Re-read every source, template,
   // related artifact and effective profile before claiming; changed inputs fail closed.
@@ -1314,11 +1313,11 @@ async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">,
   try {
     const request = JSON.parse(row.requestArgs) as { kind: string; args: LessonArgs | AssessmentArgs };
     if (request.kind !== kind) throw new ConvexError("Output type changed; request a new quote.");
-    bound = kind === "lesson" ? await prepareLesson(ctx, request.args as LessonArgs) : await prepareAssessment(ctx, request.args as AssessmentArgs);
+    bound = kind === "lesson" ? await prepareLesson(ctx, request.args as LessonArgs) : await prepareAssessment(ctx, request.args as AssessmentArgs, row.schoolId);
     if (row.digest !== bound.digest || row.modelId !== bound.modelId || row.estimate < bound.minimumUnits) throw new ConvexError("Sources, template, settings or model changed. Cancel and request a new quote.");
   } catch (error) {
     // A preparation failure cannot have reached the provider. A cancelled hold is safe.
-    await ctx.runMutation(api.functions.academic.aiSpend.cancel, { attemptId });
+    await ctx.runMutation(api.functions.academic.aiSpend.cancel, { attemptId, schoolId });
     throw error;
   }
   const claim = await ctx.runMutation(internal.functions.academic.aiSpend.claim, { attemptId, digest: bound.digest, modelId: bound.modelId });
@@ -1417,7 +1416,7 @@ async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">,
       ? "Measured provider result could not be staged. Platform must reconcile this held attempt."
       : "Measured provider result could not be staged or marked for review. The hold remains. Check attempt status and contact Platform.");
   }
-  return await finishStaged(ctx, attemptId);
+  return await finishStaged(ctx, attemptId, row.schoolId);
 }
 
 type StagedResult = {
@@ -1435,8 +1434,8 @@ type StagedResult = {
   settings?: EffectiveGenerationSettings;
   outputType?: AssessmentOutputType;
 };
-async function finishStaged(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">): Promise<unknown> {
-  const row = await ctx.runQuery(internal.functions.academic.aiSpend.staged, { attemptId });
+async function finishStaged(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">, schoolId?: Id<"schools">): Promise<unknown> {
+  const row = await ctx.runQuery(internal.functions.academic.aiSpend.staged, { attemptId, schoolId });
   if (row.resultId) return { resultId: row.resultId, status: "settled" };
   if (row.status === "dispatch_started" || row.status === "needs_reconciliation") {
     try {
@@ -1487,7 +1486,7 @@ async function finishStaged(ctx: ActionCtx, attemptId: Id<"usageOperationAttempt
   const snapshot = buildAssessmentSourceSelectionSnapshot({ draftMode: data.args.draftMode, outputType: data.outputType,
     sourceIds: data.sourceIds.map(String), subjectId: String(data.subjectId), level: data.level, topicLabel: data.topic });
   const saved = await ctx.runMutation(internal.functions.academic.lessonKnowledgeAssessmentDrafts.saveGeneratedAssessmentBankDraft, {
-    attemptId, bankId: data.bankId ?? null, expectedBankRevision: revision as number | null,
+    schoolId: data.args.schoolId, attemptId, bankId: data.bankId ?? null, expectedBankRevision: revision as number | null,
     draftMode: data.args.draftMode, title: draft.title, description: draft.description,
     sourceIds: data.sourceIds, sourceSelectionSnapshot: snapshot, subjectId: data.subjectId, level: data.level, topicLabel: data.topic,
     planningContext: data.args.planningContext,
@@ -1499,14 +1498,14 @@ async function finishStaged(ctx: ActionCtx, attemptId: Id<"usageOperationAttempt
     generationMeta: { attempts: 1, repaired: false, validationIssues: [], aiRunLogId: String(aiRunLogId ?? "") } };
 }
 export const recoverTeacherGenerationDraft = action({
-  args: { attemptId: v.id("usageOperationAttempts") },
-  handler: async (ctx, { attemptId }): Promise<unknown> => finishStaged(ctx, attemptId),
+  args: { attemptId: v.id("usageOperationAttempts"), schoolId: v.optional(v.id("schools")) },
+  handler: async (ctx, { attemptId, schoolId }): Promise<unknown> => finishStaged(ctx, attemptId, schoolId),
 });
 export const generateTeacherLessonPlanDraft = action({
   args: { attemptId: v.id("usageOperationAttempts") },
   handler: async (ctx, { attemptId }): Promise<unknown> => runBound(ctx, attemptId, "lesson"),
 });
 export const generateTeacherAssessmentDraft = action({
-  args: { attemptId: v.id("usageOperationAttempts") },
-  handler: async (ctx, { attemptId }): Promise<unknown> => runBound(ctx, attemptId, "assessment"),
+  args: { attemptId: v.id("usageOperationAttempts"), schoolId: v.optional(v.id("schools")) },
+  handler: async (ctx, { attemptId, schoolId }): Promise<unknown> => runBound(ctx, attemptId, "assessment", schoolId),
 });

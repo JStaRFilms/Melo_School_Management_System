@@ -36,16 +36,17 @@ Admin and Teacher read the stored display name through `functions/auth:getViewer
 5. Portal is now a live workspace destination in the navigation model, so the area switcher can route to the authenticated parent/student portal instead of a placeholder.
 6. The admin workspace now includes a dedicated Finance/Billing link so school billing surfaces remain discoverable without mixing them into assessment routes.
 
-### Active branch in Admin
+### Active branch in Admin and Teacher
 
-The Admin shell uses the selected branch on these exact pages:
+Each authenticated workspace page needs its own selected-school review in `WORKSPACE_ROUTE_REGISTRY`. A page can inherit a capability rule, but not a parent page’s branch approval. The filesystem test in `apps/admin/__tests__/workspace-route-registry.test.ts` checks both apps. Public and sign-in pages, Gate and Ops are outside this contract.
 
-- **Wave 1:** Home, Billing & Invoices, Collections, Fee Clearance, Bank Accounts, Settlements, Students, Teachers, and School Settings.
-- **Wave 2:** Sessions & Terms, Classes, Subjects, Events & Calendar, Score Entry, Report Cards, Admin Users, School Group, Student 360, and Class 360.
+- **People:** Student import requires migration authority. Family records use enrollment access, with separate checks for fee visibility. Archive Audit retains its default-school rules; another branch requires a mapped administrator or school administrator with branch audit access. Restoring a record also requires the permission for that operation.
+- **Academics:** Report extras use preview access for reading and assessment entry for saving. Neither permission grants publication. Teacher planning and assessment pages retain their role, module and assignment checks.
+- **Settings and Finance:** Group Defaults resolves the current school from the viewer’s linked memberships, never the first school in the list. Viewing a balance does not grant checkout authority.
 
-The route registry checks active membership and capabilities. Unreviewed descendants stay unavailable on a non-default branch, including Report Cards Manual Adjustments, Backfill, and Release, and the separate Report Card Extras page. Independently scoped descendants keep their own rules.
+Confirming a switch removes old query and fragment context, apart from the report release view preference. An application detail returns to Admissions because the path contains a school-specific ID. Canceling a dirty-form prompt leaves the branch and URL unchanged.
 
-The client sends the selected `schoolId` to Convex for every operation on those pages. Convex checks membership and authority for that school and checks the school on referenced records. Existing callers that omit a newly optional `schoolId` keep their legacy scope. School Group uses the selected branch to authorize access to its linked group. An operation on another branch in that group still checks the intended target and its existing permissions. Changing branches clears record IDs from the current URL and resets forms and drawers before loading the new branch.
+The client sends the selected `schoolId` to Convex for every operation on those pages. Convex checks membership and authority for that school and checks the school on referenced records. Existing callers that omit a newly optional `schoolId` keep their legacy scope. School Group uses the selected branch to authorize access to its linked group. An operation on another branch in that group still checks the intended target and its existing permissions.
 
 ## Database Schema
 

@@ -6,7 +6,7 @@ type StagedGradeRow = StagedStudentRow;
 
 export interface ResultsReviewTabProps {
   records: StagedGradeRow[];
-  onPatchField: (recordId: string, patch: Record<string, unknown>) => Promise<void>;
+  onPatchField: (recordId: string, patch: Record<string, unknown>, input?: HTMLInputElement) => Promise<void>;
   onReview: (record: StagedStudentRow) => void;
 }
 
@@ -86,10 +86,10 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3 font-medium text-indigo-900">
                       <input
                         type="text"
-                        defaultValue={rec.parsedData.subjectName || ""}
+                        data-import-autosave defaultValue={rec.parsedData.subjectName || ""}
                         onBlur={(e) => {
                           if (e.target.value !== (rec.parsedData.subjectName || "")) {
-                            onPatchField(rec._id, { subjectName: e.target.value });
+                            onPatchField(rec._id, { subjectName: e.target.value }, e.currentTarget);
                           }
                         }}
                         className="w-36 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-semibold text-indigo-700 hover:border-slate-300 focus:bg-white focus:border-indigo-500 focus:outline-hidden"
@@ -98,10 +98,10 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3">
                       <input
                         type="number"
-                        defaultValue={rec.parsedData.ca1 ?? ""}
+                        data-import-autosave defaultValue={rec.parsedData.ca1 ?? ""}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
-                          if (!isNaN(val)) onPatchField(rec._id, { ca1: val });
+                          if (!isNaN(val)) onPatchField(rec._id, { ca1: val }, e.currentTarget);
                         }}
                         className="w-16 rounded-md border border-slate-200 bg-slate-50/50 px-2 py-1 font-mono text-center font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-hidden"
                       />
@@ -109,10 +109,10 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3">
                       <input
                         type="number"
-                        defaultValue={rec.parsedData.ca2 ?? ""}
+                        data-import-autosave defaultValue={rec.parsedData.ca2 ?? ""}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
-                          if (!isNaN(val)) onPatchField(rec._id, { ca2: val });
+                          if (!isNaN(val)) onPatchField(rec._id, { ca2: val }, e.currentTarget);
                         }}
                         className="w-16 rounded-md border border-slate-200 bg-slate-50/50 px-2 py-1 font-mono text-center font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-hidden"
                       />
@@ -120,10 +120,10 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3">
                       <input
                         type="number"
-                        defaultValue={rec.parsedData.exam ?? ""}
+                        data-import-autosave defaultValue={rec.parsedData.exam ?? ""}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
-                          if (!isNaN(val)) onPatchField(rec._id, { exam: val });
+                          if (!isNaN(val)) onPatchField(rec._id, { exam: val }, e.currentTarget);
                         }}
                         className="w-16 rounded-md border border-slate-200 bg-slate-50/50 px-2 py-1 font-mono text-center font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-hidden"
                       />

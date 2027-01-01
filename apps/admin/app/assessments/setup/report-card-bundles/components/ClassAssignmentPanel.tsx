@@ -2,6 +2,7 @@
 
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { getUserFacingErrorMessage } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 import {
   CheckCircle2,
   Circle,
@@ -48,6 +49,13 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
   const [assignmentMap, setAssignmentMap] = useState<Record<string, ClassAssignmentRecord>>(initialAssignments);
   const [workingClassIds, setWorkingClassIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  useDirtyForm({
+    name: "Report add-on assignments", isDirty: selectedClassIds.length > 0 || workingClassIds.length > 0,
+    discard: () => {
+      if (workingClassIds.length) throw new Error("Wait for the add-on assignments to finish saving.");
+      setSelectedClassIds([]);
+    },
+  });
 
   useEffect(() => {
     setAssignmentMap(initialAssignments);

@@ -30,6 +30,7 @@ import {
 } from "./Modals/ImportConfirmationModal";
 import { StagingActionBar } from "./StagingActionBar";
 import { appToast, getErrorMessage } from "../../toast";
+import { useDirtyForm } from "../../drafts";
 import { type SpreadsheetParseResult } from "../../migration";
 
 interface MigrationPromptContext {
@@ -64,6 +65,18 @@ export function DataMigrationWorkbench({
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"roster" | "household" | "results">("roster");
   const [isUploading, setIsUploading] = useState(false);
+  const [patchesPending, setPatchesPending] = useState(0);
+  const [inlineEdits, setInlineEdits] = useState<Set<HTMLInputElement>>(() => new Set());
+  function trackEdit(input: HTMLInputElement) {
+    const dirty = input.value !== input.defaultValue || input.validity.badInput;
+    setInlineEdits(previous => {
+      if (previous.has(input) === dirty) return previous;
+      const next = new Set(previous);
+      if (dirty) next.add(input);
+      else next.delete(input);
+      return next;
+    });
+  }
   const [isApproving, setIsApproving] = useState(false);
   const [isReopening, setIsReopening] = useState(false);
   const [isMerging, setIsMerging] = useState(false);
@@ -92,6 +105,14 @@ export function DataMigrationWorkbench({
     confirmVariant?: "primary" | "danger" | "warning" | "emerald";
     onConfirm: () => Promise<void> | void;
   } | null>(null);
+
+  const busy = Boolean(patchesPending || isUploading || isApproving || isReopening || isMerging || isReviewing || isResolvingClash || isReviewingReadyRows || deletingWorkspaceId);
+  const requestDeparture = useDirtyForm({ name: "Import review", isDirty: busy || Boolean(reviewRecord || inlineEdits.size), discard: () => {
+    if (busy) throw new Error("Wait for the import update to finish.");
+    for (const input of inlineEdits) input.value = input.defaultValue;
+    setInlineEdits(new Set());
+    setReviewRecord(null);
+  } });
 
   // Queries
   const workspaces = useQuery(
@@ -224,16 +245,24 @@ export function DataMigrationWorkbench({
     }
   };
 
-  const handlePatchField = async (recordId: string, patch: Record<string, unknown>) => {
+  const handlePatchField = async (recordId: string, patch: Record<string, unknown>, input?: HTMLInputElement) => {
+    const submitted = input?.value;
+    setPatchesPending(count => count + 1);
     try {
       await patchStagedRecord({
         schoolId,
         recordId,
         parsedDataPatch: patch,
       } as never);
+      if (input && submitted !== undefined) {
+        input.defaultValue = submitted;
+        trackEdit(input);
+      }
       appToast.success("Saved", { duration: 1200 });
     } catch (err) {
       appToast.error(getErrorMessage(err, "Autosave failed"));
+    } finally {
+      setPatchesPending(count => count - 1);
     }
   };
 
@@ -540,6 +569,7 @@ export function DataMigrationWorkbench({
         "This changes only the reviewed import plan; official counter sequences will only advance when the batch is committed.",
       onConfirm: async () => {
         setConfirmDialog(null);
+        setIsReviewingReadyRows(true);
         try {
           const result = (await applyWorkspaceCounterRecommendations({
             schoolId,
@@ -548,6 +578,8 @@ export function DataMigrationWorkbench({
           appToast.success(`Applied ${result.applied} counter recommendations`);
         } catch (error) {
           appToast.error(getErrorMessage(error, "Could not apply counter recommendations"));
+        } finally {
+          setIsReviewingReadyRows(false);
         }
       },
     });
@@ -696,7 +728,11 @@ export function DataMigrationWorkbench({
   );
 
   return (
-    <div className="flex flex-col h-full min-h-0 min-w-0 w-full bg-slate-50/60 overflow-hidden">
+    <div className="flex flex-col h-full min-h-0 min-w-0 w-full bg-slate-50/60 overflow-hidden"
+      onChangeCapture={event => {
+        if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-import-autosave"))
+          trackEdit(event.target);
+      }}>
       {embedded && <ol aria-label="Import steps" className="mb-3 grid divide-y divide-ui-border overflow-hidden rounded-xl border border-ui-border bg-ui-surface text-sm font-bold sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {["Upload files", "Review and approve rows", "Confirm import"].map((step, index) => (
           <li key={step} aria-current={index === currentStep ? "step" : undefined} className={`flex items-center gap-2 px-3 py-2.5 ${index === currentStep ? "bg-[color:var(--melo-nav-selected)] text-ui-fg" : "text-ui-fg-muted"}`}>
@@ -710,7 +746,7 @@ export function DataMigrationWorkbench({
             {activeWorkspaceId && (
               <button
                 type="button"
-                onClick={() => { setActiveWorkspaceId(null); setCommitProgress(null); }}
+                onClick={async () => { if (await requestDeparture({ kind: "close" })) { setActiveWorkspaceId(null); setCommitProgress(null); } }}
                 disabled={isMerging || isUploading || isApproving || isReopening}
                 className={`rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors${embedded ? " inline-flex shrink-0 items-center gap-1.5 text-xs font-bold" : ""}`}
                 title={embedded ? undefined : "Back to workspace list"}
@@ -767,7 +803,7 @@ export function DataMigrationWorkbench({
                     {workspaces.map((ws) => (
                       <div
                         key={ws._id}
-                        onClick={() => { setActiveWorkspaceId(ws._id); setCommitProgress(null); }}
+                        onClick={async () => { if (await requestDeparture({ kind: "close" })) { setActiveWorkspaceId(ws._id); setCommitProgress(null); } }}
                         className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs hover:border-indigo-300 hover:shadow-xs transition-all space-y-3"
                       >
                         <div className="flex items-start justify-between">

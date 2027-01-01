@@ -13,7 +13,7 @@ import {
   resolveCurriculumAiRuntime,
 } from "@school/ai";
 import { toCurriculumGenerationFailure } from "@school/ai";
-import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 import {
   CURRICULUM_SCHEMA_VERSION,
   buildBoundedCurriculumSourcePages,
@@ -28,7 +28,7 @@ import {
 import type { Id } from "../../_generated/dataModel";
 import type { CurriculumExtractionInput } from "@school/ai";
 
-const importIdValidator = { importId: v.id("curriculumImports") };
+const importScope = { importId: v.id("curriculumImports"), schoolId: v.optional(v.id("schools")) };
 const pageValidator = v.object({ pageNumbers: v.array(v.number()), text: v.string(), chunkHash: v.string() });
 const proposalValidator = v.object({
   weekNumber: v.optional(v.number()), title: v.string(), subtopics: v.array(v.string()),
@@ -36,9 +36,8 @@ const proposalValidator = v.object({
   sourcePages: v.array(v.number()), sourceChunkHash: v.string(), supportingExcerpt: v.string(), confidence: v.number(),
 });
 
-async function loadContext(ctx: Parameters<typeof getAuthenticatedSchoolMembership>[0], importId: Id<"curriculumImports">) {
-  const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-  await assertAdminForSchool(ctx, userId, schoolId, role);
+async function loadContext(ctx: Parameters<typeof requireAdminCurriculumAccess>[0], { importId, schoolId: selectedSchoolId }: { importId: Id<"curriculumImports">; schoolId?: Id<"schools"> }) {
+  const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, selectedSchoolId);
   const importRecord = await ctx.db.get(importId);
   if (!importRecord || importRecord.schoolId !== schoolId) throw new ConvexError("Curriculum import not found");
   const [material, subject, term] = await Promise.all([
@@ -52,10 +51,10 @@ async function loadContext(ctx: Parameters<typeof getAuthenticatedSchoolMembersh
 }
 
 export const getGenerationInput = internalQuery({
-  args: importIdValidator,
+  args: importScope,
   returns: v.object({ subject: v.string(), level: v.string(), term: v.string(), pages: v.array(pageValidator) }),
   handler: async (ctx, args) => {
-    const { importRecord, schoolId, subject, term } = await loadContext(ctx, args.importId);
+    const { importRecord, schoolId, subject, term } = await loadContext(ctx, args);
     if (importRecord.status !== "draft" && importRecord.status !== "failed") throw new ConvexError("This curriculum import is already being generated or reviewed");
     const chunks = await ctx.db.query("knowledgeMaterialChunks").withIndex("by_school_and_material", (q) => q.eq("schoolId", schoolId).eq("materialId", importRecord.materialId)).take(300);
     const pages = buildBoundedCurriculumSourcePages(chunks);
@@ -69,11 +68,10 @@ export const getGenerationInput = internalQuery({
 });
 
 export const getGenerationAttemptVersion = internalQuery({
-  args: importIdValidator,
+  args: importScope,
   returns: v.number(),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     const importRecord = await ctx.db.get(args.importId);
     if (!importRecord || importRecord.schoolId !== schoolId) throw new ConvexError("Curriculum import not found");
     if (importRecord.status !== "draft" && importRecord.status !== "failed") throw new ConvexError("This curriculum import is already being generated or reviewed");
@@ -82,10 +80,10 @@ export const getGenerationAttemptVersion = internalQuery({
 });
 
 export const startGeneration = internalMutation({
-  args: { ...importIdValidator, provider: v.string(), model: v.string(), sourceCount: v.number() },
+  args: { ...importScope, provider: v.string(), model: v.string(), sourceCount: v.number() },
   returns: v.id("aiRunLogs"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, importRecord } = await loadContext(ctx, args.importId);
+    const { userId, schoolId, importRecord } = await loadContext(ctx, args);
     if ((importRecord.status !== "draft" && importRecord.status !== "failed") || !Number.isInteger(args.sourceCount) || args.sourceCount < 1 || args.sourceCount > MAX_CURRICULUM_SOURCE_PAGES) throw new ConvexError("This curriculum import is already being generated or reviewed");
     const now = Date.now();
     const aiRunLogId = await ctx.db.insert("aiRunLogs", {
@@ -107,10 +105,10 @@ export const startGeneration = internalMutation({
 });
 
 export const completeGeneration = internalMutation({
-  args: { ...importIdValidator, aiRunLogId: v.id("aiRunLogs"), proposals: v.array(proposalValidator), tokenPromptCount: v.optional(v.number()), tokenCompletionCount: v.optional(v.number()) },
+  args: { ...importScope, aiRunLogId: v.id("aiRunLogs"), proposals: v.array(proposalValidator), tokenPromptCount: v.optional(v.number()), tokenCompletionCount: v.optional(v.number()) },
   returns: v.object({ proposalCount: v.number() }),
   handler: async (ctx, args) => {
-    const { schoolId, importRecord } = await loadContext(ctx, args.importId);
+    const { schoolId, importRecord } = await loadContext(ctx, args);
     if (importRecord.status !== "generating" || importRecord.aiRunLogId !== args.aiRunLogId) throw new ConvexError("Curriculum generation run is no longer active");
     const run = await ctx.db.get(args.aiRunLogId);
     if (!run || run.schoolId !== schoolId || run.curriculumImportId !== args.importId || run.status !== "running") throw new ConvexError("Curriculum generation run not found");
@@ -132,11 +130,10 @@ export const completeGeneration = internalMutation({
 });
 
 export const failGeneration = internalMutation({
-  args: { ...importIdValidator, aiRunLogId: v.id("aiRunLogs"), errorCode: v.string(), errorMessage: v.string() },
+  args: { ...importScope, aiRunLogId: v.id("aiRunLogs"), errorCode: v.string(), errorMessage: v.string() },
   returns: v.union(v.id("schools"), v.null()),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     const importRecord = await ctx.db.get(args.importId);
     if (!importRecord || importRecord.schoolId !== schoolId) throw new ConvexError("Curriculum import not found");
     const run = await ctx.db.get(args.aiRunLogId);
@@ -149,11 +146,10 @@ export const failGeneration = internalMutation({
 });
 
 export const failUnstartedGeneration = internalMutation({
-  args: { ...importIdValidator, expectedUpdatedAt: v.number(), errorCode: v.string(), errorMessage: v.string() },
+  args: { ...importScope, expectedUpdatedAt: v.number(), errorCode: v.string(), errorMessage: v.string() },
   returns: v.union(v.id("schools"), v.null()),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     const record = await ctx.db.get(args.importId);
     if (!record || record.schoolId !== schoolId || record.updatedAt !== args.expectedUpdatedAt || (record.status !== "draft" && record.status !== "failed")) return null;
     await ctx.db.patch(args.importId, { status: "failed", errorCode: args.errorCode, errorMessage: args.errorMessage, updatedAt: Date.now() });
@@ -167,7 +163,7 @@ const curriculumOperationalCodes = new Set([
 ]);
 
 export const requestCurriculumGeneration = action({
-  args: importIdValidator,
+  args: importScope,
   returns: v.object({ importId: v.id("curriculumImports"), aiRunLogId: v.id("aiRunLogs"), proposalCount: v.number() }),
   handler: async (ctx, args): Promise<{ importId: Id<"curriculumImports">; aiRunLogId: Id<"aiRunLogs">; proposalCount: number }> => {
     let aiRunLogId: Id<"aiRunLogs"> | undefined;
@@ -180,11 +176,11 @@ export const requestCurriculumGeneration = action({
       inputLoaded = true;
       const runtime = resolveCurriculumAiRuntime();
       provider = runtime.provider;
-      aiRunLogId = await ctx.runMutation(internal.functions.academic.curriculumGeneration.startGeneration, { importId: args.importId, provider: runtime.provider, model: runtime.modelId, sourceCount: input.pages.length });
+      aiRunLogId = await ctx.runMutation(internal.functions.academic.curriculumGeneration.startGeneration, { ...args, provider: runtime.provider, model: runtime.modelId, sourceCount: input.pages.length });
       const result = await generateCurriculumExtraction({ input });
       const reconciledUnits = reconcileCurriculumExtractionEvidence(result.extraction.units, input.pages);
       const completion: { proposalCount: number } = await ctx.runMutation(internal.functions.academic.curriculumGeneration.completeGeneration, {
-        importId: args.importId, aiRunLogId, proposals: reconciledUnits.map((unit) => ({
+        ...args, aiRunLogId, proposals: reconciledUnits.map((unit) => ({
           ...(unit.weekNumber === null ? {} : { weekNumber: unit.weekNumber }), title: unit.title,
           subtopics: unit.subtopics, learningObjectives: unit.learningObjectives,
           ...(unit.suggestedDuration === null ? {} : { suggestedDuration: unit.suggestedDuration }),
@@ -197,8 +193,8 @@ export const requestCurriculumGeneration = action({
     } catch (error) {
       const failure = toCurriculumGenerationFailure(error);
       let schoolId: Id<"schools"> | null = null;
-      if (aiRunLogId) schoolId = await ctx.runMutation(internal.functions.academic.curriculumGeneration.failGeneration, { importId: args.importId, aiRunLogId, ...failure });
-      else if (attemptUpdatedAt !== undefined) schoolId = await ctx.runMutation(internal.functions.academic.curriculumGeneration.failUnstartedGeneration, { importId: args.importId, expectedUpdatedAt: attemptUpdatedAt, ...failure });
+      if (aiRunLogId) schoolId = await ctx.runMutation(internal.functions.academic.curriculumGeneration.failGeneration, { ...args, aiRunLogId, ...failure });
+      else if (attemptUpdatedAt !== undefined) schoolId = await ctx.runMutation(internal.functions.academic.curriculumGeneration.failUnstartedGeneration, { ...args, expectedUpdatedAt: attemptUpdatedAt, ...failure });
       if (schoolId && (inputLoaded || !(error instanceof ConvexError))) {
         await reportConvexError(new Error("Curriculum proposal generation failed"), {
           surface: "curriculum_generation",

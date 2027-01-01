@@ -7,6 +7,7 @@ import {
 } from "./assetStorageBoundary";
 import { ConvexError, v } from "convex/values";
 import { assertPaidUsageAvailable } from "../foundation/paidUsageGate";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import {
@@ -21,7 +22,7 @@ import {
   getTeacherAssignableClassIds,
   getTeacherAssignableSubjectIds,
 } from "./teacherAccess";
-import { TEACHER_PLANNING_CAPABILITIES } from "./rbac";
+import { requireCapability, TEACHER_PLANNING_CAPABILITIES } from "./rbac";
 import {
   assertActiveKnowledgeSubjectTopicScope,
   assertKnowledgeMaterialIngestionAccess,
@@ -488,6 +489,7 @@ const KNOWLEDGE_MATERIAL_UPLOAD_INTENT_TTL_MS = 20 * 60 * 1000;
 export const finalizeSecureKnowledgeMaterialUpload = mutation({
   args: {
     uploadIntentId: v.id("knowledgeMaterialUploadIntents"),
+    schoolId: v.optional(v.id("schools")),
   },
   returns: v.object({
     materialId: v.id("knowledgeMaterials"),
@@ -508,7 +510,7 @@ export const finalizeSecureKnowledgeMaterialUpload = mutation({
   }),
   handler: async (ctx, request) => {
     const args = await ctx.db.get(request.uploadIntentId);
-    if (!args) {
+    if (!args || (request.schoolId && args.schoolId !== request.schoolId)) {
       throw new ConvexError("Knowledge material upload was not found");
     }
     const { userId, schoolId, role, isSchoolAdmin } =
@@ -520,6 +522,11 @@ export const finalizeSecureKnowledgeMaterialUpload = mutation({
       schoolId: args.schoolId,
       capability: "assets.upload",
     });
+    if (request.schoolId) {
+      await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
+      await requireCapability(ctx, schoolId, TEACHER_PLANNING_CAPABILITIES);
+      await requireCapability(ctx, schoolId, "assets.upload");
+    }
     if (userId !== args.ownerUserId || schoolId !== args.schoolId) {
       throw new ConvexError("Knowledge material access changed during upload");
     }
@@ -768,6 +775,11 @@ export const requestSecureKnowledgeMaterialUpload = mutation({
       role: role as "teacher" | "admin" | "student",
       isSchoolAdmin,
     });
+    if (args.schoolId) {
+      await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
+      await requireCapability(ctx, schoolId, TEACHER_PLANNING_CAPABILITIES);
+      await requireCapability(ctx, schoolId, "assets.upload");
+    }
     if (!/^[A-Za-z0-9_-]{32,128}$/.test(args.uploadToken)) {
       throw new ConvexError("A secure upload token is required");
     }
@@ -1360,6 +1372,7 @@ export const finalizeKnowledgeMaterialUpload = mutation({
 
 export const registerKnowledgeMaterialLink = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     title: v.string(),
     externalUrl: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
@@ -1398,7 +1411,8 @@ export const registerKnowledgeMaterialLink = mutation({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     assertKnowledgeMaterialIngestionAccess({
       userId,
       schoolId,

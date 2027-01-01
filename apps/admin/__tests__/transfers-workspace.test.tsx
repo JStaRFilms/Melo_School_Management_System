@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   school: "source",
   status: "initiated",
   override: false,
+  params: "", queries: vi.fn(),
   initiate: vi.fn(),
   release: vi.fn(),
   accept: vi.fn(),
@@ -31,7 +32,7 @@ vi.mock("@/AuthProvider", () => ({
   }),
 }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mocks.params),
 }));
 vi.mock("@school/shared/drafts", () => ({
   useDirtyForm: vi.fn(),
@@ -75,6 +76,7 @@ vi.mock("convex/react", () => ({
   ) => {
     if (args === "skip") return undefined;
     const name = getFunctionName(reference);
+    mocks.queries(name, args);
     if (name.endsWith("getTransferWorkspace"))
       return mocks.allowed
         ? {
@@ -107,6 +109,8 @@ afterEach(() => {
   mocks.school = "source";
   mocks.status = "initiated";
   mocks.override = false;
+  mocks.params = "";
+  mocks.queries.mockClear();
   mocks.initiate.mockReset();
   mocks.release.mockReset();
   mocks.accept.mockReset();
@@ -178,6 +182,7 @@ it("shows source release and cancel, not acceptance, with guarded review navigat
   fireEvent.click(screen.getByText("Authorize source release"));
   await waitFor(() =>
     expect(mocks.release).toHaveBeenCalledWith({
+      schoolId: "source",
       transferId: "transfer",
       sourceReleaseNote: undefined,
     }),
@@ -218,6 +223,7 @@ it("destination requires actual class/session and confirmation, hides override w
   await waitFor(() => expect(mocks.accept).toHaveBeenCalledTimes(2));
   expect(mocks.accept.mock.calls[0][0]).toEqual(mocks.accept.mock.calls[1][0]);
   expect(mocks.accept.mock.calls[0][0]).toMatchObject({
+    schoolId: "destination",
     destinationClassId: "class",
     destinationSessionId: "session",
     expectedPolicyVersion: 3,
@@ -237,6 +243,7 @@ it("destination rejects with an explicit persona and reason; finalized records h
   fireEvent.click(screen.getByText("Reject transfer"));
   await waitFor(() =>
     expect(mocks.abort).toHaveBeenCalledWith({
+      schoolId: "destination",
       transferId: "transfer",
       action: "rejected",
       reason: "Class capacity reached",
@@ -251,6 +258,20 @@ it("destination rejects with an explicit persona and reason; finalized records h
   expect(
     screen.queryByText("Accept and create destination enrollment"),
   ).toBeNull();
+});
+
+it("clears open review state on branch change and never loads a foreign history link", async () => {
+  mocks.params = "student=student&schoolId=source";
+  const view = render(<TransfersPage />);
+  expect(mocks.queries).toHaveBeenCalledWith(expect.stringMatching(/:getStudentTransferHistory$/), { schoolId: "source", studentId: "student" });
+  fireEvent.click(screen.getByText("Review Synthetic Learner"));
+  await screen.findByText("Authorize source release");
+  expect(mocks.queries).toHaveBeenCalledWith(expect.stringMatching(/:getTransfer$/), { schoolId: "source", transferId: "transfer" });
+  mocks.queries.mockClear();
+  mocks.school = "destination";
+  view.rerender(<TransfersPage />);
+  expect(screen.queryByText("Authorize source release")).toBeNull();
+  expect(mocks.queries.mock.calls.map(([name]) => name)).not.toContain("functions/academic/transfers:getStudentTransferHistory");
 });
 
 it("governed manual acceptance requires reason/confirmation and sends only explicit advancement", async () => {

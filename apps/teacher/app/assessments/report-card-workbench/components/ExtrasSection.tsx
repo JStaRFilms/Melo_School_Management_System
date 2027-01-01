@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ReportCardSheetData } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 
 type ExtrasField = {
   id: string;
@@ -72,14 +73,17 @@ export function ExtrasSection({
   reportCard,
   entry,
   isLoading,
+  canEditAssessment,
   onSave,
 }: {
   reportCard?: ReportCardSheetData;
   entry?: ExtrasEntry;
   isLoading: boolean;
+  canEditAssessment: boolean;
   onSave: (bundleValues: ExtrasBundleValueInput[]) => Promise<void>;
 }) {
-  const [draft, setDraft] = useState<Record<string, Record<string, DraftValue>>>({});
+  const [draft, setDraft] = useState(() => buildDraft(entry));
+  const [savedDraft, setSavedDraft] = useState(draft);
   const [isExpanded, setIsExpanded] = useState(false);
   const [status, setStatus] = useState<
     | { type: "idle" }
@@ -89,21 +93,32 @@ export function ExtrasSection({
   >({ type: "idle" });
 
   useEffect(() => {
-    setDraft(buildDraft(entry));
+    const nextDraft = buildDraft(entry);
+    setDraft(nextDraft);
+    setSavedDraft(nextDraft);
     setStatus({ type: "idle" });
   }, [entry]);
 
   const bundles = useMemo(() => entry?.bundles ?? [], [entry]);
-  const canEdit = entry?.canEdit ?? false;
+  const canEdit = canEditAssessment && Boolean(entry?.canEdit);
   const hasEditableFields = useMemo(
-    () =>
+    () => canEdit &&
       bundles.some((bundle) =>
         bundle.sections.some((section) =>
           section.fields.some((field) => field.canEdit)
         )
       ),
-    [bundles]
+    [bundles, canEdit]
   );
+  useDirtyForm({
+    name: "Report extras",
+    isDirty: status.type === "saving" || (canEdit && JSON.stringify(draft) !== JSON.stringify(savedDraft)),
+    discard: () => {
+      if (status.type === "saving") throw new Error("Wait for the report extras to finish saving.");
+      setDraft(savedDraft);
+      setStatus({ type: "idle" });
+    },
+  });
   const savePayload = useMemo<ExtrasBundleValueInput[]>(
     () =>
       bundles.map((bundle) => ({
@@ -137,6 +152,7 @@ export function ExtrasSection({
     setStatus({ type: "saving" });
     try {
       await onSave(savePayload);
+      setSavedDraft(draft);
       setStatus({ type: "success", message: "Extras saved." });
     } catch (error) {
       setStatus({
@@ -240,9 +256,9 @@ export function ExtrasSection({
                               </div>
                             ) : null}
                             <ExtrasInput
-                              field={field}
+                              field={canEdit ? field : { ...field, canEdit: false }}
                               draft={draft[bundle._id]?.[field.id]}
-                              disabled={!field.canEdit || status.type === "saving"}
+                              disabled={status.type === "saving"}
                               onChange={(value) =>
                                 setDraft((current) => ({
                                   ...current,
@@ -273,7 +289,7 @@ export function ExtrasSection({
               ) : status.type === "error" ? (
                 <span className="text-status-error-fg">{status.message}</span>
               ) : !canEdit ? (
-                <span className="text-status-warning-fg">Only the form teacher can edit extras for this class.</span>
+                <span className="text-status-warning-fg">You can view but not edit extras for this class.</span>
               ) : !hasEditableFields ? (
                 <span className="text-ui-fg-muted">These fields are admin-managed or calculated automatically.</span>
               ) : (
@@ -284,7 +300,7 @@ export function ExtrasSection({
               <button
                 type="button"
                 onClick={() => {
-                  setDraft(buildDraft(entry));
+                  setDraft(savedDraft);
                   setStatus({ type: "idle" });
                 }}
                 className="text-[11px] font-bold uppercase tracking-widest text-ui-fg-muted hover:text-ui-fg px-3 py-1.5 transition-colors"

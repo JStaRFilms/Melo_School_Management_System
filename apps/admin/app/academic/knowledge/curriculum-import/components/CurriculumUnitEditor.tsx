@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useDirtyForm } from "@school/shared/drafts";
 import { Check, PencilLine, X } from "lucide-react";
 import type { CurriculumUnit } from "./types";
 import { visibleCurriculumSubtopics } from "./curriculumUnitPresentation";
@@ -31,6 +32,13 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
     setObjectives(unit?.learningObjectives.join("\n") ?? "");
     setDuration(unit?.suggestedDuration ?? "");
   }, [unit]);
+
+  useDirtyForm({
+    name: "Curriculum unit",
+    isDirty: !!unit && (title !== unit.title || subtopics !== visibleCurriculumSubtopics(unit.subtopics, unit.learningObjectives).join("\n") ||
+      objectives !== unit.learningObjectives.join("\n") || duration !== (unit.suggestedDuration ?? "")),
+    discard: onClose,
+  });
 
   if (!unit) {
     return (

@@ -13,7 +13,9 @@ import {
   getTeacherAssignableClassIds,
   getTeacherAssignableSubjectIds,
 } from "./teacherAccess";
-import { TEACHER_PLANNING_CAPABILITIES, type PermissionCapability } from "./rbac";
+import { requireCapability, TEACHER_PLANNING_CAPABILITIES, type PermissionCapability } from "./rbac";
+import { requireSchoolModule } from "../foundation/moduleAccess";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 import {
   assertKnowledgeMaterialIngestionAccess,
   MAX_KNOWLEDGE_MATERIAL_PDF_PAGES,
@@ -371,10 +373,7 @@ export const getTrackedKnowledgeMaterialProcessingStatuses = query({
     if (args.materialIds.length > 20 || new Set(args.materialIds.map(String)).size !== args.materialIds.length) {
       throw new ConvexError("Track at most 20 unique knowledge materials");
     }
-    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
-    if (actor.role !== "admin" && !actor.isSchoolAdmin) {
-      throw new ConvexError("Admin access required");
-    }
+    const actor = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
     const statuses = [];
     for (const materialId of args.materialIds) {
       const material = await ctx.db.get(materialId);
@@ -407,6 +406,9 @@ export const checkKnowledgeMaterialFileDuplicate = query({
       role: actor.role as "teacher" | "admin" | "student",
       isSchoolAdmin: actor.isSchoolAdmin,
     });
+    await requireSchoolModule(ctx, actor.schoolId, "knowledgeLibrary");
+    await requireCapability(ctx, actor.schoolId, TEACHER_PLANNING_CAPABILITIES);
+    await requireCapability(ctx, actor.schoolId, "assets.upload");
     return {
       duplicate: await hasDuplicateKnowledgeMaterialFile(
         ctx,
@@ -445,6 +447,7 @@ export const getKnowledgeMaterialUploadReadiness = query({
       throw new ConvexError("A valid readiness observation time is required");
     }
     const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    await requireSchoolModule(ctx, actor.schoolId, "knowledgeLibrary");
     const [hasPlanningPermission, hasUploadPermission, storage, fingerprintReady] = await Promise.all([
       hasCapability(ctx, actor.schoolId, TEACHER_PLANNING_CAPABILITIES),
       hasCapability(ctx, actor.schoolId, "assets.upload"),
