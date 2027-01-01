@@ -4,6 +4,7 @@ import { BookOpenText, ShieldCheck, Layers3, Sparkles, Hash, LayoutGrid } from "
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { PageHeader } from "@school/ui";
+import { useDirtyForm } from "@school/shared/drafts";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -34,6 +35,7 @@ export function AssessmentProfileStudioScreen({
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [draft, setDraft] = useState<AssessmentProfileDraft>(createEmptyAssessmentProfileDraft());
   const [searchQuery, setSearchQuery] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const selectedProfile = useMemo(() => {
     if (!selectedProfileId || selectedProfileId === "new") return null;
@@ -80,11 +82,14 @@ export function AssessmentProfileStudioScreen({
   }, []);
 
   const handleSave = useCallback(async () => {
-    const profileId = await onSaveProfile(draft);
-    setSelectedProfileId(profileId);
-    setDraft((current) => ({ ...current, profileId }));
-    if (isMobile) {
-      setIsSheetOpen(false);
+    setSaving(true);
+    try {
+      const profileId = await onSaveProfile(draft);
+      setSelectedProfileId(profileId);
+      setDraft((current) => ({ ...current, profileId }));
+      if (isMobile) setIsSheetOpen(false);
+    } finally {
+      setSaving(false);
     }
   }, [draft, isMobile, onSaveProfile]);
 
@@ -92,6 +97,11 @@ export function AssessmentProfileStudioScreen({
     setDraft(activeDraftSource);
     if (isMobile) setIsSheetOpen(false);
   }, [activeDraftSource, isMobile]);
+
+  useDirtyForm({
+    name: "Assessment profile", isDirty: dirty || saving,
+    discard: () => { if (saving) throw new Error("Wait for the profile to finish saving."); handleDiscard(); },
+  });
 
   const summary = useMemo(() => {
     return {

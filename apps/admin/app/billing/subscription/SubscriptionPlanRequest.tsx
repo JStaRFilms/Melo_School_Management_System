@@ -1,3 +1,4 @@
+import { useDirtyForm } from "@school/shared/drafts";
 import { useId, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -17,6 +18,8 @@ export function SubscriptionPlanRequest({ schoolId, rates, choices }: Pick<Recor
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  const [dirty, setDirty] = useState(false);
+  useDirtyForm({ name: "Subscription request", isDirty: dirty, discard: () => setDirty(false) });
   const hintId = useId();
   const earliest = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 
@@ -45,6 +48,7 @@ export function SubscriptionPlanRequest({ schoolId, rates, choices }: Pick<Recor
       try {
         await requestChoice({ schoolId, rateVersionId: rate._id, requestedCadence, requestedStart, reason, confirmation });
         form.reset();
+        setDirty(false);
         setMessage("Request recorded. This does not change your current plan.");
       } catch {
         setError("Melo couldn’t confirm your request. Check Previous requests before trying again. Your entries are unchanged.");
@@ -58,7 +62,7 @@ export function SubscriptionPlanRequest({ schoolId, rates, choices }: Pick<Recor
     <div className="space-y-3 px-2.5 pb-3 min-[721px]:px-[15px]">
       <p className="text-xs text-ui-fg-muted">Ask Melo to review a published plan and start date. A request does not activate a plan, issue an invoice or charge the school.</p>
       {!rates.length ? <p className="text-xs text-ui-fg-muted">No published plans are available to request.</p> :
-        <form onSubmit={submit} aria-describedby={hintId}>
+        <form onChange={() => setDirty(true)} onSubmit={submit} aria-describedby={hintId}>
           <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
             <label className={field}>Published plan
               <select className={workspaceInputClass} name="rateVersionId" required>

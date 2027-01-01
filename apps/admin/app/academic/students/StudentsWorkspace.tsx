@@ -98,7 +98,7 @@ function StudentsPageFallback() {
 }
 
 function StudentsPageContent({ directory, schoolId }: { directory: boolean; schoolId: Id<"schools"> }) {
-  const { workspaceAccess, selectedSchoolId, session } = useAuth();
+  const { workspaceAccess, session } = useAuth();
   const draftConnection = useDraftConnection();
   const departureGuard = useOptionalDepartureGuard();
   const isMobileDirectory = useIsMobile(721) && directory;
@@ -124,10 +124,14 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
     "functions/academic/academicSetup:listSessions" as never,
     { schoolId } as never,
   ) as SessionSummary[] | undefined;
+  const canOpenOnboarding = hasAdminRouteCapability("/academic/students/onboarding", workspaceAccess);
+  const schoolAdmin = workspaceAccess?.state === "ready" && workspaceAccess.compatibility?.legacyIsSchoolAdmin;
+  const canOpenCorrections = schoolAdmin && hasAdminRouteCapability("/academic/students/profile-corrections", workspaceAccess);
+  const canOpenFamily = hasAdminRouteCapability(studentWorkspaceHref("family"), workspaceAccess);
   const transferWorkspace = useQuery(
-    "functions/academic/transfers:getTransferPilotAccess" as never,
-    directory && !selectedSchoolId ? ({ schoolId } as never) : ("skip" as never),
-  ) as { allowed: boolean } | undefined;
+    api.functions.academic.transfers.getTransferPilotAccess,
+    directory && hasAdminRouteCapability("/academic/students/transfers", workspaceAccess) ? { schoolId } : "skip",
+  );
 
   const createStudent = useMutation(
     api.functions.academic.studentEnrollment.createStudent
@@ -1162,7 +1166,7 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   const origin = studentListReturn(searchParams.get("returnTo"), schoolId);
   const showDirectoryHeading = !isCreationSheetOpen && (isMobileDirectory ? !editingOnPhone : !selectedStudentId);
   const importHref = studentWorkspaceHref("import");
-  const canImport = !selectedSchoolId && hasAdminRouteCapability(importHref, workspaceAccess);
+  const canImport = schoolAdmin && hasAdminRouteCapability(importHref, workspaceAccess);
   const importLink = canImport && <Link href={importHref} className={workspaceControlClass}>Import students</Link>;
   const directoryBackAction = editingOnPhone ? <button type="button" className={workspaceControlClass} onClick={returnToDirectory}>
     <ArrowLeft size={14} aria-hidden="true" /> Back to directory
@@ -1270,9 +1274,9 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
                 if (isMobileDirectory) setIsDirectoryEditorOpen(true);
                 else requestAnimationFrame(() => editorRef.current?.focus());
               }} />
-            {!selectedSchoolId && <nav aria-label="More student tools" className="flex flex-wrap gap-2">
-              <Link href="/academic/students/onboarding" className={workspaceControlClass}>Student onboarding</Link>
-              <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>
+            {(canOpenOnboarding || canOpenCorrections || transferWorkspace?.allowed || (!showDirectoryHeading && canImport)) && <nav aria-label="More student tools" className="flex flex-wrap gap-2">
+              {canOpenOnboarding && <Link href="/academic/students/onboarding" className={workspaceControlClass}>Student onboarding</Link>}
+              {canOpenCorrections && <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>}
               {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
               {!showDirectoryHeading && importLink}
             </nav>}
@@ -1298,9 +1302,9 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
               <div role="tabpanel" id={`student-editor-${activeTab}-panel`} aria-labelledby={`student-editor-${activeTab}`}>
                 <StudentProfileEditor key={selectedStudentId} studentId={selectedStudentId} classes={classes} onNotice={showNotice}
                   onStudentArchived={() => handleSelectStudent(null)} onViewAttestation={handleOpenAttestation}
-                  section={activeTab} familyHref={selectedSchoolId ? undefined : studentWorkspaceHref("family", {
+                  section={activeTab} familyHref={canOpenFamily ? studentWorkspaceHref("family", {
                     ...context, returnTo: studentWorkspaceHref("editor", { ...context, returnTo: origin?.href }, "family"),
-                  })} />
+                  }) : undefined} />
               </div>
             </QueryErrorBoundary> : <p className={`${studentCardClass} p-6 text-center text-sm text-ui-fg-muted`}>Select a student to open their record.</p>}
           </div>

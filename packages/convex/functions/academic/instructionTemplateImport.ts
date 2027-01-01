@@ -2,6 +2,8 @@ import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 import { components } from "../../_generated/api";
 import { internalMutation, type MutationCtx } from "../../_generated/server";
+import type { Id } from "../../_generated/dataModel";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 import { recordAuditEventHelper } from "./audit";
 import { assertAdminForSchool, resolveActiveMembershipDetails, resolveCanonicalDefaultSchoolId } from "./auth";
 import { templateImportFailure, templateImportMessages } from "./instructionTemplateImportContract";
@@ -16,8 +18,8 @@ const actor = v.object({
   schoolId: v.id("schools"), userId: v.id("users"), personId: v.id("persons"), membershipId: v.id("branchMemberships"),
 });
 
-async function requireImportAccess(ctx: MutationCtx) {
-  const schoolId = await resolveCanonicalDefaultSchoolId(ctx);
+async function requireImportAccess(ctx: MutationCtx, selectedSchoolId?: Id<"schools">) {
+  const schoolId = selectedSchoolId ?? await resolveCanonicalDefaultSchoolId(ctx);
   if (!schoolId) throw new ConvexError("Template import requires an active staff membership.");
   const { context, membership, person, user, school } = await resolveActiveMembershipDetails(ctx, schoolId);
   if (!membership || !person || !user || context.isPlatformAdmin) throw new ConvexError("Template import requires an active staff membership.");
@@ -26,14 +28,15 @@ async function requireImportAccess(ctx: MutationCtx) {
   if (!permissions.permissionManaged || !permissions.effectiveCapabilities.includes("academic.curriculum.manage")) {
     throw new ConvexError(templateImportMessages.forbidden);
   }
+  if (selectedSchoolId) await requireSchoolModule(ctx, schoolId, "curriculum");
   return { schoolId, userId: user._id, personId: person._id, membershipId: membership._id };
 }
 
 export const reserve = internalMutation({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.union(actor, v.null()),
-  handler: async (ctx) => {
-    const access = await requireImportAccess(ctx);
+  handler: async (ctx, { schoolId }) => {
+    const access = await requireImportAccess(ctx, schoolId);
     if (!(await limiter.limit(ctx, "instructionTemplateImportActor", { key: `${access.schoolId}:${access.personId}` })).ok ||
       !(await limiter.limit(ctx, "instructionTemplateImportSchool", { key: access.schoolId })).ok) return null;
     return access;
@@ -43,6 +46,7 @@ export const reserve = internalMutation({
 export const finish = internalMutation({
   args: {
     actor,
+    selectedSchoolId: v.optional(v.id("schools")),
     startedAt: v.number(),
     failure: v.union(templateImportFailure, v.null()),
     run: v.optional(v.object({
@@ -50,11 +54,11 @@ export const finish = internalMutation({
     })),
   },
   returns: v.boolean(),
-  handler: async (ctx, { actor, startedAt, failure, run }) => {
+  handler: async (ctx, { actor, selectedSchoolId, startedAt, failure, run }) => {
     let deliver = false;
     if (!failure) {
       try {
-        const current = await requireImportAccess(ctx);
+        const current = await requireImportAccess(ctx, selectedSchoolId);
         deliver = current.schoolId === actor.schoolId && current.membershipId === actor.membershipId && current.userId === actor.userId;
       } catch (error) {
         if (!(error instanceof ConvexError)) throw error;

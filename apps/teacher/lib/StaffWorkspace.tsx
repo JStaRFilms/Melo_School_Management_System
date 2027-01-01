@@ -28,7 +28,16 @@ const sectionIcons = new Map([
   ["/enrollment/subjects", FileText], ["/planning", BookOpen], ["/planning/library", BookOpen], ["/planning/videos", Video],
 ]);
 
-/** Selected-school context is mounted only for fully explicit, assignment-checked teacher routes. */
+function clearBranchUrlContext() {
+  const url = new URL(window.location.href);
+  const releaseKind = url.searchParams.get("releaseKind");
+  url.search = "";
+  if (releaseKind === "midterm_ca" || releaseKind === "full_term") url.searchParams.set("releaseKind", releaseKind);
+  url.hash = "";
+  if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+}
+
+/** Selected-school context is mounted only for audited teacher routes. */
 export function StaffWorkspace({ children, fullBleed = false }: { children: ReactNode; fullBleed?: boolean }) {
   const {
     session, workspaceAccess, availableBranches, selectedSchoolId, selectSchool,
@@ -129,8 +138,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
                   key={branch.schoolId}
                   type="button"
                   onClick={() => {
+                    clearBranchUrlContext();
                     selectSchool(branch.schoolId);
-                    router.replace(branchScopedRoute ? pathname : "/");
+                    if (!branchScopedRoute) router.replace("/");
                   }}
                   className="flex min-h-11 w-full items-center justify-between rounded-lg border border-ui-border bg-ui-surface px-3.5 py-2.5 text-left text-sm font-semibold hover:bg-ui-surface-subtle"
                 >
@@ -148,7 +158,11 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
           state={capabilityDecision.state}
           message={capabilityDecision.message}
           returnLabel={canReturnToDefault ? "Return to default branch" : "Sign out / use another account"}
-          onReturnToDashboard={() => canReturnToDefault ? clearSelectedSchool() : void handleSignOut()}
+          onReturnToDashboard={() => {
+            if (!canReturnToDefault) return void handleSignOut();
+            clearBranchUrlContext();
+            clearSelectedSchool();
+          }}
           onSignOut={canReturnToDefault ? () => void handleSignOut() : undefined}
         />
       </div>
@@ -168,8 +182,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     availableBranches={availableBranches ?? []}
     onSelectBranch={branchScopedRoute ? async target => {
       if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
+      clearBranchUrlContext();
+      setMoreAt(undefined);
       selectSchool(target.schoolId);
-      router.replace(pathname);
       return true;
     } : undefined}
     disabled={!branchScopedRoute}
@@ -234,7 +249,10 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
               type="button"
               className="mt-6 rounded-lg bg-[var(--school-primary)] px-4 py-2.5 text-sm font-semibold text-[var(--school-primary-contrast)]"
               onClick={() => {
-                if (selectedSchoolId) clearSelectedSchool();
+                if (selectedSchoolId) {
+                  clearBranchUrlContext();
+                  clearSelectedSchool();
+                }
                 router.push("/");
               }}
             >

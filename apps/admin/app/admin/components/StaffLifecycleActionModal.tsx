@@ -7,6 +7,7 @@ import { ShieldCheck } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
 import { canonicalPermissionKeys, capabilityLabel, getUserFacingErrorMessage, normalizeCapability, scopedPermissionLabel } from "@school/shared";
 import { appToast } from "@school/shared/toast";
+import { useDirtyForm } from "@school/shared/drafts";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { WorkspaceDialog, workspacePrimaryClass } from "@school/ui";
 import {
@@ -70,6 +71,11 @@ export function StaffLifecycleActionModal({
     reviewResult?: ReviewResult;
     transitionArgs?: TransitionArgs;
   }>();
+
+  useDirtyForm({ name: "Staff service change", isDirty: true, discard: () => {
+    if (busy) throw new Error("Wait for the staff service update to finish.");
+    onClose();
+  } });
 
   useEffect(() => {
     if (!returning) return;

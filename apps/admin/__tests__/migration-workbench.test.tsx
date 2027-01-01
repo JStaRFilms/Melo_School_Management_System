@@ -2,18 +2,23 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderWithTestingLibrary,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, expect, it, vi } from "vitest";
 import AcademicStudentImportPage from "../app/academic/students/import/page";
 import StudentImportPage from "../app/students/import/page";
 import { DataMigrationWorkbench } from "../../../packages/shared/src/components/migration/DataMigrationWorkbench";
 
+const render = (ui: ReactElement) => renderWithTestingLibrary(ui, { wrapper: DepartureGuardProvider });
+
 const mocks = vi.hoisted(() => ({
+  school: "school", queries: vi.fn(),
   create: vi.fn(),
   stage: vi.fn(),
   push: vi.fn(),
@@ -24,8 +29,8 @@ const mocks = vi.hoisted(() => ({
   reviewed: false,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
-vi.mock("@/AuthProvider", () => ({ useOptionalAuth: () => ({ workspaceAccess: {
-  state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["enrollment.intakes.manage", "system.migration.execute"],
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: {
+  state: "ready", branch: { schoolId: mocks.school }, compatibility: { legacyUserId: "operator", legacyIsSchoolAdmin: true }, effectiveCapabilities: ["enrollment.intakes.manage", "system.migration.execute"],
 } }) }));
 
 const record = {
@@ -67,7 +72,7 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string | FunctionReference<"query">, args: unknown) => {
     const name = typeof ref === "string" ? ref : getFunctionName(ref);
     if (args === "skip") return undefined;
-    if (name.endsWith(":getCurrentSchoolBranding")) return { schoolId: "school" };
+    mocks.queries(name, args);
     if (name.endsWith(":listWorkspaces"))
       return [
         {
@@ -118,6 +123,21 @@ afterEach(() => {
   mocks.review.mockReset();
   mocks.status = "reviewing";
   mocks.reviewed = false;
+  mocks.school = "school";
+  mocks.queries.mockClear();
+});
+
+it.each([StudentImportPage, AcademicStudentImportPage])("resets the private import selection when the selected school changes", async ImportPage => {
+  const view = render(<ImportPage />);
+  fireEvent.click(await screen.findByText("Private import"));
+  await screen.findByRole("button", { name: "Back to imports" });
+  expect(mocks.queries).toHaveBeenCalledWith(expect.stringMatching(/:getWorkspaceSummary$/), { schoolId: "school", workspaceId: "workspace" });
+  mocks.queries.mockClear();
+  mocks.school = "branch-two";
+  view.rerender(<ImportPage />);
+  expect(await screen.findByRole("heading", { name: "Upload Data Workspace" })).toBeVisible();
+  expect(mocks.queries).toHaveBeenCalledWith(expect.stringMatching(/:listWorkspaces$/), { schoolId: "branch-two" });
+  expect(mocks.queries.mock.calls.map(([name]) => name)).not.toContain("functions/academic/migrationWorkspace:getWorkspaceSummary");
 });
 
 it.each([
@@ -234,7 +254,7 @@ it("retains the standalone title and acknowledged audited-batch progress and ret
   expect(screen.getByRole("heading", { name: "School Data Migration Engine", level: 1 })).toBeVisible();
   expect(screen.queryByRole("list", { name: "Import steps" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Private import"));
-  expect(screen.getByRole("heading", { name: "Private import", level: 1 })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Private import", level: 1 })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Commit approved plan" }));
   await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(2));
   expect(screen.getByText(/1 \/ 2 records processed/)).toBeTruthy();

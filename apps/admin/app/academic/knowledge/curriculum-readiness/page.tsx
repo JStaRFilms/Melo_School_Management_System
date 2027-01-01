@@ -1,5 +1,8 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useActiveBranch } from "@/useActiveBranch";
+
 import { useEffect, useMemo, useState } from "react";
 import { BookOpenCheck, ClipboardCheck, FileCheck2, FileText, ListChecks, NotebookPen, Sparkles } from "lucide-react";
 import { useQuery } from "convex/react";
@@ -26,13 +29,18 @@ function uniqueLevels(classes: ClassRecord[] | undefined): SelectOption[] {
 }
 
 export default function CurriculumReadinessPage() {
-  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never) as Subject[] | undefined;
-  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never) as ClassRecord[] | undefined;
-  const sessions = useQuery("functions/academic/academicSetup:listSessions" as never) as Session[] | undefined;
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <CurriculumReadinessPageContent key={schoolId} schoolId={schoolId} /> : <LoadingState />;
+}
+
+function CurriculumReadinessPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
+  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never, { schoolId } as never) as Subject[] | undefined;
+  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never, { schoolId } as never) as ClassRecord[] | undefined;
+  const sessions = useQuery("functions/academic/academicSetup:listSessions" as never, { schoolId } as never) as Session[] | undefined;
   const activeSession = sessions?.find((session) => session.isActive);
   const terms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
-    activeSession ? { sessionId: activeSession._id } as never : "skip" as never,
+    activeSession ? { schoolId, sessionId: activeSession._id } as never : "skip" as never,
   ) as Term[] | undefined;
   const activeTerm = terms?.find((term) => term.isActive);
   const subjectOptions = useMemo(() => (subjects ?? []).map((subject) => ({ value: subject._id, label: subject.name })), [subjects]);
@@ -50,7 +58,7 @@ export default function CurriculumReadinessPage() {
 
   const readiness = useQuery(
     "functions/academic/curriculumReadiness:getAdminCurriculumReadiness" as never,
-    subjectId && level && termId ? { subjectId, level: level.trim(), termId } as never : "skip" as never,
+    subjectId && level && termId ? { schoolId, subjectId, level: level.trim(), termId } as never : "skip" as never,
   ) as CurriculumReadinessResponse | undefined;
   const isLoading = Boolean(subjectId && level && termId) && readiness === undefined;
   const contextReady = Boolean(subjectId && level && termId);

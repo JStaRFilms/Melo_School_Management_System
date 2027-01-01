@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { query } from "../../_generated/server";
-import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 import { countCurriculumReadiness, describeCurriculumReadiness, type ReadinessEvidence } from "./curriculumReadinessHelpers";
 
 const MAX_VISIBLE_TOPICS = 50;
@@ -24,11 +24,10 @@ const countsValidator = v.object({
 });
 
 export const getAdminCurriculumReadiness = query({
-  args: { subjectId: v.id("subjects"), termId: v.id("academicTerms"), level: v.string(), limit: v.optional(v.number()) },
+  args: { schoolId: v.optional(v.id("schools")), subjectId: v.id("subjects"), termId: v.id("academicTerms"), level: v.string(), limit: v.optional(v.number()) },
   returns: v.object({ rows: v.array(rowValidator), counts: countsValidator, evidenceNotice: v.string() }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     const [subject, term] = await Promise.all([ctx.db.get(args.subjectId), ctx.db.get(args.termId)]);
     if (!subject || subject.schoolId !== schoolId || subject.isArchived) throw new ConvexError("Subject not found");
     if (!term || term.schoolId !== schoolId) throw new ConvexError("Academic term not found");

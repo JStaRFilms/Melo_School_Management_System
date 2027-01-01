@@ -71,9 +71,15 @@ export function isTeacherAssignmentRequiredRoute(path: string) {
 /** Routes in this allowlist pass the selected school to every mounted data operation. */
 export function isWorkspaceBranchScopedRoute(workspace: AccessWorkspace, path: string) {
   const normalized = normalizePath(path);
+  // A registered parent's capability can be inherited, but its data-scope
+  // audit cannot. Resolve dynamic application IDs to their registered page.
+  if (workspace === "admin") {
+    const page = findAdminWorkspacePage(normalized);
+    return page?.workspace === workspace && page.branchScoped === true;
+  }
   return WORKSPACE_ROUTE_REGISTRY.some(route =>
     route.workspace === workspace && route.branchScoped &&
-    (route.branchScopedExact ? normalized === route.path : isWithinRoute(normalized, route.path)));
+    (workspace === "teacher" || route.branchScopedExact ? normalized === route.path : isWithinRoute(normalized, route.path)));
 }
 
 function getCapabilityRule(workspace: RouteWorkspace, path: string) {
@@ -124,6 +130,20 @@ export function getBranchScopedWorkspaceAccess(
   }
   if (!isWorkspaceBranchScopedRoute(workspace, path)) {
     return { state: "reconciliation_required", message: LEGACY_BRANCH_SWITCH_REASON };
+  }
+  if (workspace === "teacher" && WORKSPACE_ROUTE_REGISTRY.some(route =>
+    route.workspace === workspace && route.path === path && route.requiresTeacherWorkspaceRole)) {
+    const { legacyUserId, legacyRole } = access.compatibility;
+    if (!legacyUserId || (legacyRole !== "teacher" && legacyRole !== "admin")) return forbiddenCapability;
+  }
+  const page = workspace === "admin" ? findAdminWorkspacePage(path) : undefined;
+  if (page?.requiresSelectedAdmin) {
+    const { legacyUserId, legacyRole, legacyIsSchoolAdmin } = access.compatibility;
+    if (!legacyUserId || (legacyRole !== "admin" && !legacyIsSchoolAdmin)) return forbiddenCapability;
+  }
+  if (page?.selectedCapability) {
+    if (!hasRuleCapability({ requiredCapabilities: [page.selectedCapability] }, access)) return forbiddenCapability;
+    if (page.access === "legacy-only") return { state: "allowed" };
   }
   if (
     workspace === "teacher" &&

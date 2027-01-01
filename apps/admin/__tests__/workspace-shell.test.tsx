@@ -136,7 +136,7 @@ describe("settings navigation", () => {
       .toHaveAttribute("href", path);
   });
 
-  it("removes default-branch-only settings after branch selection", () => {
+  it("keeps authorized settings available after branch selection", () => {
     path = "/admin/settings";
     access = { ...settingsAccess, effectiveCapabilities: ["settings.branding.manage", "settings.domains.manage", "enrollment.intakes.manage"] };
     const view = render(<SettingsNavigationTabs />);
@@ -144,8 +144,8 @@ describe("settings navigation", () => {
     expect(screen.getByRole("link", { name: "Group defaults" })).toBeVisible();
     selectedSchoolId = "other-school";
     view.rerender(<SettingsNavigationTabs />);
-    expect(screen.queryByRole("link", { name: "School website" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Group defaults" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "School website" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Group defaults" })).toBeVisible();
     expect(screen.getByRole("link", { name: "School profile and branding", current: "page" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Admission numbering" })).toBeVisible();
   });
@@ -603,7 +603,9 @@ describe("default-school shell", () => {
     const group = within(dialog.getByRole("region", { name: "School settings" }));
     expect(group.getAllByRole("link")).toEqual([
       group.getByRole("link", { name: "School Settings" }),
+      group.getByRole("link", { name: "School Website" }),
       group.getByRole("link", { name: "Institutional Email" }),
+      group.getByRole("link", { name: "Group Defaults" }),
       group.getByRole("link", { name: "Admission Numbering" }),
     ]);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
@@ -611,7 +613,7 @@ describe("default-school shell", () => {
   });
 
   it("blocks a persisted selected branch on an unscoped route and offers an explicit reset", () => {
-    path = "/admin/settings/group-defaults";
+    path = "/admin/settings/unreviewed";
     selectedSchoolId = "branch-two";
     access = {
       ...ready,
@@ -625,22 +627,52 @@ describe("default-school shell", () => {
     expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
   });
 
+  it("drops the old application path and filters only after a confirmed switch", async () => {
+    path = "/admin/admissions/old-application";
+    const original = window.location.href;
+    window.history.replaceState(null, "", `${path}?returnTo=old-queue#private`);
+    availableBranches = [
+      { ...ready.branch, status: "active", isHeadquarters: true },
+      { status: "active", schoolId: "annex", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    mocks.query.mockReturnValue({ ...ready.branch, features: { admissions: true } });
+    mocks.departure.mockResolvedValueOnce(false);
+    try {
+      render(<StaffWorkspace><p>Application</p></StaffWorkspace>);
+      const choose = async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
+        await act(async () => { fireEvent.click(screen.getByRole("option", { name: "Annex" })); });
+      };
+      await choose();
+      expect(selectSchool).not.toHaveBeenCalled();
+      expect(window.location.search).toBe("?returnTo=old-queue");
+      expect(mocks.replace).not.toHaveBeenCalled();
+      await choose();
+      expect(selectSchool).toHaveBeenCalledWith("annex");
+      expect(window.location.search).toBe("");
+      expect(mocks.replace).toHaveBeenCalledWith("/admin/admissions");
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("clears the old report tuple before selecting another branch", async () => {
     path = "/assessments/report-cards";
     const original = window.location.href;
-    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&releaseKind=final`);
+    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&student=old&reference=old&trxref=old&melo_ref=old&releaseKind=full_term#private`);
     access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview"] };
     availableBranches = [
       { ...ready.branch, status: "active", isHeadquarters: true },
       { ...ready.branch, status: "active", schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
     ];
     try {
-      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=final"));
+      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=full_term"));
       render(<StaffWorkspace><p>Report cards</p></StaffWorkspace>);
       fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
       fireEvent.click(screen.getByRole("option", { name: "Annex" }));
       await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
-      expect(window.location.search).toBe("?releaseKind=final");
+      expect(window.location.search).toBe("?releaseKind=full_term");
+      expect(window.location.hash).toBe("");
     } finally {
       window.history.replaceState(null, "", original);
     }
@@ -672,8 +704,8 @@ describe("default-school shell", () => {
   });
 
   it.each([
-    "/assessments/report-cards/manual-adjustments", "/assessments/report-cards/backfill",
-    "/assessments/report-card-extras", "/admin/unreviewed",
+    "/assessments/report-cards/unreviewed", "/admin/assets/unreviewed",
+    "/assessments/report-card-extras/unknown", "/admin/unreviewed",
   ])("does not mount an unaudited page after a branch switch: %s", route => {
     path = route;
     selectedSchoolId = "branch-two";

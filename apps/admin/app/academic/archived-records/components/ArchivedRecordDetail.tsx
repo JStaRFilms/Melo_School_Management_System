@@ -1,7 +1,6 @@
 "use client";
 
 import { History, CornerDownRight, X } from "lucide-react";
-import { useAuth } from "@/AuthProvider";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { StaffLifecyclePanel } from "../../../admin/components/StaffLifecyclePanel";
 import { StudentEnrollmentHistory } from "../../students/components/StudentLifecyclePanel";
@@ -10,6 +9,7 @@ import type { ArchivedRecordItem } from "./types";
 
 interface ArchivedRecordDetailProps {
   record: ArchivedRecordItem;
+  schoolId: Id<"schools">;
   onRestore: () => void;
   onClose: () => void;
   isRestoring: boolean;
@@ -25,16 +25,12 @@ function formatDateTime(timestamp: number) {
 
 export function ArchivedRecordDetail({
   record,
+  schoolId,
   onRestore,
   onClose,
   isRestoring,
   variant = "default",
 }: ArchivedRecordDetailProps) {
-  const { workspaceAccess } = useAuth();
-  const schoolId =
-    workspaceAccess?.state === "ready"
-      ? (workspaceAccess.branch.schoolId as Id<"schools">)
-      : undefined;
   const isSheet = variant === "sheet";
   const restoreLabel = record.type === "knowledgeMaterial" ? "Restore in Knowledge Library" : "Restore Record";
   const restoreHelp = record.type === "knowledgeMaterial"
@@ -116,10 +112,7 @@ export function ArchivedRecordDetail({
           }
         />
       )}
-      {schoolId &&
-        (record.type === "teacher" ||
-          record.type === "admin" ||
-          record.type === "staff") && (
+      {(record.type === "teacher" || record.type === "admin" || record.type === "staff") && (
           <StaffLifecyclePanel
             key={record.recordId}
             schoolId={schoolId}
