@@ -136,13 +136,14 @@ export function getBranchScopedWorkspaceAccess(
     const { legacyUserId, legacyRole } = access.compatibility;
     if (!legacyUserId || (legacyRole !== "teacher" && legacyRole !== "admin")) return forbiddenCapability;
   }
-  const legacyAdminCapability = workspace === "admin" && findAdminWorkspacePage(path)?.selectedLegacyAdminCapability;
-  if (legacyAdminCapability) {
+  const page = workspace === "admin" ? findAdminWorkspacePage(path) : undefined;
+  if (page?.requiresSelectedAdmin) {
     const { legacyUserId, legacyRole, legacyIsSchoolAdmin } = access.compatibility;
-    return legacyUserId && (legacyRole === "admin" || legacyIsSchoolAdmin) &&
-      hasRuleCapability({ requiredCapabilities: [legacyAdminCapability] }, access)
-      ? { state: "allowed" }
-      : forbiddenCapability;
+    if (!legacyUserId || (legacyRole !== "admin" && !legacyIsSchoolAdmin)) return forbiddenCapability;
+  }
+  if (page?.selectedCapability) {
+    if (!hasRuleCapability({ requiredCapabilities: [page.selectedCapability] }, access)) return forbiddenCapability;
+    if (page.access === "legacy-only") return { state: "allowed" };
   }
   if (
     workspace === "teacher" &&

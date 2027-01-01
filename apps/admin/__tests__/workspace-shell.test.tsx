@@ -704,8 +704,8 @@ describe("default-school shell", () => {
   });
 
   it.each([
-    "/assessments/report-cards/manual-adjustments", "/assessments/report-cards/backfill",
-    "/assessments/report-card-extras", "/admin/unreviewed",
+    "/assessments/report-cards/unreviewed", "/admin/assets/unreviewed",
+    "/assessments/report-card-extras/unknown", "/admin/unreviewed",
   ])("does not mount an unaudited page after a branch switch: %s", route => {
     path = route;
     selectedSchoolId = "branch-two";
