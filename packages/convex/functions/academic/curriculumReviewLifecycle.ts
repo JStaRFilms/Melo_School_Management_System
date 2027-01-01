@@ -1,15 +1,17 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import { mutation, type MutationCtx } from "../../_generated/server";
-import { getAuthenticatedSchoolMembership, assertAdminForSchool } from "./auth";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 import { assertCurriculumAdminScope, calculateCurriculumImportStatus, normalizeCurriculumText, normalizeKnowledgeTopicTitleIdentity, resolveCurriculumApproval } from "./curriculumHelpers";
 
 const MAX_BULK_REVIEW_UNITS = 20;
 
 async function refreshImportCounts(ctx: MutationCtx, importId: Id<"curriculumImports">, schoolId: Id<"schools">, reviewedBy: Id<"users">) {
+  const record = await ctx.db.get(importId);
+  if (!record || record.schoolId !== schoolId) throw new ConvexError("Curriculum import not found");
   const units = await ctx.db.query("curriculumUnits").withIndex("by_import_and_review_status", (q) => q.eq("importId", importId)).take(100);
   const counts = { proposed: 0, approved: 0, rejected: 0 };
-  for (const unit of units) counts[unit.reviewStatus] += 1;
+  for (const unit of units) if (unit.schoolId === schoolId) counts[unit.reviewStatus] += 1;
   await ctx.db.patch(importId, {
     status: calculateCurriculumImportStatus(counts), reviewedBy,
     proposedUnitCount: counts.proposed, approvedUnitCount: counts.approved, rejectedUnitCount: counts.rejected,
@@ -28,11 +30,10 @@ async function uniqueTopicSlug(ctx: Pick<MutationCtx, "db">, schoolId: Id<"schoo
 }
 
 export const reviewCurriculumUnit = mutation({
-  args: { unitId: v.id("curriculumUnits"), reviewStatus: v.union(v.literal("proposed"), v.literal("rejected")), title: v.optional(v.string()), subtopics: v.optional(v.array(v.string())), learningObjectives: v.optional(v.array(v.string())), suggestedDuration: v.optional(v.string()) },
+  args: { schoolId: v.optional(v.id("schools")), unitId: v.id("curriculumUnits"), reviewStatus: v.union(v.literal("proposed"), v.literal("rejected")), title: v.optional(v.string()), subtopics: v.optional(v.array(v.string())), learningObjectives: v.optional(v.array(v.string())), suggestedDuration: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     const unit = await ctx.db.get(args.unitId);
     if (!unit || unit.schoolId !== schoolId) throw new ConvexError("Curriculum unit not found");
     assertCurriculumAdminScope({ actorSchoolId: String(schoolId), targetSchoolId: String(unit.schoolId), isAdmin: true });
@@ -50,18 +51,21 @@ export const reviewCurriculumUnit = mutation({
 });
 
 export const approveCurriculumUnit = mutation({
-  args: { unitId: v.id("curriculumUnits") },
+  args: { schoolId: v.optional(v.id("schools")), unitId: v.id("curriculumUnits") },
   returns: v.id("knowledgeTopics"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     const unit = await ctx.db.get(args.unitId);
     if (!unit || unit.schoolId !== schoolId) throw new ConvexError("Curriculum unit not found");
     assertCurriculumAdminScope({ actorSchoolId: String(schoolId), targetSchoolId: String(unit.schoolId), isAdmin: true });
     const existingApproval = resolveCurriculumApproval({ currentTopicId: unit.knowledgeTopicId ? String(unit.knowledgeTopicId) : undefined });
-    if (existingApproval.kind === "already_approved") return unit.knowledgeTopicId!;
     const importRecord = await ctx.db.get(unit.importId);
     if (!importRecord || importRecord.schoolId !== schoolId) throw new ConvexError("Curriculum import not found");
+    if (existingApproval.kind === "already_approved" && unit.knowledgeTopicId) {
+      const topic = await ctx.db.get(unit.knowledgeTopicId);
+      if (!topic || topic.schoolId !== schoolId) throw new ConvexError("Knowledge topic not found");
+      return topic._id;
+    }
     const subject = await ctx.db.get(importRecord.subjectId);
     if (!subject || subject.schoolId !== schoolId || subject.isArchived) throw new ConvexError("Subject not found");
     const normalizedTitle = normalizeKnowledgeTopicTitleIdentity(unit.title);
@@ -97,6 +101,7 @@ export const approveCurriculumUnit = mutation({
 
 export const bulkApproveCurriculumUnits = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     unitIds: v.array(v.id("curriculumUnits")),
   },
   returns: v.object({
@@ -104,8 +109,7 @@ export const bulkApproveCurriculumUnits = mutation({
     topicIds: v.array(v.id("knowledgeTopics")),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     if (args.unitIds.length > MAX_BULK_REVIEW_UNITS) {
       throw new ConvexError(`Bulk approval is limited to ${MAX_BULK_REVIEW_UNITS} units per request`);
     }
@@ -123,7 +127,8 @@ export const bulkApproveCurriculumUnits = mutation({
 
       const existingApproval = resolveCurriculumApproval({ currentTopicId: unit.knowledgeTopicId ? String(unit.knowledgeTopicId) : undefined });
       if (existingApproval.kind === "already_approved") {
-        if (unit.knowledgeTopicId) approvedTopicIds.push(unit.knowledgeTopicId);
+        const topic = unit.knowledgeTopicId && await ctx.db.get(unit.knowledgeTopicId);
+        if (topic && topic.schoolId === schoolId) approvedTopicIds.push(topic._id);
         continue;
       }
 
@@ -206,14 +211,14 @@ export const bulkApproveCurriculumUnits = mutation({
 
 export const bulkRejectCurriculumUnits = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     unitIds: v.array(v.id("curriculumUnits")),
   },
   returns: v.object({
     rejectedCount: v.number(),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
     if (args.unitIds.length > MAX_BULK_REVIEW_UNITS) {
       throw new ConvexError(`Bulk rejection is limited to ${MAX_BULK_REVIEW_UNITS} units per request`);
     }

@@ -5,7 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { TemplateImportProposal } from "@school/convex/functions/academic/instructionTemplateImportContract";
 import InstructionTemplateStudioPage from "../app/academic/knowledge/templates/page";
 
-const mocks = vi.hoisted(() => ({ analyze: vi.fn(), save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ analyze: vi.fn(), save: vi.fn(), schoolId: "school-b" }));
+vi.mock("@/useActiveBranch", () => ({ useActiveBranch: () => ({ activeBranchId: mocks.schoolId }) }));
 vi.mock("@school/shared/drafts", () => ({ useDirtyForm: vi.fn() }));
 vi.mock("convex/react", () => ({
   useAction: (reference: Parameters<typeof getFunctionName>[0]) => {
@@ -31,6 +32,7 @@ const proposal: TemplateImportProposal = {
 };
 
 beforeEach(() => {
+  mocks.schoolId = "school-b";
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.analyze.mockReset().mockResolvedValue(proposal);
@@ -56,7 +58,7 @@ it("opens an inactive review draft and saves only the administrator’s edited v
   render(<InstructionTemplateStudioPage />);
   choosePdf(openImport());
   await waitFor(() => expect(screen.getAllByRole("heading", { name: "Review imported draft" }).length).toBeGreaterThan(0));
-  expect(mocks.analyze).toHaveBeenCalledWith({ extension: "pdf", mime: "application/pdf", bytes: expect.any(ArrayBuffer) });
+  expect(mocks.analyze).toHaveBeenCalledWith({ schoolId: "school-b", extension: "pdf", mime: "application/pdf", bytes: expect.any(ArrayBuffer) });
   expect(mocks.save).not.toHaveBeenCalled();
   expect(screen.getAllByText(/Nothing has been saved yet/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(proposal.warnings[0]).length).toBeGreaterThan(0);
@@ -66,7 +68,7 @@ it("opens an inactive review draft and saves only the administrator’s edited v
   fireEvent.change(screen.getAllByDisplayValue(proposal.suggestedTitle)[0], { target: { value: "Reviewed format" } });
   fireEvent.click(screen.getAllByRole("button", { name: "Save template" })[0]);
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({
-    title: "Reviewed format", templateId: null, isActive: false, outputType: "student_note", subjectId: "math", level: "JSS 2",
+    schoolId: "school-b", title: "Reviewed format", templateId: null, isActive: false, outputType: "student_note", subjectId: "math", level: "JSS 2",
     templateScope: "subject_and_level", sourcePresetId: null, objectiveMinimums: proposal.objectiveMinimums,
     sectionDefinitions: proposal.sections,
   })));

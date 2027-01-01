@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getUserFacingErrorMessage } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 import { WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 
 export type HistoricalBackfillStudent = {
@@ -235,6 +236,11 @@ export function HistoricalBackfillWorkspace({
     setSaveError(null);
     setSaveSuccess(null);
   };
+
+  useDirtyForm({
+    name: "Historical totals", isDirty: isSaving || (hasUnsavedChanges && !saveSuccess),
+    discard: () => { if (isSaving) throw new Error("Wait for the historical totals to finish saving."); handleDiscard(); },
+  });
 
   const handleSave = async () => {
     if (!hasUnsavedChanges || validationIssues.length > 0 || isSaving || saveSuccess) return;

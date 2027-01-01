@@ -9,7 +9,7 @@ import {
 } from "../../_generated/server";
 import { normalizeHumanName, normalizePersonName, formatClassDisplayName } from "@school/shared/name-format";
 import { assertActiveKnowledgeSubjectTopicScope, buildMaterialSearchSeed, suggestKnowledgeMaterialLabels } from "./lessonKnowledgeIngestionHelpers";
-import { getAuthenticatedSchoolMembership, assertAdminForSchool } from "./auth";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 import { normalizeKnowledgeSearchQuery } from "./lessonKnowledgeSearch";
 import {
   knowledgeMaterialOriginalFileAccessValidator,
@@ -389,9 +389,9 @@ async function readMaterialList(
   ]);
 
   const ownerMap = new Map<string, UserDoc | null>();
-  ownerIds.forEach((id, index) => ownerMap.set(id, owners[index] as UserDoc | null));
+  for (const owner of owners) if (owner?.schoolId === schoolId) ownerMap.set(String(owner._id), owner);
   const subjectMap = new Map<string, SubjectDoc | null>();
-  subjectIds.forEach((id, index) => subjectMap.set(id, subjects[index] as SubjectDoc | null));
+  for (const subject of subjects) if (subject?.schoolId === schoolId) subjectMap.set(String(subject._id), subject);
 
   return sortedRows.map((material) =>
     mapKnowledgeMaterialListItem({
@@ -589,6 +589,7 @@ async function syncMaterialTopicAttachmentBindings(
 
 export const createAdminKnowledgeTopic = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     title: v.string(),
     summary: v.optional(v.union(v.string(), v.null())),
     subjectId: v.id("subjects"),
@@ -604,8 +605,7 @@ export const createAdminKnowledgeTopic = mutation({
     status: v.union(v.literal("draft"), v.literal("active"), v.literal("retired")),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
 
     const title = normalizeRequiredText(args.title, "Topic title");
     const level = normalizeRequiredText(args.level, "Level");
@@ -689,6 +689,7 @@ export const createAdminKnowledgeTopic = mutation({
 
 export const listAdminKnowledgeTopics = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     limit: v.optional(v.number()),
   },
   returns: v.array(
@@ -703,8 +704,7 @@ export const listAdminKnowledgeTopics = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
 
     const limit = Math.min(Math.max(args.limit ?? 200, 1), 300);
     const topics = await ctx.db
@@ -731,6 +731,7 @@ export const listAdminKnowledgeTopics = query({
 
 export const listAdminKnowledgeMaterials = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     searchQuery: v.optional(v.string()),
     visibility: v.optional(v.union(v.literal("all"), knowledgeVisibilityValidator)),
     reviewStatus: v.optional(v.union(v.literal("all"), knowledgeReviewStatusValidator)),
@@ -783,8 +784,7 @@ export const listAdminKnowledgeMaterials = query({
     ),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
 
     const materials = await readMaterialList(ctx, schoolId, args);
     const summary = materials.reduce(
@@ -818,6 +818,7 @@ export const listAdminKnowledgeMaterials = query({
 
 export const getAdminKnowledgeMaterial = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     materialId: v.id("knowledgeMaterials"),
   },
   returns: v.object({
@@ -896,8 +897,7 @@ export const getAdminKnowledgeMaterial = query({
     ),
   }),
   handler: async (ctx, args): Promise<KnowledgeLibraryDetailResponse> => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
 
     const material = await ctx.db.get(args.materialId);
     if (!material || material.schoolId !== schoolId) {
@@ -910,7 +910,7 @@ export const getAdminKnowledgeMaterial = query({
       storageId: material.storageId ?? null,
     });
 
-    const [owner, subject, storageMeta, classBindings, auditEvents, sourceProof] = await Promise.all([
+    const [ownerRecord, subjectRecord, storageMeta, classBindings, auditEvents, sourceProof] = await Promise.all([
       ctx.db.get(material.ownerUserId),
       material.subjectId ? ctx.db.get(material.subjectId) : Promise.resolve(null),
       material.storageId ? ctx.db.system.get("_storage", material.storageId) : Promise.resolve(null),
@@ -925,15 +925,17 @@ export const getAdminKnowledgeMaterial = query({
       sourceProofPromise,
     ]);
 
+    const owner = ownerRecord?.schoolId === schoolId ? ownerRecord : null;
+    const subject = subjectRecord?.schoolId === schoolId ? subjectRecord : null;
     const bindingClassIds = [...new Set(classBindings.map((binding) => String(binding.classId)))];
     const classes = await Promise.all(bindingClassIds.map((classId) => ctx.db.get(classId as Id<"classes">)));
     const classMap = new Map<string, ClassDoc | null>();
-    bindingClassIds.forEach((classId, index) => classMap.set(classId, classes[index] as ClassDoc | null));
+    for (const row of classes) if (row?.schoolId === schoolId) classMap.set(String(row._id), row);
 
     const actorIds = [...new Set(auditEvents.map((event) => String(event.actorUserId)))];
     const auditActors = await Promise.all(actorIds.map((actorId) => ctx.db.get(actorId as Id<"users">)));
     const actorMap = new Map<string, UserDoc | null>();
-    actorIds.forEach((actorId, index) => actorMap.set(actorId, auditActors[index] as UserDoc | null));
+    for (const actor of auditActors) if (actor?.schoolId === schoolId) actorMap.set(String(actor._id), actor);
 
     const detail: KnowledgeLibraryDetailResponse = {
       material: {
@@ -949,7 +951,9 @@ export const getAdminKnowledgeMaterial = query({
         searchText: material.searchText,
         ownerEmail: owner ? owner.email ?? null : null,
         subjectCode: subject && "code" in subject ? subject.code ?? null : null,
-        sourceProof,
+        sourceProof: args.schoolId && sourceProof.originalFileUrl
+          ? { ...sourceProof, originalFileUrl: `${sourceProof.originalFileUrl}?schoolId=${encodeURIComponent(schoolId)}` }
+          : sourceProof,
       },
       storage: storageMeta
         ? {
@@ -1000,12 +1004,12 @@ export const getAdminKnowledgeMaterial = query({
 
 export const getAdminKnowledgeMaterialOriginalFileAccess = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     materialId: v.id("knowledgeMaterials"),
   },
   returns: knowledgeMaterialOriginalFileAccessValidator,
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
 
     const material = await ctx.db.get(args.materialId);
     if (!material || material.schoolId !== schoolId) {
@@ -1020,6 +1024,7 @@ export const getAdminKnowledgeMaterialOriginalFileAccess = query({
 
 export const updateAdminKnowledgeMaterialDetails = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     materialId: v.id("knowledgeMaterials"),
     title: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
@@ -1034,9 +1039,8 @@ export const updateAdminKnowledgeMaterialDetails = mutation({
     labelSuggestions: v.array(v.string()),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
+    const { userId, schoolId, role } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
     const actorRole = role === "admin" ? "admin" : "teacher";
-    await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const material = await ctx.db.get(args.materialId);
     if (!material || material.schoolId !== schoolId) {
@@ -1137,6 +1141,7 @@ export const updateAdminKnowledgeMaterialDetails = mutation({
 
 export const updateAdminKnowledgeMaterialState = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     materialId: v.id("knowledgeMaterials"),
     visibility: v.optional(knowledgeVisibilityValidator),
     reviewStatus: v.optional(knowledgeReviewStatusValidator),
@@ -1147,9 +1152,8 @@ export const updateAdminKnowledgeMaterialState = mutation({
     reviewStatus: knowledgeReviewStatusValidator,
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
+    const { userId, schoolId, role } = await requireAdminCurriculumAccess(ctx, args.schoolId, "knowledgeLibrary");
     const actorRole = role === "admin" ? "admin" : "teacher";
-    await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const material = await ctx.db.get(args.materialId);
     if (!material || material.schoolId !== schoolId) {

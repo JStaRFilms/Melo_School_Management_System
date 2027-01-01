@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import HistoricalBackfillPage from "../app/assessments/report-cards/backfill/page";
+import HistoricalBackfillRoute from "../app/assessments/report-cards/backfill/page";
+import { DepartureGuardProvider, useDepartureGuard } from "@school/shared/drafts";
 import type { HistoricalBackfillSnapshot } from "../app/assessments/report-cards/backfill/components/HistoricalBackfillWorkspace";
 
 const mocks = vi.hoisted(() => ({
-  params: new URLSearchParams(), query: vi.fn(), save: vi.fn(), replace: vi.fn(),
+  params: new URLSearchParams(), schoolId: "school", query: vi.fn(), save: vi.fn(), replace: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
@@ -12,6 +13,11 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mocks.params,
 }));
 vi.mock("convex/react", () => ({ useQuery: mocks.query, useMutation: () => mocks.save }));
+vi.mock("@/useActiveBranch", () => ({ useActiveBranch: () => ({ activeBranchId: mocks.schoolId }) }));
+
+function HistoricalBackfillPage() {
+  return <DepartureGuardProvider><HistoricalBackfillRoute /></DepartureGuardProvider>;
+}
 
 const savedTotal: HistoricalBackfillSnapshot = {
   _id: "total", _creationTime: 0, schoolId: "school", sessionId: "s1", termId: "t1", classId: "c1",
@@ -20,6 +26,7 @@ const savedTotal: HistoricalBackfillSnapshot = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.schoolId = "school";
   mocks.params = new URLSearchParams("sessionId=s1&termId=t1&classId=c1");
   mocks.query.mockImplementation((name: string, args: unknown) => {
     if (args === "skip") return undefined;
@@ -36,13 +43,13 @@ beforeEach(() => {
   });
 });
 
-it("clears dependent choices when changing session and does not load an invalid class", () => {
+it("clears dependent choices when changing session and does not load an invalid class", async () => {
   const view = render(<HistoricalBackfillPage />);
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   expect(screen.getByText("Primary 4 · First Term · 2025/26")).toBeVisible();
   const scope = within(screen.getByRole("group", { name: /choose a class and period/i }));
   fireEvent.change(scope.getByLabelText("Session"), { target: { value: "s2" } });
-  expect(mocks.replace).toHaveBeenCalledWith("/assessments/report-cards/backfill?sessionId=s2", { scroll: false });
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/assessments/report-cards/backfill?sessionId=s2&schoolId=school", { scroll: false }));
   mocks.params = new URLSearchParams("sessionId=s1&termId=t1&classId=different-class");
   view.rerender(<HistoricalBackfillPage />);
   expect(screen.getByRole("status")).toHaveTextContent("This class or period is not available");
@@ -66,7 +73,7 @@ it("keeps missing scores blank and saves recorded zero only after confirmation",
   fireEvent.change(zero, { target: { value: "0" } });
   fireEvent.change(screen.getByLabelText("Audit note for Bola Eze, Mathematics"), { target: { value: "Checked mark book" } });
   fireEvent.click(save);
-  expect(mocks.save).toHaveBeenCalledWith({ sessionId: "s1", termId: "t1", classId: "c1", entries: [
+  expect(mocks.save).toHaveBeenCalledWith({ schoolId: "school", sessionId: "s1", termId: "t1", classId: "c1", entries: [
     { studentId: "ada", subjectId: "math", total: 72, notes: null },
     { studentId: "bola", subjectId: "math", total: 0, notes: "Checked mark book" },
   ] });
@@ -74,4 +81,34 @@ it("keeps missing scores blank and saves recorded zero only after confirmation",
   expect(screen.queryByText(/^Saved 1 new/)).not.toBeInTheDocument();
   await act(async () => { confirmSave({ created: 1, updated: 1 }); });
   expect(screen.getByRole("status")).toHaveTextContent("Saved 1 new and 1 updated historical totals.");
+});
+
+it("protects the old branch's draft and skips stale deep-link records after switching", async () => {
+  function SwitchProbe() {
+    const { requestDeparture } = useDepartureGuard();
+    return <button onClick={async () => {
+      if (await requestDeparture({ kind: "branch", schoolId: "school-b" })) {
+        mocks.schoolId = "school-b";
+        mocks.query.mockImplementation((name: string) => name.endsWith(":getAdminSessions") || name.endsWith(":getAllClasses") ? [] : undefined);
+      }
+    }}>Switch branch</button>;
+  }
+  const route = () => <DepartureGuardProvider><SwitchProbe /><HistoricalBackfillRoute /></DepartureGuardProvider>;
+  mocks.params.set("schoolId", "school");
+  const view = render(route());
+  const draft = screen.getByLabelText("Recorded total for Ada Obi, Mathematics");
+  fireEvent.change(draft, { target: { value: "81" } });
+  fireEvent.click(screen.getByRole("button", { name: "Switch branch" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+  expect(draft).toHaveValue(81);
+
+  fireEvent.click(screen.getByRole("button", { name: "Switch branch" }));
+  fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+  await waitFor(() => expect(mocks.schoolId).toBe("school-b"));
+  mocks.query.mockClear();
+  view.rerender(route());
+  expect(screen.queryByLabelText("Recorded total for Ada Obi, Mathematics")).not.toBeInTheDocument();
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/adminSelectors:getAdminSessions", { schoolId: "school-b" });
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/historicalTermTotals:listHistoricalTermTotalsForClassTerm", "skip");
+  expect(mocks.save).not.toHaveBeenCalled();
 });

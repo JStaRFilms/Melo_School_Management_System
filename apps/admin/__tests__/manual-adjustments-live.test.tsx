@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ManualAdjustmentsPage from "../app/assessments/report-cards/manual-adjustments/page";
+import ManualAdjustmentsRoute from "../app/assessments/report-cards/manual-adjustments/page";
 import type { ReportCardSheetData } from "@school/shared";
+import { DepartureGuardProvider } from "@school/shared/drafts";
+
+vi.mock("@/useActiveBranch", () => ({ useActiveBranch: () => ({ activeBranchId: "school-b" }) }));
+
+function ManualAdjustmentsPage() {
+  return <DepartureGuardProvider><ManualAdjustmentsRoute /></DepartureGuardProvider>;
+}
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -204,7 +211,7 @@ describe("manual adjustments live preview integration", () => {
     expect(mocks.save).not.toHaveBeenCalled();
     fireEvent.change(reason, { target: { value: "First term was not recorded" } });
     fireEvent.click(save);
-    expect(mocks.save).toHaveBeenCalledWith({ sessionId: "s1", termId: "t3", classId: "c1", studentId: "st1", entries: [{
+    expect(mocks.save).toHaveBeenCalledWith({ schoolId: "school-b", sessionId: "s1", termId: "t3", classId: "c1", studentId: "st1", entries: [{
       subjectId: "subj-math", reset: false, includedTerms: ["second", "current"], finalTotalOverride: 82, reason: "First term was not recorded",
     }] });
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();

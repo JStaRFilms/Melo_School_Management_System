@@ -7,7 +7,7 @@ import { getToken } from "@/auth-server";
 
 export const maxDuration = 60;
 
-const requestSchema = z.object({ importId: z.string().trim().min(1) });
+const requestSchema = z.object({ importId: z.string().trim().min(1), schoolId: z.string().trim().min(1).optional() });
 
 function getConvexUrl() {
   return process.env.NEXT_PUBLIC_CONVEX_URL ?? process.env.CONVEX_URL ?? null;
@@ -25,11 +25,11 @@ export async function POST(request: Request) {
 
   const client = new ConvexHttpClient(convexUrl);
   client.setAuth(token);
-  const importId = parsedBody.data.importId as never;
+  const { importId, schoolId } = parsedBody.data;
   try {
     const result = await client.action(
       api.functions.academic.curriculumGeneration.requestCurriculumGeneration,
-      { importId }
+      { importId: importId as never, schoolId: schoolId as never }
     );
     return NextResponse.json(result);
   } catch (error) {

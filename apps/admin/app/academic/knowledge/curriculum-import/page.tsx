@@ -1,5 +1,8 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useActiveBranch } from "@/useActiveBranch";
+
 import { PageHeader } from "@school/ui";
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { appToast } from "@school/shared/toast";
+import { useDirtyForm } from "@school/shared/drafts";
 import { CurriculumImportSidebar } from "./components/CurriculumImportSidebar";
 import { CurriculumApprovalDialog } from "./components/CurriculumApprovalDialog";
 import { BulkApprovalDialog } from "./components/BulkApprovalDialog";
@@ -42,23 +46,28 @@ function chunkUnits(units: CurriculumUnit[]) {
 }
 
 export default function CurriculumImportPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <CurriculumImportPageContent key={schoolId} schoolId={schoolId} /> : <p role="status" className="p-6 text-sm font-bold text-ui-fg-muted">Loading curriculum workspace…</p>;
+}
+
+function CurriculumImportPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const [sourceQuery, setSourceQuery] = useState("");
   const [sourceOrder, setSourceOrder] = useState<SourceOrder>("newest");
   const currentContext = useQuery(
     "functions/academic/curriculumAdminRead:listCurriculumImportContext" as never,
-    { sourceQuery, sourceOrder } as never
+    { schoolId, sourceQuery, sourceOrder } as never
   ) as Context | undefined;
   const [lastContext, setLastContext] = useState<Context | undefined>();
   useEffect(() => {
     if (currentContext) setLastContext(currentContext);
   }, [currentContext]);
   const context = currentContext ?? lastContext;
-  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never) as Subject[] | undefined;
-  const sessions = useQuery("functions/academic/academicSetup:listSessions" as never) as Session[] | undefined;
+  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never, { schoolId } as never) as Subject[] | undefined;
+  const sessions = useQuery("functions/academic/academicSetup:listSessions" as never, { schoolId } as never) as Session[] | undefined;
   const activeSession = sessions?.find((session) => session.isActive);
   const terms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
-    activeSession ? ({ sessionId: activeSession._id } as never) : ("skip" as never)
+    activeSession ? ({ schoolId, sessionId: activeSession._id } as never) : ("skip" as never)
   ) as Term[] | undefined;
 
   const [selectedImportId, setSelectedImportId] = useState<string | null>(null);
@@ -70,10 +79,14 @@ export default function CurriculumImportPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [form, setForm] = useState<CurriculumImportForm>(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
+  useDirtyForm({
+    name: "Curriculum import", isDirty: busy || Object.values(form).some(Boolean),
+    discard: () => { if (busy) throw new Error("Wait for the curriculum operation to finish."); setForm(EMPTY_FORM); },
+  });
 
   const review = useQuery(
     "functions/academic/curriculumAdminRead:getCurriculumImportReview" as never,
-    selectedImportId ? ({ importId: selectedImportId } as never) : ("skip" as never)
+    selectedImportId ? ({ schoolId, importId: selectedImportId } as never) : ("skip" as never)
   ) as Review | undefined;
 
   const createImport = useMutation("functions/academic/curriculumImportLifecycle:createCurriculumImport" as never);
@@ -153,7 +166,7 @@ export default function CurriculumImportPage() {
     const response = await fetch("/api/ai/curriculum/import", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ importId }),
+      body: JSON.stringify({ schoolId, importId }),
     });
     const payload = (await response.json().catch(() => null)) as unknown;
     if (!response.ok) throw new Error(getCurriculumErrorMessage(payload, "Generation could not start."));
@@ -163,8 +176,9 @@ export default function CurriculumImportPage() {
     if (!form.materialId || !form.subjectId || !form.level.trim() || !form.termId || busy) return;
     setBusy(true);
     try {
-      const importId = (await createImport({ ...form, level: form.level.trim() } as never)) as string;
+      const importId = (await createImport({ ...form, schoolId, level: form.level.trim() } as never)) as string;
       setSelectedImportId(importId);
+      setForm(EMPTY_FORM);
       await generateProposal(importId);
       appToast.success("Proposal ready", { description: "Review each unit before approving it as an academic topic." });
     } catch (error) {
@@ -195,7 +209,7 @@ export default function CurriculumImportPage() {
     if (busy) return;
     setBusy(true);
     try {
-      await reviewUnit({ unitId: unit._id, reviewStatus: "proposed", ...values } as never);
+      await reviewUnit({ ...values, schoolId, unitId: unit._id, reviewStatus: "proposed" } as never);
       appToast.success("Unit updated");
       setEditingUnitId(null);
     } catch (error) {
@@ -209,7 +223,7 @@ export default function CurriculumImportPage() {
     if (busy) return;
     setBusy(true);
     try {
-      await reviewUnit({ unitId: unit._id, reviewStatus: "rejected" } as never);
+      await reviewUnit({ schoolId, unitId: unit._id, reviewStatus: "rejected" } as never);
       appToast.success("Unit rejected");
       if (editingUnitId === unit._id) setEditingUnitId(null);
       setCheckedUnitIds((prev) => {
@@ -227,7 +241,7 @@ export default function CurriculumImportPage() {
   const approve = async (unit: CurriculumUnit) => {
     setBusy(true);
     try {
-      await approveUnit({ unitId: unit._id } as never);
+      await approveUnit({ schoolId, unitId: unit._id } as never);
       appToast.success("Topic approved", {
         description: `"${unit.title}" is now available in your academic knowledge library.`,
       });
@@ -252,6 +266,7 @@ export default function CurriculumImportPage() {
       let approvedCount = 0;
       for (const batch of chunkUnits(unitsToApprove)) {
         const result = (await bulkApproveUnits({
+          schoolId,
           unitIds: batch.map((unit) => unit._id),
         } as never)) as { approvedCount: number };
         approvedCount += result.approvedCount;
@@ -275,6 +290,7 @@ export default function CurriculumImportPage() {
       let rejectedCount = 0;
       for (const batch of chunkUnits(unitsToReject)) {
         const result = (await bulkRejectUnits({
+          schoolId,
           unitIds: batch.map((unit) => unit._id),
         } as never)) as { rejectedCount: number };
         rejectedCount += result.rejectedCount;

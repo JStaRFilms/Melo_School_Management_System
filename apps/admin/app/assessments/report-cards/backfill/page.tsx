@@ -3,6 +3,9 @@
 import { Suspense, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useDepartureGuard } from "@school/shared/drafts";
+import { useActiveBranch } from "@/useActiveBranch";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PageHeader, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { HistoricalBackfillWorkspace, type HistoricalBackfillSnapshot, type HistoricalBackfillStudent, type HistoricalBackfillSubject } from "./components/HistoricalBackfillWorkspace";
@@ -13,14 +16,16 @@ interface SelectorOption {
 }
 
 export default function HistoricalBackfillPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
   return (
-    <Suspense fallback={<PageFallback />}> 
-      <HistoricalBackfillPageContent />
+    <Suspense fallback={<PageFallback />}>
+      {schoolId ? <HistoricalBackfillPageContent key={schoolId} schoolId={schoolId} /> : <PageFallback />}
     </Suspense>
   );
 }
 
-function HistoricalBackfillPageContent() {
+function HistoricalBackfillPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
+  const { requestDeparture } = useDepartureGuard();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -34,39 +39,41 @@ function HistoricalBackfillPageContent() {
     [searchParams]
   );
 
+  const wrongBranch = searchParams.has("schoolId") && searchParams.get("schoolId") !== schoolId;
   const sessions = useQuery(
-    "functions/academic/adminSelectors:getAdminSessions" as never
+    "functions/academic/adminSelectors:getAdminSessions" as never, { schoolId } as never
   ) as SelectorOption[] | undefined;
+  const sessionIsValid = sessions?.some((option) => option.id === selection.sessionId);
   const terms = useQuery(
     "functions/academic/adminSelectors:getTermsBySession" as never,
-    selection.sessionId
-      ? ({ sessionId: selection.sessionId } as never)
+    !wrongBranch && sessionIsValid
+      ? ({ schoolId, sessionId: selection.sessionId } as never)
       : ("skip" as never)
   ) as SelectorOption[] | undefined;
   const classes = useQuery(
-    "functions/academic/adminSelectors:getAllClasses" as never
+    "functions/academic/adminSelectors:getAllClasses" as never, { schoolId } as never
   ) as SelectorOption[] | undefined;
 
   const classIsValid = !selection.classId || classes?.some((option) => option.id === selection.classId);
   const termIsValid = !selection.termId || terms?.some((option) => option.id === selection.termId);
-  const sessionIsValid = !selection.sessionId || sessions?.some((option) => option.id === selection.sessionId);
+  const hasValidTuple = !wrongBranch && selection.sessionId && selection.termId && selection.classId && classIsValid && termIsValid && sessionIsValid;
 
   const students = useQuery(
     "functions/academic/reportCards:getStudentsForReportCardBatch" as never,
-    selection.sessionId && selection.termId && selection.classId && classIsValid && termIsValid && sessionIsValid
-      ? ({ sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId } as never)
+    hasValidTuple
+      ? ({ schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId } as never)
       : ("skip" as never)
   ) as HistoricalBackfillStudent[] | undefined;
   const subjects = useQuery(
     "functions/academic/adminSelectors:getSubjectsByClass" as never,
-    selection.classId && classIsValid
-      ? ({ classId: selection.classId } as never)
+    !wrongBranch && selection.classId && classIsValid
+      ? ({ schoolId, classId: selection.classId } as never)
       : ("skip" as never)
   ) as HistoricalBackfillSubject[] | undefined;
   const existingTotals = useQuery(
     "functions/academic/historicalTermTotals:listHistoricalTermTotalsForClassTerm" as never,
-    selection.sessionId && selection.termId && selection.classId && classIsValid && termIsValid && sessionIsValid
-      ? ({ sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId } as never)
+    hasValidTuple
+      ? ({ schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId } as never)
       : ("skip" as never)
   ) as HistoricalBackfillSnapshot[] | undefined;
 
@@ -75,8 +82,11 @@ function HistoricalBackfillPageContent() {
   );
 
   const replaceSelection = useCallback(
-    (next: { sessionId?: string | null; termId?: string | null; classId?: string | null }) => {
+    async (next: { sessionId?: string | null; termId?: string | null; classId?: string | null }) => {
+      if (!await requestDeparture({ kind: "close" })) return;
       const params = new URLSearchParams(searchParams.toString());
+      params.set("schoolId", schoolId);
+      if (wrongBranch) for (const key of ["sessionId", "termId", "classId", "returnTo"]) params.delete(key);
 
       const apply = (key: "sessionId" | "termId" | "classId") => {
         const value = next[key];
@@ -102,7 +112,7 @@ function HistoricalBackfillPageContent() {
       const query = params.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     },
-    [pathname, router, searchParams]
+    [pathname, requestDeparture, router, schoolId, searchParams, wrongBranch]
   );
 
   const scope = [
@@ -112,7 +122,7 @@ function HistoricalBackfillPageContent() {
   ].filter(Boolean).join(" · ");
 
   const { sessionId, termId, classId } = selection;
-  const isSelectionUnavailable = (sessions && !sessionIsValid) || (terms && !termIsValid) || (classes && !classIsValid);
+  const isSelectionUnavailable = wrongBranch || (selection.sessionId && sessions && !sessionIsValid) || (terms && !termIsValid) || (classes && !classIsValid);
 
   const handleSave = useCallback(
     async (args: {
@@ -126,11 +136,11 @@ function HistoricalBackfillPageContent() {
         notes?: string | null;
       }>;
     }) =>
-      (await saveHistoricalTotals(args as never)) as {
+      (await saveHistoricalTotals({ ...args, schoolId } as never)) as {
         created: number;
         updated: number;
       },
-    [saveHistoricalTotals]
+    [saveHistoricalTotals, schoolId]
   );
 
   return (

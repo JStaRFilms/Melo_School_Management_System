@@ -1,5 +1,8 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useActiveBranch } from "@/useActiveBranch";
+
 import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
@@ -70,8 +73,13 @@ function parseWholeNumber(value: string, label: string, minimum: number) {
 }
 
 export default function InstructionTemplateStudioPage() {
-  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never) as SubjectRecord[] | undefined;
-  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never) as ClassOptionRecord[] | undefined;
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <InstructionTemplateStudioPageContent key={schoolId} schoolId={schoolId} /> : <LoadingShell />;
+}
+
+function InstructionTemplateStudioPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
+  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never, { schoolId } as never) as SubjectRecord[] | undefined;
+  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never, { schoolId } as never) as ClassOptionRecord[] | undefined;
   const [outputType, setOutputType] = useState<InstructionTemplateOutputType>("lesson_plan");
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 250);
@@ -96,6 +104,7 @@ export default function InstructionTemplateStudioPage() {
   const data = useQuery(
     "functions/academic/lessonKnowledgeTemplates:listInstructionTemplates" as never,
     ({
+      schoolId,
       outputType,
       searchQuery: debouncedSearchQuery.trim() || undefined,
     } as never)
@@ -115,6 +124,7 @@ export default function InstructionTemplateStudioPage() {
   const handleSaveTemplate = async (draft: InstructionTemplateDraft) => {
     try {
       return (await saveTemplate({
+        schoolId,
         templateId: draft.templateId ?? null,
         outputType: draft.outputType,
         title: draft.title,
@@ -166,7 +176,7 @@ export default function InstructionTemplateStudioPage() {
       onOutputTypeChange={setOutputType}
       onSearchQueryChange={setSearchQuery}
       onSaveTemplate={handleSaveTemplate}
-      onImportTemplate={importTemplate}
+      onImportTemplate={(file) => importTemplate({ ...file, schoolId })}
     />
   );
 }
