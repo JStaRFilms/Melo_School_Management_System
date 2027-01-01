@@ -6,7 +6,7 @@ import { answerPayload, applicationStateMessage, availabilityMessage, conditionM
 
 const authMocks = vi.hoisted(() => ({ signUp: vi.fn(), signIn: vi.fn(), resend: vi.fn(), signOut: vi.fn() }));
 const convexMocks = vi.hoisted(() => ({ mutate: vi.fn() }));
-vi.mock("convex/react", () => ({ useMutation: () => convexMocks.mutate, useQuery: () => undefined, useAction: () => vi.fn(), useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }), useConvexConnectionState: () => ({ isWebSocketConnected: true }) }));
+vi.mock("convex/react", () => ({ useConvex: () => ({ query: vi.fn() }), useMutation: () => convexMocks.mutate, useQuery: () => undefined, useAction: () => vi.fn(), useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }), useConvexConnectionState: () => ({ isWebSocketConnected: true }) }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null, isPending: false }), signUp: { email: authMocks.signUp }, signIn: { email: authMocks.signIn }, sendVerificationEmail: authMocks.resend, signOut: authMocks.signOut } }));
 vi.mock("@/lib/auth-server", () => ({ getToken: vi.fn(async () => "guardian-token") }));
 
@@ -40,6 +40,7 @@ describe("application draft, correction, and submission", () => {
     const openedWindow = { location: { assign }, close, opener: window } as unknown as Window;
     const open = vi.spyOn(window, "open").mockImplementation(() => openedWindow);
     const view = render(createElement(ApplicationForm, { schoolSlug: "school", applicationId: "database-application-id", financialHold: false, safeMessages: [], conversion: null, draft: { state: "draft", draftVersion: 0, currentRevision: 0, safeMessages: [], requestedEntryLabel: null, profile: null, primaryContact: null, form: { version: 1, schemaVersion: "1", status: "published", fields: [], requirements: [{ requirementId: "database-requirement-id", requirementKey: "birth", category: "identity", label: "Birth certificate", requiredMode: "required", acceptedMimeTypes: ["application/pdf"], maxBytes: 1000, maxFiles: 1, sensitivity: "personal", purpose: "Age evidence", conditionJson: null, order: 1 }] }, declaration: { version: 1, title: "Declaration", body: "Confirm", purpose: "Attestation", status: "published" }, correction: null, answers: [], documents: [{ documentKey: "superseded-document-key", requirementId: "database-requirement-id", category: "identity", state: "superseded", version: 1 }, { documentKey: "internal-document-key", requirementId: "database-requirement-id", category: "identity", state: "uploaded", version: 2 }] } } as never));
+    fireEvent.click(screen.getByRole("button", { name: "Documents" }));
     expect(view.container.textContent).not.toMatch(/internal-document-key|database-application-id|database-requirement-id|convex\.cloud|api\/storage|sha-256/i);
     expect(screen.getByLabelText("Upload Birth certificate")).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "View own document" }));

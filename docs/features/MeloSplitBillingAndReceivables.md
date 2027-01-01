@@ -88,6 +88,12 @@ The full-balance School Admin checkout sends the amount in kobo, period key, and
 - **School Admin (`/billing`, `/billing/subscription`, `/billing/settlements`):** Billing Overview links to **Melo subscription**, the school's own balance to Melo. The statement shows its billing period, NGN, and actual Test or Live mode. Staff may read it with Finance reports access; checkout keeps the existing school-admin check. A bank-transfer receipt goes to Melo Support through the school's usual channel. There is no receipt inbox, and sending proof does not credit the balance. Bank and subaccount linking and Mode B payout status remain in Billing Settings. Settlements still shows the itemized ledger.
 - **Parent Portal & Admissions:** `PortalInvoiceCheckoutCard.tsx` (full/custom partial input, live 2-line breakdown with `(i)` popover, itemized receipts) and `AdmissionsApply.tsx` (split breakdown on Mode B attempts).
 
+### Admin subscription records browser acceptance (#294)
+
+- In isolated QA, open **Melo subscription** as authorized Finance staff and as a proprietor. Check desktop and phone layouts in light and dark mode, keyboard access to disclosures and the request form, and access denial for a user without Finance reports access.
+- Check current, upcoming and earlier plan terms against their recorded rates, including a trial, the last included date, rate bands and custom terms. Compare the original invoice, signed adjustments and adjusted amount with the separate balance above. Verify that truncated records do not show incomplete adjusted amounts or group totals, and that available group totals remain separated by currency.
+- Verify only a proprietor with request access sees the form. Check the published plan version, matching billing frequency, future UTC date, reason and `REQUEST` validation. With separately authorized synthetic writes, submit and reload to check the request is recorded without changing the current plan. Check that automatic payments remain unavailable and the connection is not verified. Do not initialize checkout or enable payments.
+
 ### Platform Commercial browser acceptance
 
 Platform is not in the standard QA cohort. Before booking an isolated run, confirm a Platform origin and synthetic operator and non-operator accounts, the exact backend target, and permission to write only to named synthetic records. Do not initialize Paystack, change routing or provider settings, send mail, or use real or copied production data.

@@ -32,9 +32,9 @@ it("confirms the school-specific consequence before turning mail off and restore
   mocks.save.mockResolvedValue({ revision: 2 });
   render(<EmailChoices school={first} />);
   expect(screen.getByRole("switch", { name: "Bill updates" })).toHaveAttribute("aria-checked", "false");
-  const reminder = screen.getByRole("switch", { name: "Outstanding-fee reminders" });
+  const reminder = screen.getByRole("switch", { name: "Fee reminders" });
   fireEvent.click(reminder);
-  let dialog = screen.getByRole("dialog", { name: "Turn off outstanding-fee reminders?" });
+  let dialog = screen.getByRole("dialog", { name: "Turn off fee reminders?" });
   expect(dialog).toHaveTextContent("You won’t get emails from Juniper Steps reminding you about unpaid school fees.");
   fireEvent.click(within(dialog).getByRole("button", { name: "Keep emails on" }));
   expect(reminder).toHaveFocus();

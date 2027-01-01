@@ -3,7 +3,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, useDebouncedValue } from "@school/shared";
 import { MAX_SPONSOR_LINKED_STUDENTS, SPONSOR_TYPES, type SponsorProfileStatus } from "@school/shared/sponsor-profiles";
 import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import type { InvoiceRow } from "./BillingRecordDetails";
@@ -61,7 +61,10 @@ export function SponsorProfileEditor({ schoolId, initial, canSearchRoster, invoi
   }
 
   const description = review ? `${review.preview.linkedStudentCount} ${review.preview.linkedStudentCount === 1 ? "student" : "students"} linked after saving.` : undefined;
-  const nameById = new Map([...startingStudents, ...selected].map(student => [student.id, studentLabel(student)]));
+  const nameById = useMemo(
+    () => new Map([...startingStudents, ...selected].map(student => [student.id, studentLabel(student)])),
+    [selected, startingStudents],
+  );
   return <WorkspaceDialog title={profile ? "Edit sponsor profile" : "New sponsor profile"} placement="right" wide onClose={onClose} closeDisabled={busy}>
     <form className="grid gap-3" onSubmit={submit}>
       {review ? <WorkspaceDetail title="Review sponsor profile" description={description} rows={[
@@ -97,9 +100,10 @@ function StudentPicker({ schoolId, canSearchRoster, invoices, selected, onChange
 }) {
   const [search, setSearch] = useState("");
   const needle = search.trim();
-  const terms = needle.match(/[\p{L}\p{N}]+/gu);
-  const searchRoster = canSearchRoster && needle.length >= 2 && terms && terms.length <= 16;
-  const roster = useQuery(api.functions.adminSearch.searchAdminRecords, searchRoster ? { schoolId, search: needle } : "skip");
+  const debouncedNeedle = useDebouncedValue(needle, 250);
+  const terms = debouncedNeedle.match(/[\p{L}\p{N}]+/gu);
+  const searchRoster = canSearchRoster && debouncedNeedle.length >= 2 && Boolean(terms && terms.length <= 16);
+  const roster = useQuery(api.functions.adminSearch.searchAdminRecords, searchRoster ? { schoolId, search: debouncedNeedle } : "skip");
   const billedStudents = useMemo(() => {
     const students = new Map<Id<"students">, Student>();
     for (const { invoice, studentName, className } of invoices) {
@@ -109,15 +113,17 @@ function StudentPicker({ schoolId, canSearchRoster, invoices, selected, onChange
     }
     return [...students.values()];
   }, [invoices, schoolId]);
-  const selectedIds = new Set(selected.map(student => student.id));
-  const byId = new Map<Id<"students">, Student>();
-  if (needle.length >= 2) {
+  const selectedIds = useMemo(() => new Set(selected.map(student => student.id)), [selected]);
+  const matches = useMemo(() => {
+    if (needle.length < 2) return [];
+    const byId = new Map<Id<"students">, Student>();
     for (const student of roster?.students ?? []) byId.set(student.id, { id: student.id, name: student.label, detail: student.subtitle });
+    const lowerNeedle = needle.toLowerCase();
     for (const student of billedStudents) {
-      if (!byId.has(student.id) && studentLabel(student).toLowerCase().includes(needle.toLowerCase())) byId.set(student.id, student);
+      if (!byId.has(student.id) && studentLabel(student).toLowerCase().includes(lowerNeedle)) byId.set(student.id, student);
     }
-  }
-  const matches = [...byId.values()].filter(student => !selectedIds.has(student.id));
+    return [...byId.values()].filter(student => !selectedIds.has(student.id));
+  }, [billedStudents, needle, roster?.students, selectedIds]);
   const atLimit = selected.length >= MAX_SPONSOR_LINKED_STUDENTS;
   return <WorkspaceDetail title={`Linked students (${selected.length} of ${MAX_SPONSOR_LINKED_STUDENTS})`}>
     <div className="grid gap-2">

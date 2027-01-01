@@ -19,7 +19,8 @@ import {
 } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
-import { ShieldCheck, School, Filter, Sparkles } from "lucide-react";
+import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 
 const audit = api.functions.academic.audit;
 
@@ -28,15 +29,18 @@ export default function PlatformAuditPage() {
 
   if (!isConvexConfigured()) {
     return (
-      <div className="p-8 text-center text-ui-fg-muted">
-        Audit log requires a configured backend.
+      <div className={workspaceContentClass}>
+        <PageHeader tone="first-bell" eyebrow="Platform / Audit" title="Audit" />
+        <WorkspacePanel title="Audit unavailable">
+          <p role="alert" className="p-4 text-sm text-ui-fg-muted">This workspace is not connected to the audit log.</p>
+        </WorkspacePanel>
       </div>
     );
   }
 
   if (auth.isLoading) {
     return (
-      <div className="py-12 text-center text-ui-fg-muted text-sm">
+      <div role="status" className="py-12 text-center text-ui-fg-muted text-sm">
         Loading audit workspace…
       </div>
     );
@@ -44,7 +48,7 @@ export default function PlatformAuditPage() {
 
   if (!auth.isPlatformAdmin) {
     return (
-      <main className="p-8 text-center">
+      <div className="p-8 text-center">
         <h1 className="text-xl font-bold text-ui-fg">Permission Denied</h1>
         <p className="mt-2 text-sm text-ui-fg-muted">
           Super Admin platform authority is required to view the platform audit log.
@@ -55,7 +59,7 @@ export default function PlatformAuditPage() {
         >
           Return to Schools
         </Link>
-      </main>
+      </div>
     );
   }
 
@@ -70,73 +74,44 @@ function PlatformAuditWorkspace() {
   );
 
   const [schoolId, setSchoolId] = useState<Id<"schools">>();
+  const { enabled } = useStreamPrivacy();
+  const selectedSchool = schools.results.find(school => school.schoolId === schoolId);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ui-accent-fg mb-1">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Platform Governance</span>
-          </div>
-          <h1 className="text-2xl font-bold text-ui-fg tracking-tight">
-            Audit Explorer
-          </h1>
-          <p className="text-sm text-ui-fg-muted mt-1 max-w-2xl">
-            Append-only audit trail tracking administrative operations, tenant provisioning, and security events across Melo.
-          </p>
+    <div className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Platform / Audit" title="Audit"
+        description="Review Platform actions. School operational records aren’t included." />
+      <WorkspacePanel title="School scope" compact>
+        <div className="flex flex-col items-start gap-2 px-3 pb-3 sm:flex-row sm:items-end sm:px-4 sm:pb-4">
+          <label className="grid w-full min-w-0 gap-1 text-sm font-bold sm:max-w-sm">
+            School
+            <select
+              className={`${workspaceInputClass} max-sm:text-base`}
+              value={schoolId ?? ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSchoolId(schools.results.find(school => school.schoolId === value)?.schoolId);
+              }}
+            >
+              <option value="">All platform schools</option>
+              {schools.results.map((school, index) => (
+                <option key={school.schoolId} value={school.schoolId}>
+                  {enabled ? `School ${index + 1}` : `${formatBranchName(school)} (${school.slug})`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {enabled && selectedSchool && <p className="text-xs">
+            <PlatformRedactable id={`${selectedSchool.schoolId}:audit-filter`} kind="name" value={`${formatBranchName(selectedSchool)} (${selectedSchool.slug})`} />
+          </p>}
+          {(schools.status === "CanLoadMore" || schools.status === "LoadingMore") && (
+            <button type="button" className={workspaceControlClass} disabled={schools.status === "LoadingMore"}
+              onClick={() => schools.loadMore(25)}>
+              {schools.status === "LoadingMore" ? "Loading schools…" : "Load more schools"}
+            </button>
+          )}
         </div>
-      </div>
-
-      {/* School Scope Filter Card */}
-      <div className="bg-ui-surface p-5 rounded-xl border border-ui-border shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-ui-surface-subtle border border-ui-border flex items-center justify-center text-ui-accent-fg shrink-0">
-            <School className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-xs font-bold text-ui-fg">School Filter Scope</div>
-            <div className="text-[11px] text-ui-fg-muted">
-              Filter audit events to a specific school tenant, or view platform-wide events.
-            </div>
-          </div>
-        </div>
-
-        <div className="w-full md:w-80">
-          <select
-            className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium"
-            value={schoolId ?? ""}
-            onChange={(e) =>
-              setSchoolId(
-                schools.results.find((s) => s.schoolId === e.target.value)
-                  ?.schoolId,
-              )
-            }
-          >
-            <option value="">All Schools (Platform Actions)</option>
-            {schools.results.map((s) => (
-              <option key={s.schoolId} value={s.schoolId}>
-                {formatBranchName(s)} ({s.slug})
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {schools.status === "CanLoadMore" && (
-        <div className="text-center">
-          <button
-            type="button"
-            className="text-xs font-semibold text-ui-accent-fg hover:underline"
-            onClick={() => schools.loadMore(25)}
-          >
-            Load more schools into filter
-          </button>
-        </div>
-      )}
-
-      {/* Audit Log Results */}
+      </WorkspacePanel>
       <PlatformAuditResults key={schoolId ?? "all"} schoolId={schoolId} />
     </div>
   );
@@ -144,6 +119,7 @@ function PlatformAuditWorkspace() {
 
 function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
   const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
+  const { enabled } = useStreamPrivacy();
   const scope = { kind: "platform" as const };
   const access = useQuery(audit.getAuditAccess, { scope });
   const client = useConvex();
@@ -176,14 +152,15 @@ function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
 
   if (!access) {
     return (
-      <div className="p-8 text-center text-xs text-ui-fg-muted">
-        Loading authorized platform scope…
+      <div role="status" className="rounded-xl border border-ui-border bg-ui-surface p-4 text-sm text-ui-fg-muted">
+        Checking audit access…
       </div>
     );
   }
 
   return (
     <AuditExplorerView
+      tone="first-bell"
       rows={events.results}
       loading={events.status === "LoadingFirstPage"}
       canLoadMore={events.status === "CanLoadMore"}
@@ -192,9 +169,11 @@ function PlatformAuditResults({ schoolId }: { schoolId?: Id<"schools"> }) {
       modules={access.modules}
       onApply={setFilters}
       canCsv={access.canCsv}
-      canPdf={access.canPdf}
+      canPdf={access.canPdf && !enabled}
+      renderIdentity={(value, field, row) => value && <PlatformRedactable id={`${row.id}:${field}`} value={value} kind={/^\S+@\S+\.\S+$/.test(value) ? "email" : "name"} />}
+      wrapIdentityFilter={(label, field) => <PlatformPrivateFields label={label}>{field}</PlatformPrivateFields>}
       scopeConfigured={access.scopeConfigured}
-      scopeNote="Platform Audit Trail · Monitoring platform-level administrative events. School operational records remain confidential to their respective tenants."
+      scopeNote={`${schoolId ? "Selected school" : "All selected Platform records"} · Times shown in UTC.${enabled && access.canPdf ? " Printable PDF is unavailable while Stream privacy is on." : ""}`}
       onExport={(format) => {
         const correlationId = crypto.randomUUID();
         const endDate = Math.min(args.endDate ?? Date.now(), Date.now());

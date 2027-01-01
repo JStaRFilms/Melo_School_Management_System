@@ -9,7 +9,7 @@ version: 1.0.0
 
 Coding agents sometimes drift from `AGENTS.md` under long contexts. **This skill exists as an independent enforcement gate** run both **before opening a PR** and **during PR review** on branch `v2`.
 
-Treat every check below as a hard gate unless a verified, human-approved override is logged in `docs/v2/DEVIATIONS.md`.
+Treat every applicable check below as a hard gate. A scoped exception requires explicit authority and a record in the PR as described in `docs/v2/DEVIATIONS.md`. Protected actions and checks cannot be waived here.
 
 ---
 
@@ -25,7 +25,8 @@ Treat every check below as a hard gate unless a verified, human-approved overrid
    - `node scripts/audit-theme-colors.mjs` (for any touched school-facing UI files)
    - `pnpm --filter @school/ui typecheck && pnpm --filter @school/ui test` (if `packages/ui` or consumers changed)
    - Affected package/app `typecheck`, `test`, and `lint`
-3. **Evaluate every gate in the 10-Point Compliance Matrix below.** Cite exact `file:line` evidence for every finding.
+3. **Select the audit depth from the exact diff, including indirect effects.** Lite is for changes of at most 150 added/deleted lines with no schema, ledger/payment, auth/RBAC, Gate/Ops privacy, shared package/contract, high-impact mutation, telemetry, or deployment changes. Check gates 8–10 (including observability) and any other relevant gate, such as UI reuse or tokens. Otherwise use Full: check gates 8–10 plus every affected domain gate, including affected consumers. When unsure, use Full. Mark unrelated gates `N/A`; neither tier waives an applicable control. Cite exact `file:line` evidence for every finding.
+4. **Preserve the review gate.** Normally stop after an initial local review and one focused recheck. Escalate unresolved blockers under Tier B in `AGENTS.md`; keep the verdict `BLOCKED` and do not merge. Keep existing PR evidence and applicable CI, human, and bot reviews.
 
 ---
 
@@ -41,7 +42,7 @@ Treat every check below as a hard gate unless a verified, human-approved overrid
 - Are **protected semantic status colors** (`success`/Paid, `warning`/Part-paid, `error`/Unpaid, `info`, `gradeBands`) kept strictly separate from school tenant branding (`primaryColor` / `accentColor`)?
 - Do status rings/badges include **text labels + accessible border patterns** (`solid` / `dashed` / `dotted`), never relying on color alone?
 - Did `node scripts/audit-theme-colors.mjs` classify any direct colors cleanly?
-- If touching favicons or app metadata: does one tenant-aware icon owner replace/remove all competing static `<link rel="icon">` tags (fixing `WorkspaceNavbar.tsx:177`) and handle switching to a school without a custom logo?
+- If touching favicons or app metadata: does one tenant-aware icon owner replace/remove all competing static `<link rel="icon">` tags and handle switching to a school without a custom logo?
 
 ### Gate 3 — Admin IA & Canonical Route Registry
 - Are all new or moved `apps/admin` routes registered in the **single canonical route registry** in `@school/shared` (never introducing a duplicate nav array or hardcoding sidebar links in a page)?
@@ -58,14 +59,14 @@ Treat every check below as a hard gate unless a verified, human-approved overrid
 - Are all queries bounded (`.take()` / `.paginate()`, no `.collect().length`, no `Date.now()` inside queries, proper `.withIndex()`) and all internal functions marked `internalQuery`/`internalMutation`/`internalAction`?
 
 ### Gate 5 — Financial Ledger Integrity (If Touching Billing/Payments/Waivers)
-- Do **all** money writes (including legacy `createPaymentAndAllocation` in `billing.ts:1080` and Paystack webhooks) flow through the single authoritative atomic write-through writer (`postLedgerEntry`) using **integer minor units (`amountMinor` kobo)**?
+- Do **all** money writes (including legacy `createPaymentAndAllocation` and Paystack webhooks) flow through the single authoritative atomic write-through writer (`postLedgerEntry`) using **integer minor units (`amountMinor` kobo)**?
 - Are both `(schoolId, idempotencyKey)` and canonical settlement identity `(schoolId, provider, externalSettlementRef)` enforced transactionally to prevent webhook vs manual duplicate posting?
 - Are posted receipts immutable (corrections via compensating reversal entries `reversesEntryId`, never editing/deleting posted payments)?
 - Does every payment/credit/waiver carry explicit `fundingSource` (`family | sponsor | grant | loan | waiver`), actor, timestamp, and reason?
 - Are ad-hoc bills supported across schema AND return validators/summaries (`feePlanId` optional), bulk offline sponsor credits modeled cleanly without requiring `billingPayments.invoiceId`, and `approvalRequests` bound to exact arguments + record version and consumed atomically on post?
 
 ### Gate 6 — RBAC & Gate/Ops Privacy Isolation (If Touching Auth, RBAC, `/gate`, or `/ops`)
-- Is authorization derived strictly server-side from `ctx.auth.getUserIdentity()` (never trusting client-passed `userId` or role props), with **no unmanaged-legacy bypass** (`workspace-route-access.ts:153`) for standalone routes?
+- Is authorization derived strictly server-side from `ctx.auth.getUserIdentity()` (never trusting client-passed `userId` or role props), with **no unmanaged-legacy bypass** for standalone routes?
 - Does `/gate` (and `/ops`) use an isolated `StandaloneRoleWorkspace` layout with **zero admin sidebar chrome**, deterministic `resolvePostSignInRoute`, and authorized sign-in callbacks?
 - Does `gateRoster` project **zero naira amounts, zero invoice balances, and zero sponsor details**?
 - Are redacted last name & parent contact on `/gate` **online-only**, placed behind a **quiet, understated link/eye icon** (never an inviting primary CTA button), gated by **PIN/password re-entry**, and logged to `auditEvents`?
@@ -75,18 +76,19 @@ Treat every check below as a hard gate unless a verified, human-approved overrid
 - Do new bulk or high-impact mutations expose a clean server-side `preview*` dry-run query?
 - Do mutations accept strict `v.*` structured args + `idempotencyKey` and write an `auditEvents` trail (with explicit reversal or `approvalRequests` where appropriate)?
 
-### Gate 8 — UI Copy Hygiene (`unslop-gpt-ui`)
+### Gate 8 — UI Copy and Observability (`unslop-gpt-ui`)
 - Is user-facing copy free of developer jargon, internal schema names, placeholder filler, or unsupported claims?
 - Are loading, empty, error, denied, and offline states honest (never displaying a payment or result publication as confirmed before the server confirms)?
+- Does runtime error reporting use `@school/observability/*` only, with the appropriate runtime entry point, reviewed static messages, allowlisted labels, and no PII or raw payloads? Check route boundaries and caught Convex failures as specified in `AGENTS.md`.
 
 ### Gate 9 — Branching, Secrets & Scope Discipline
-- Is the PR targeting `v2` (not `master` or `preview`) from a scoped `feat/v2-<slice>` branch?
+- Is the PR targeting `v2` (not `master` or `preview`) from a scoped feature, fix or operations branch?
 - Are `.env.local`, `.env.infisical.local`, rollback archives, and real secrets completely absent from `git status` and the diff?
-- No unrelated formatting churn or silent edits to `_w/preview-env` or Production configs?
+- No unrelated formatting churn or silent edits to `_w/preview-env` or Production configs? For any release or QA operation, were exact target, applicable authority, and deployment safeguards verified? Synthetic QA approval does not transfer to copied-data Preview, Pilot, normal development, or Production.
 
 ### Gate 10 — Autonomous Pushback & Deviation Log (`docs/v2/DEVIATIONS.md`)
-- If ANY gate above was intentionally bent or overridden at a human's request, is there a matching `DEV-XXX` entry in `docs/v2/DEVIATIONS.md` citing the overridden rule, the agent's pushback, the human's rationale, and reversibility?
-- Undocumented overrides = **FAIL** (add the `DEV-XXX` entry or fix the violation).
+- Does the PR record the approved exception, rule, owner decision, scope, risk, temporary mitigation and follow-up? Cite a `DEV-XXX` entry only when referring to a historical exception.
+- An unapproved or undocumented exception **fails** the guard.
 
 ---
 
@@ -111,7 +113,7 @@ Always end your audit with this compact verdict table:
 | 7. Agent/MCP Seam Readiness | PASS / FAIL / N/A | ... |
 | 8. UI Copy & Honest States | PASS / FAIL / N/A | ... |
 | 9. Git, Secrets & Scope | PASS / FAIL / N/A | ... |
-| 10. Deviations Logged | PASS / FAIL / N/A | `DEV-XXX` or None |
+| 10. Exceptions approved and recorded | PASS / FAIL / N/A | PR section or historical `DEV-XXX` |
 
 ### Blocking Findings (Fix Before Merge)
 - ...

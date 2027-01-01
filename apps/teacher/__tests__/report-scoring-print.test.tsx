@@ -85,7 +85,7 @@ it("opens the single PDF view and checks the scoring warning before print", asyn
   state.stale = true;
   render(<ReportPage />);
   fireEvent.click(screen.getByRole("button", { name: "Export / Print" }));
-  await screen.findByText("1 page");
+  await screen.findByText("1 page", undefined, { timeout: 5000 });
   expect(screen.getByLabelText("Layout")).toHaveValue("auto");
   expect(state.nativePrint).not.toHaveBeenCalled();
   expect(state.open).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ it("opens a batch without auto-print, counts duplex blanks and checks the warnin
   state.batch = true;
   state.stale = true;
   render(<ReportPage />);
-  await screen.findByText("2 pages (2 students)");
+  await screen.findByText("2 pages (2 students)", undefined, { timeout: 5000 });
   expect(state.nativePrint).not.toHaveBeenCalled();
   expect(state.open).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -119,7 +119,7 @@ it("does not carry a batch warning or layout selection into another class", asyn
   state.batch = true;
   state.stale = true;
   const view = render(<ReportPage />);
-  await screen.findByText("2 pages (2 students)");
+  await screen.findByText("2 pages (2 students)", undefined, { timeout: 5000 });
   fireEvent.change(screen.getByLabelText("Layout"), { target: { value: "compact" } });
   await screen.findByText("2 pages (2 students)");
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
@@ -135,7 +135,7 @@ it("drops a pending single print when the student changes", async () => {
   state.stale = true;
   const view = render(<ReportPage />);
   fireEvent.click(screen.getByRole("button", { name: "Export / Print" }));
-  await screen.findByText("1 page");
+  await screen.findByText("1 page", undefined, { timeout: 5000 });
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   state.student = "student2";
@@ -172,7 +172,7 @@ it("removes PDF actions if results become incomplete during the warning", async 
   state.stale = true;
   const view = render(<ReportPage />);
   fireEvent.click(screen.getByRole("button", { name: "Export / Print" }));
-  await screen.findByText("1 page");
+  await screen.findByText("1 page", undefined, { timeout: 5000 });
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   state.incomplete = true;

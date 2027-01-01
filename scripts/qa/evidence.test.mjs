@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { TARGET } from './core.mjs';
-import { COMMENT_MARKER, evidenceOptions, loadEvidenceCredentials, prepareEvidence, publishAndComment, publishEvidence, renderEvidenceMarkdown, resolveRepoSlug, upsertPrComment, verifyPullRequestTarget } from './evidence.mjs';
+import { COMMENT_MARKER, ensureCurrentRun, evidenceOptions, resolveTarget, loadEvidenceCredentials, prepareEvidence, publishAndComment, publishEvidence, renderEvidenceMarkdown, resolveRepoSlug, upsertPrComment, verifyPullRequestTarget } from './evidence.mjs';
 
 const run = 'qa-123-abcd';
 const head = 'a'.repeat(40);
@@ -18,10 +18,9 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-evidence-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const directory = path.join(root, '.qa', 'runs', run);
-  const approved = path.join(directory, 'approved');
-  fs.mkdirSync(approved, { recursive: true });
-  fs.writeFileSync(path.join(approved, image), png);
-  fs.writeFileSync(path.join(approved, gif), gifBytes);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, image), png);
+  fs.writeFileSync(path.join(directory, gif), gifBytes);
   const result = {
     id: run, deployment: TARGET.deployment, status: 'passed',
     inspection: { deployment: TARGET.deployment, school: 'Demo Academy', originsTrusted: true },
@@ -30,18 +29,19 @@ function fixture(t) {
   };
   const writeResult = (overrides = {}) => fs.writeFileSync(path.join(directory, 'result.json'), JSON.stringify({ ...result, ...overrides }));
   writeResult();
-  return { root, directory, approved, result, writeResult, plan: (overrideArgs = args) => prepareEvidence(evidenceOptions(overrideArgs), root) };
+  return { root, directory, result, writeResult, plan: (overrideArgs = args) => prepareEvidence(evidenceOptions(overrideArgs), root) };
 }
 
-test('requires an exact run, PR head and at least one PNG or GIF; defaults to a local plan', () => {
-  assert.deepEqual(evidenceOptions(args), { run, pr: '183', head, names: [image], gifs: [], publish: false, comment: false });
-  assert.deepEqual(evidenceOptions(['--run', run, '--pr', '183', '--head', head, '--gif', gif, '--publish-reviewed', '--comment', '--repo', 'JStaRFilms/Melo']), {
-    run, pr: '183', head, names: [], gifs: [gif], publish: true, comment: true, repo: 'JStaRFilms/Melo',
+test('validates optional run, PR, head and media flags; defaults to a local plan', () => {
+  assert.deepEqual(evidenceOptions([]), { run: undefined, pr: undefined, head: undefined, names: [], gifs: [], publish: false });
+  assert.deepEqual(evidenceOptions(args), { run, pr: '183', head, names: [image], gifs: [], publish: false });
+  assert.deepEqual(evidenceOptions(['--run', run, '--pr', '183', '--head', head, '--gif', gif, '--publish', '--repo', 'JStaRFilms/Melo']), {
+    run, pr: '183', head, names: [], gifs: [gif], publish: true, repo: 'JStaRFilms/Melo',
   });
   for (const invalid of [
-    args.slice(0, -2), [...args, '--image', image], [...args, '--image', '../secrets.png'],
+    [...args, '--image', image], [...args, '--image', '../secrets.png'],
     [...args, '--image', 'trace.zip'], [...args, '--image', 'recording.webm'], [...args, '--gif', 'bad.png'],
-    [...args, '--comment'], [...args, '--publish-reviewed', '--comment', '--repo', 'bad repo'],
+    [...args, '--comment'], [...args, '--publish', '--repo', 'bad repo'],
     [...args, '--pr=0'], [...args, '--head=abc'], [...args, '--run=../qa-123'], [...args, '--bucket=other'],
   ]) {
     assert.throws(() => evidenceOptions(invalid), /^Error: Usage:/);
@@ -50,32 +50,98 @@ test('requires an exact run, PR head and at least one PNG or GIF; defaults to a 
 
 test('rejects run metadata for dirty, stale, untrusted or non-passing evidence', t => {
   const { root, result, writeResult, plan } = fixture(t);
-  assert.throws(() => prepareEvidence(evidenceOptions([...args, `--head=${'b'.repeat(40)}`]), root), /supplied PR head/);
+  assert.throws(() => prepareEvidence(evidenceOptions([...args, `--head=${'b'.repeat(40)}`]), root), /PR head/);
   writeResult({ workspace: { ...result.workspace, sourceDirty: true } });
   assert.throws(plan, /clean checkout/);
   writeResult({ inspection: { ...result.inspection, originsTrusted: false } });
   assert.throws(plan, /isolated synthetic/);
   writeResult({ checks: [{ status: 'blocked' }] });
-  assert.throws(plan, /passing QA runs/);
+  assert.throws(plan, /status disagrees/);
+  writeResult();
+  const all = plan(args.slice(0, -2));
+  assert.deepEqual(all.media.map(item => item.name), [gif, image]);
+  writeResult({ screenshots: [], gifs: [] });
+  assert.throws(() => plan(args.slice(0, -2)), /passing run needs at least one/);
+});
+
+test('defaults to the latest run and the current branch PR head', t => {
+  const { root } = fixture(t);
+  fs.writeFileSync(path.join(root, '.qa', 'latest-run.json'), JSON.stringify({ id: run }));
+  const calls = [];
+  const exec = (cmd, cliArgs) => { calls.push([cmd, ...cliArgs].join(' ')); return JSON.stringify({ number: 183, headRefOid: head }); };
+  assert.deepEqual(resolveTarget({}, { root, exec }), { run, pr: '183', head });
+  assert.deepEqual(calls, ['gh pr view --json number,headRefOid']);
+  assert.deepEqual(resolveTarget({ run, pr: '9' }, { root, exec }), { run, pr: '9', head });
+  assert.equal(calls.at(-1), 'gh pr view 9 --json number,headRefOid');
+  assert.throws(() => resolveTarget({}, { root, exec: () => { throw new Error('no pull requests found'); } }), /Push and open one/);
+  fs.rmSync(path.join(root, '.qa', 'latest-run.json'));
+  assert.throws(() => resolveTarget({}, { root, exec }), /No QA run found/);
+});
+
+test('reports a failed run without images, lists unpassed checks, and marks the melo-qa check as failing', async t => {
+  const { writeResult, plan } = fixture(t);
+  writeResult({ status: 'failed', screenshots: [], gifs: [], checks: [{ name: 'admin signs in', status: 'passed' }, { name: 'billing\nsaves', status: 'failed' }, { name: 'reload', status: 'blocked' }] });
+  const failed = plan(args.slice(0, -2));
+  assert.equal(failed.status, 'failed');
+  const markdown = await publishEvidence(failed, { loadCredentials: async () => { throw new Error('no upload expected'); } });
+  assert.ok(markdown.includes('### Evidence: QA FAILED'));
+  assert.ok(markdown.includes('**1 of 3 checks failed**'));
+  assert.ok(markdown.includes('- **failed** billing saves'));
+  assert.ok(markdown.includes('- **blocked** reload'));
+  assert.ok(!markdown.includes('admin signs in'));
+
+  const statuses = [];
+  await publishAndComment(failed, {
+    repo: 'JStaRFilms/Melo',
+    publish: async () => markdown,
+    exec: (cmd, cliArgs) => {
+      if (cliArgs[1] === 'repos/JStaRFilms/Melo/pulls/183') return JSON.stringify({ number: 183, head: { sha: head } });
+      if (cliArgs.includes('--slurp')) return '[[]]';
+      if (cliArgs.includes(`repos/JStaRFilms/Melo/statuses/${head}`)) { statuses.push(cliArgs); return '{}'; }
+      return JSON.stringify({ html_url: 'https://github.com/JStaRFilms/Melo/pull/183#issuecomment-5' });
+    },
+  });
+  assert.equal(statuses.length, 1);
+  for (const field of ['state=failure', 'context=melo-qa', 'description=Browser QA: 1 of 3 checks failed', 'target_url=https://github.com/JStaRFilms/Melo/pull/183#issuecomment-5']) {
+    assert.ok(statuses[0].includes(field), field);
+  }
+});
+
+test('reruns a run made before the last commit, but only on a clean checkout of the PR head', t => {
+  const { root, writeResult } = fixture(t);
+  const target = { run, pr: '183', head };
+  const git = ({ at = head, dirty = '' } = {}) => (cmd, cliArgs) => (cliArgs[0] === 'rev-parse' ? `${at}\n` : dirty);
+  const noRerun = () => assert.fail('a current run must not be rerun');
+  assert.deepEqual(ensureCurrentRun(target, { root, exec: git(), rerun: noRerun }), target);
+
+  writeResult({ argv: ['snapshots', '--role', 'admin', '--paths', '/admin'], workspace: { checkoutRevision: 'b'.repeat(40), sourceDirty: true } });
+  assert.throws(() => ensureCurrentRun(target, { root, exec: git({ dirty: ' M a.ts' }), rerun: noRerun }), /Commit and push/);
+  assert.throws(() => ensureCurrentRun(target, { root, exec: git({ at: 'c'.repeat(40) }), rerun: noRerun }), /Commit and push/);
+  let rerunArgs;
+  const rerun = argv => { rerunArgs = argv; fs.writeFileSync(path.join(root, '.qa', 'latest-run.json'), JSON.stringify({ id: 'qa-456-new' })); };
+  assert.deepEqual(ensureCurrentRun(target, { root, exec: git(), rerun }), { ...target, run: 'qa-456-new' });
+  assert.deepEqual(rerunArgs, ['snapshots', '--role', 'admin', '--paths', '/admin']);
+  writeResult({ workspace: { checkoutRevision: 'b'.repeat(40), sourceDirty: false } });
+  assert.throws(() => ensureCurrentRun(target, { root, exec: git(), rerun: noRerun }), /no recorded command/);
 });
 
 test('rejects unlisted, missing, invalid magic-header, and symlinked PNG/GIF files before publication', t => {
-  const { directory, approved, writeResult, plan } = fixture(t);
+  const { root, directory, writeResult, plan } = fixture(t);
   writeResult({ screenshots: [], gifs: [] });
   assert.throws(plan, /not listed/);
   assert.throws(() => plan(['--run', run, '--pr', '183', '--head', head, '--gif', gif]), /not listed/);
   writeResult();
-  const filename = path.join(approved, image);
+  const filename = path.join(directory, image);
   fs.writeFileSync(filename, 'not a PNG');
   assert.throws(plan, /must be a PNG/);
-  fs.writeFileSync(path.join(approved, gif), 'not a GIF');
+  fs.writeFileSync(path.join(directory, gif), 'not a GIF');
   assert.throws(() => plan(['--run', run, '--pr', '183', '--head', head, '--gif', gif]), /must be a GIF/);
   fs.unlinkSync(filename);
-  fs.writeFileSync(path.join(directory, image), png);
-  assert.throws(plan, /regular file in approved/);
+  assert.throws(plan, /regular file in the run folder/);
   if (process.platform !== 'win32') {
-    fs.symlinkSync(path.join(directory, image), filename);
-    assert.throws(plan, /regular file in approved/);
+    fs.writeFileSync(path.join(root, image), png);
+    fs.symlinkSync(path.join(root, image), filename);
+    assert.throws(plan, /regular file in the run folder/);
   }
 });
 
@@ -204,11 +270,12 @@ test('renders collapsible screenshot gallery above 3 images, handles multi-page 
         return JSON.stringify({ number: 183, head: { sha: head } });
       }
       if (cliArgs.includes('--slurp')) { order.push('list-comments'); return '[[]]'; }
+      if (cliArgs.includes(`repos/JStaRFilms/Melo/statuses/${head}`)) { order.push(cliArgs.includes('state=success') ? 'status-success' : 'status-other'); return '{}'; }
       order.push('post-comment');
       return JSON.stringify({ html_url: 'https://github.com/JStaRFilms/Melo/pull/183#issuecomment-99' });
     },
     publish: async () => { order.push('upload'); return markdown; },
   });
   assert.equal(commentResult.action, 'created');
-  assert.deepEqual(order, ['verify-pr', 'upload', 'list-comments', 'post-comment']);
+  assert.deepEqual(order, ['verify-pr', 'upload', 'list-comments', 'post-comment', 'status-success']);
 });

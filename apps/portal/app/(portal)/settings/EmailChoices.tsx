@@ -12,7 +12,7 @@ const preferences = api.functions.guardianBillingEmail;
 type SaveChoice = FunctionArgs<typeof preferences.setOwnBillingEmailChoice>;
 const categories = {
   new_bill: { label: "Bill updates", detail: "An email when the school issues or cancels a bill.", consequence: "when the school issues or cancels a bill" },
-  fee_reminder: { label: "Outstanding-fee reminders", detail: "An email if the school reminds you about unpaid fees.", consequence: "reminding you about unpaid school fees" },
+  fee_reminder: { label: "Fee reminders", detail: "An email if the school sends a reminder about unpaid fees.", consequence: "reminding you about unpaid school fees" },
   school_contributions: { label: "School contributions", detail: "An email about a school contribution.", consequence: "about school contributions" },
 } as const;
 const control = "min-h-11 rounded-lg border border-ui-border px-3 text-sm font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle disabled:opacity-50";
@@ -55,9 +55,9 @@ export function EmailChoices({ school }: { school: { schoolId: Id<"schools">; na
   const newAttempt = (category: SaveChoice["category"], enabled: boolean, reviewedVersion: string) =>
     submit({ schoolId: school.schoolId, category, enabled, reviewedVersion, idempotencyKey: crypto.randomUUID() });
 
-  return <WorkspacePanel title="Billing emails">
+  return <WorkspacePanel title="Billing and fee reminder emails">
     {!result ? <p role="status" className="px-4 py-3 text-sm text-ui-fg-muted">{result === undefined ? "Loading your choices…" : "Email preferences are unavailable for this school."}</p> : <>
-      {!result.deliveryEnabled && <p className="px-4 py-3 text-sm text-ui-fg-muted">Billing emails aren’t being sent yet. You can save your choices now.</p>}
+      {!result.deliveryEnabled && <p className="px-4 py-3 text-sm text-ui-fg-muted">Billing emails from this school are off or paused. You can still save your choices.</p>}
       {!result.canSave && <p className="px-4 py-3 text-sm text-ui-fg-muted">Your email address couldn’t be confirmed. Billing emails are off for this address.</p>}
       {!isWebSocketConnected && <p role="status" className="px-4 py-3 text-sm text-ui-fg-muted">You’re offline. Reconnect to save an email preference.</p>}
       <ul className="divide-y divide-ui-border">

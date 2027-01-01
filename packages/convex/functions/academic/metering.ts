@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, query } from "../../_generated/server";
-import type { Doc } from "../../_generated/dataModel";
+import { internalMutation, query, type MutationCtx } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { isGroupPlatformOperator } from "./groups";
 import { requireCapability } from "./rbac";
 import { effectiveAllowance } from "./usageEntitlements";
@@ -153,6 +153,76 @@ export const allocateQuota = internalMutation({
  * Returns { allowed: false, shortfall, thresholdAlert: "hard_stop" } if balance exceeded.
  * Atomically increments reservedUnits if quota is sufficient.
  */
+export async function reserveUsageQuotaHelper(
+  ctx: MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    meterType: MeterType;
+    unitsRequested: number;
+    idempotencyKey: string;
+    operationName: string;
+  },
+): Promise<QuotaReservationResult> {
+  if (!Number.isSafeInteger(args.unitsRequested) || args.unitsRequested <= 0) throw new ConvexError("Units requested must be a positive safe integer");
+  if (!args.idempotencyKey.trim() || args.idempotencyKey.length > 128 || !args.operationName.trim() || args.operationName.length > 128) {
+    throw new ConvexError("Bounded operation and idempotency identifiers are required");
+  }
+
+  const existing = await ctx.db
+    .query("usageQuotaReservations")
+    .withIndex("by_school_and_meter_and_idempotency_key", (q) =>
+      q.eq("schoolId", args.schoolId).eq("meterType", args.meterType).eq("idempotencyKey", args.idempotencyKey)
+    )
+    .unique();
+  if (existing) {
+    if (existing.unitsReserved !== args.unitsRequested || existing.operationName !== args.operationName) {
+      throw new ConvexError("Idempotency key is already bound to a different usage reservation");
+    }
+    return reservationResult(existing);
+  }
+
+  const now = Date.now();
+  const allocation = await ctx.db
+    .query("usageMeterAllocations")
+    .withIndex("by_school_and_meter", (q) =>
+      q.eq("schoolId", args.schoolId).eq("meterType", args.meterType)
+    )
+    .first();
+  const allocatedUnits = allocation?.allocatedUnits ?? 0;
+  const consumedUnits = allocation?.consumedUnits ?? 0;
+  const currentReservedUnits = allocation?.reservedUnits ?? 0;
+  const availableUnits = Math.max(0, allocatedUnits - consumedUnits - currentReservedUnits);
+  const allowed = args.unitsRequested <= availableUnits;
+  const reservedUnits = allowed ? currentReservedUnits + args.unitsRequested : currentReservedUnits;
+  const utilizationPercent = allocatedUnits === 0
+    ? 100
+    : Math.min(100, Math.round(((consumedUnits + reservedUnits) / allocatedUnits) * 100));
+  const shortfall = allowed ? undefined : args.unitsRequested - availableUnits;
+
+  if (allowed && allocation) {
+    await ctx.db.patch(allocation._id, { reservedUnits, updatedAt: now });
+  }
+  const reservationDoc = {
+    schoolId: args.schoolId,
+    meterType: args.meterType,
+    idempotencyKey: args.idempotencyKey,
+    operationName: args.operationName,
+    unitsReserved: args.unitsRequested,
+    status: (allowed ? "reserved" : "rejected") as Doc<"usageQuotaReservations">["status"],
+    allowed,
+    shortfall,
+    allocatedUnits,
+    consumedUnits,
+    reservedUnits,
+    availableUnits: allowed ? availableUnits - args.unitsRequested : availableUnits,
+    utilizationPercent,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const reservationId = await ctx.db.insert("usageQuotaReservations", reservationDoc);
+  return reservationResult({ ...reservationDoc, _id: reservationId, _creationTime: now });
+}
+
 export const reserveUsageQuota = internalMutation({
   args: {
     schoolId: v.id("schools"),
@@ -166,67 +236,67 @@ export const reserveUsageQuota = internalMutation({
     operationName: v.string(),
   },
   handler: async (ctx, args): Promise<QuotaReservationResult> => {
-    if (!Number.isSafeInteger(args.unitsRequested) || args.unitsRequested <= 0) throw new ConvexError("Units requested must be a positive safe integer");
-    if (!args.idempotencyKey.trim() || args.idempotencyKey.length > 128 || !args.operationName.trim() || args.operationName.length > 128) {
-      throw new ConvexError("Bounded operation and idempotency identifiers are required");
-    }
-
-    const existing = await ctx.db
-      .query("usageQuotaReservations")
-      .withIndex("by_school_and_meter_and_idempotency_key", (q) =>
-        q.eq("schoolId", args.schoolId).eq("meterType", args.meterType).eq("idempotencyKey", args.idempotencyKey)
-      )
-      .unique();
-    if (existing) {
-      if (existing.unitsReserved !== args.unitsRequested || existing.operationName !== args.operationName) {
-        throw new ConvexError("Idempotency key is already bound to a different usage reservation");
-      }
-      return reservationResult(existing);
-    }
-
-    const now = Date.now();
-    const allocation = await ctx.db
-      .query("usageMeterAllocations")
-      .withIndex("by_school_and_meter", (q) =>
-        q.eq("schoolId", args.schoolId).eq("meterType", args.meterType)
-      )
-      .first();
-    const allocatedUnits = allocation?.allocatedUnits ?? 0;
-    const consumedUnits = allocation?.consumedUnits ?? 0;
-    const currentReservedUnits = allocation?.reservedUnits ?? 0;
-    const availableUnits = Math.max(0, allocatedUnits - consumedUnits - currentReservedUnits);
-    const allowed = args.unitsRequested <= availableUnits;
-    const reservedUnits = allowed ? currentReservedUnits + args.unitsRequested : currentReservedUnits;
-    const utilizationPercent = allocatedUnits === 0
-      ? 100
-      : Math.min(100, Math.round(((consumedUnits + reservedUnits) / allocatedUnits) * 100));
-    const shortfall = allowed ? undefined : args.unitsRequested - availableUnits;
-
-    if (allowed && allocation) {
-      await ctx.db.patch(allocation._id, { reservedUnits, updatedAt: now });
-    }
-    const reservationId = await ctx.db.insert("usageQuotaReservations", {
-      schoolId: args.schoolId,
-      meterType: args.meterType,
-      idempotencyKey: args.idempotencyKey,
-      operationName: args.operationName,
-      unitsReserved: args.unitsRequested,
-      status: allowed ? "reserved" : "rejected",
-      allowed,
-      shortfall,
-      allocatedUnits,
-      consumedUnits,
-      reservedUnits,
-      availableUnits: allowed ? availableUnits - args.unitsRequested : availableUnits,
-      utilizationPercent,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const reservation = await ctx.db.get(reservationId);
-    if (!reservation) throw new ConvexError("Usage reservation was not persisted");
-    return reservationResult(reservation);
+    return await reserveUsageQuotaHelper(ctx, args);
   },
 });
+
+export async function commitUsageQuotaHelper(
+  ctx: MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    meterType: MeterType;
+    idempotencyKey: string;
+    operationName: string;
+    description: string;
+    actualUnits: number;
+    measurementMetadata: {
+      source: string;
+      measuredAt: number;
+      reference?: string;
+    };
+    actorUserId?: Id<"users">;
+    actorPersonId?: Id<"persons">;
+  },
+) {
+  if (!Number.isSafeInteger(args.actualUnits) || args.actualUnits < 0) {
+    throw new ConvexError("Actual usage must be a non-negative safe integer");
+  }
+  const reservation = await ctx.db.query("usageQuotaReservations")
+    .withIndex("by_school_and_meter_and_idempotency_key", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType).eq("idempotencyKey", args.idempotencyKey))
+    .unique();
+  if (!reservation || !reservation.allowed) throw new ConvexError("Usage reservation was not accepted");
+  if (reservation.operationName !== args.operationName) throw new ConvexError("Reservation operation does not match");
+  if (args.actualUnits > reservation.unitsReserved) throw new ConvexError("Actual usage exceeds the validated reservation");
+  if (reservation.status === "committed") {
+    if (reservation.actualUnits !== args.actualUnits) throw new ConvexError("Committed actual usage does not match this idempotency key");
+    return { success: true, totalConsumed: reservation.consumedUnits, reservedUnits: reservation.reservedUnits, remainingUnits: reservation.availableUnits, allocatedUnits: reservation.allocatedUnits, utilizationPercent: reservation.utilizationPercent };
+  }
+  if (reservation.status !== "reserved") throw new ConvexError("Only reserved usage can be committed");
+
+  const allocation = await ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType)).first();
+  if (!allocation || allocation.reservedUnits < reservation.unitsReserved) throw new ConvexError("Usage reservation is no longer available");
+  const now = Date.now();
+  // Settle the exact measured amount and release the entire held amount in the
+  // same transaction; the unused portion never becomes consumed quota.
+  const reservedUnits = allocation.reservedUnits - reservation.unitsReserved;
+  const consumedUnits = allocation.consumedUnits + args.actualUnits;
+  const availableUnits = Math.max(0, allocation.allocatedUnits - consumedUnits - reservedUnits);
+  const utilizationPercent = allocation.allocatedUnits === 0 ? 100 : Math.min(100, Math.round(((consumedUnits + reservedUnits) / allocation.allocatedUnits) * 100));
+  const activeStorageBytes = args.meterType === "storage_bytes"
+    ? (allocation.activeStorageBytes ?? 0) + args.actualUnits
+    : allocation.activeStorageBytes;
+  await Promise.all([
+    ctx.db.patch(allocation._id, {
+      reservedUnits,
+      consumedUnits,
+      ...(activeStorageBytes !== undefined ? { activeStorageBytes } : {}),
+      updatedAt: now,
+    }),
+    ctx.db.insert("usageEvents", { schoolId: args.schoolId, meterType: args.meterType, unitsDelta: args.actualUnits, reservationId: args.idempotencyKey, measurementMetadata: args.measurementMetadata, actorUserId: args.actorUserId, actorPersonId: args.actorPersonId, operationName: args.operationName, description: args.description, timestamp: now }),
+    ctx.db.patch(reservation._id, { status: "committed", actualUnits: args.actualUnits, measurementMetadata: args.measurementMetadata, consumedUnits, reservedUnits, availableUnits, utilizationPercent, committedAt: now, updatedAt: now }),
+  ]);
+  return { success: true, totalConsumed: consumedUnits, reservedUnits, remainingUnits: availableUnits, allocatedUnits: allocation.allocatedUnits, utilizationPercent };
+}
 
 /**
  * Commits reserved units upon successful completion of operation.
@@ -250,83 +320,47 @@ export const commitUsageQuota = internalMutation({
     actorPersonId: v.optional(v.id("persons")),
   },
   handler: async (ctx, args) => {
-    if (!Number.isSafeInteger(args.actualUnits) || args.actualUnits < 0) {
-      throw new ConvexError("Actual usage must be a non-negative safe integer");
-    }
-    const reservation = await ctx.db.query("usageQuotaReservations")
-      .withIndex("by_school_and_meter_and_idempotency_key", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType).eq("idempotencyKey", args.idempotencyKey))
-      .unique();
-    if (!reservation || !reservation.allowed) throw new ConvexError("Usage reservation was not accepted");
-    if (reservation.operationName !== args.operationName) throw new ConvexError("Reservation operation does not match");
-    if (args.actualUnits > reservation.unitsReserved) throw new ConvexError("Actual usage exceeds the validated reservation");
-    if (reservation.status === "committed") {
-      if (reservation.actualUnits !== args.actualUnits) throw new ConvexError("Committed actual usage does not match this idempotency key");
-      return { success: true, totalConsumed: reservation.consumedUnits, reservedUnits: reservation.reservedUnits, remainingUnits: reservation.availableUnits, allocatedUnits: reservation.allocatedUnits, utilizationPercent: reservation.utilizationPercent };
-    }
-    if (reservation.status !== "reserved") throw new ConvexError("Only reserved usage can be committed");
-
-    const allocation = await ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType)).first();
-    if (!allocation || allocation.reservedUnits < reservation.unitsReserved) throw new ConvexError("Usage reservation is no longer available");
-    const now = Date.now();
-    // Settle the exact measured amount and release the entire held amount in the
-    // same transaction; the unused portion never becomes consumed quota.
-    const reservedUnits = allocation.reservedUnits - reservation.unitsReserved;
-    const consumedUnits = allocation.consumedUnits + args.actualUnits;
-    const availableUnits = Math.max(0, allocation.allocatedUnits - consumedUnits - reservedUnits);
-    const utilizationPercent = allocation.allocatedUnits === 0 ? 100 : Math.min(100, Math.round(((consumedUnits + reservedUnits) / allocation.allocatedUnits) * 100));
-    const activeStorageBytes = args.meterType === "storage_bytes"
-      ? (allocation.activeStorageBytes ?? 0) + args.actualUnits
-      : allocation.activeStorageBytes;
-    await ctx.db.patch(allocation._id, {
-      reservedUnits,
-      consumedUnits,
-      ...(activeStorageBytes !== undefined ? { activeStorageBytes } : {}),
-      updatedAt: now,
-    });
-    await ctx.db.insert("usageEvents", { schoolId: args.schoolId, meterType: args.meterType, unitsDelta: args.actualUnits, reservationId: args.idempotencyKey, measurementMetadata: args.measurementMetadata, actorUserId: args.actorUserId, actorPersonId: args.actorPersonId, operationName: args.operationName, description: args.description, timestamp: now });
-    await ctx.db.patch(reservation._id, { status: "committed", actualUnits: args.actualUnits, measurementMetadata: args.measurementMetadata, consumedUnits, reservedUnits, availableUnits, utilizationPercent, committedAt: now, updatedAt: now });
-    return { success: true, totalConsumed: consumedUnits, reservedUnits, remainingUnits: availableUnits, allocatedUnits: allocation.allocatedUnits, utilizationPercent };
+    return await commitUsageQuotaHelper(ctx, args);
   },
 });
 
-/**
- * Releases reserved units if an operation fails or is aborted.
- */
-export const releaseUsageQuota = internalMutation({
+export async function releaseUsageQuotaHelper(
+  ctx: MutationCtx,
   args: {
-    schoolId: v.id("schools"),
-    meterType: v.union(v.literal("ai_tokens"), v.literal("ocr_pages"), v.literal("storage_bytes")),
-    idempotencyKey: v.string(),
+    schoolId: Id<"schools">;
+    meterType: MeterType;
+    idempotencyKey: string;
   },
-  handler: async (ctx, args) => {
-    const reservation = await ctx.db.query("usageQuotaReservations")
-      .withIndex("by_school_and_meter_and_idempotency_key", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType).eq("idempotencyKey", args.idempotencyKey))
-      .unique();
-    if (!reservation || !reservation.allowed) throw new ConvexError("Usage reservation was not accepted");
-    if (reservation.status === "released") return { success: true, reservedUnits: reservation.reservedUnits, remainingUnits: reservation.availableUnits, allocatedUnits: reservation.allocatedUnits };
+) {
+  const reservation = await ctx.db.query("usageQuotaReservations")
+    .withIndex("by_school_and_meter_and_idempotency_key", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType).eq("idempotencyKey", args.idempotencyKey))
+    .unique();
+  if (!reservation || !reservation.allowed) throw new ConvexError("Usage reservation was not accepted");
+  if (reservation.status === "released") return { success: true, reservedUnits: reservation.reservedUnits, remainingUnits: reservation.availableUnits, allocatedUnits: reservation.allocatedUnits };
 
-    const allocation = await ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType)).first();
-    if (!allocation) throw new ConvexError("Usage allocation is no longer available");
-    const now = Date.now();
+  const allocation = await ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", args.schoolId).eq("meterType", args.meterType)).first();
+  if (!allocation) throw new ConvexError("Usage allocation is no longer available");
+  const now = Date.now();
 
-    if (reservation.status === "committed" && args.meterType === "storage_bytes") {
-      const actualUnits = reservation.actualUnits ?? 0;
-      const activeStorageBytes = allocation.activeStorageBytes ?? 0;
-      if (allocation.consumedUnits < actualUnits || activeStorageBytes < actualUnits) {
-        throw new ConvexError("Committed storage usage cannot be safely reversed");
-      }
-      const consumedUnits = allocation.consumedUnits - actualUnits;
-      const nextActiveStorageBytes = activeStorageBytes - actualUnits;
-      const availableUnits = Math.max(0, allocation.allocatedUnits - consumedUnits - allocation.reservedUnits);
-      const utilizationPercent = allocation.allocatedUnits === 0
-        ? 100
-        : Math.min(100, Math.round(((consumedUnits + allocation.reservedUnits) / allocation.allocatedUnits) * 100));
-      await ctx.db.patch(allocation._id, {
+  if (reservation.status === "committed" && args.meterType === "storage_bytes") {
+    const actualUnits = reservation.actualUnits ?? 0;
+    const activeStorageBytes = allocation.activeStorageBytes ?? 0;
+    if (allocation.consumedUnits < actualUnits || activeStorageBytes < actualUnits) {
+      throw new ConvexError("Committed storage usage cannot be safely reversed");
+    }
+    const consumedUnits = allocation.consumedUnits - actualUnits;
+    const nextActiveStorageBytes = activeStorageBytes - actualUnits;
+    const availableUnits = Math.max(0, allocation.allocatedUnits - consumedUnits - allocation.reservedUnits);
+    const utilizationPercent = allocation.allocatedUnits === 0
+      ? 100
+      : Math.min(100, Math.round(((consumedUnits + allocation.reservedUnits) / allocation.allocatedUnits) * 100));
+    await Promise.all([
+      ctx.db.patch(allocation._id, {
         consumedUnits,
         activeStorageBytes: nextActiveStorageBytes,
         updatedAt: now,
-      });
-      await ctx.db.insert("usageEvents", {
+      }),
+      ctx.db.insert("usageEvents", {
         schoolId: args.schoolId,
         meterType: args.meterType,
         unitsDelta: -actualUnits,
@@ -338,8 +372,8 @@ export const releaseUsageQuota = internalMutation({
         operationName: reservation.operationName,
         description: "Reversed storage usage after upload cleanup",
         timestamp: now,
-      });
-      await ctx.db.patch(reservation._id, {
+      }),
+      ctx.db.patch(reservation._id, {
         status: "released",
         consumedUnits,
         reservedUnits: allocation.reservedUnits,
@@ -347,17 +381,33 @@ export const releaseUsageQuota = internalMutation({
         utilizationPercent,
         releasedAt: now,
         updatedAt: now,
-      });
-      return { success: true, reservedUnits: allocation.reservedUnits, remainingUnits: availableUnits, allocatedUnits: allocation.allocatedUnits };
-    }
+      }),
+    ]);
+    return { success: true, reservedUnits: allocation.reservedUnits, remainingUnits: availableUnits, allocatedUnits: allocation.allocatedUnits };
+  }
 
-    if (reservation.status !== "reserved") throw new ConvexError("Only reserved usage can be released");
-    if (allocation.reservedUnits < reservation.unitsReserved) throw new ConvexError("Usage reservation is no longer available");
-    const reservedUnits = allocation.reservedUnits - reservation.unitsReserved;
-    const availableUnits = Math.max(0, allocation.allocatedUnits - allocation.consumedUnits - reservedUnits);
-    await ctx.db.patch(allocation._id, { reservedUnits, updatedAt: now });
-    await ctx.db.patch(reservation._id, { status: "released", reservedUnits, availableUnits, utilizationPercent: Math.min(100, Math.round(((allocation.consumedUnits + reservedUnits) / allocation.allocatedUnits) * 100)), releasedAt: now, updatedAt: now });
-    return { success: true, reservedUnits, remainingUnits: availableUnits, allocatedUnits: allocation.allocatedUnits };
+  if (reservation.status !== "reserved") throw new ConvexError("Only reserved usage can be released");
+  if (allocation.reservedUnits < reservation.unitsReserved) throw new ConvexError("Usage reservation is no longer available");
+  const reservedUnits = allocation.reservedUnits - reservation.unitsReserved;
+  const availableUnits = Math.max(0, allocation.allocatedUnits - allocation.consumedUnits - reservedUnits);
+  await Promise.all([
+    ctx.db.patch(allocation._id, { reservedUnits, updatedAt: now }),
+    ctx.db.patch(reservation._id, { status: "released", reservedUnits, availableUnits, utilizationPercent: Math.min(100, Math.round(((allocation.consumedUnits + reservedUnits) / allocation.allocatedUnits) * 100)), releasedAt: now, updatedAt: now }),
+  ]);
+  return { success: true, reservedUnits, remainingUnits: availableUnits, allocatedUnits: allocation.allocatedUnits };
+}
+
+/**
+ * Releases reserved units if an operation fails or is aborted.
+ */
+export const releaseUsageQuota = internalMutation({
+  args: {
+    schoolId: v.id("schools"),
+    meterType: v.union(v.literal("ai_tokens"), v.literal("ocr_pages"), v.literal("storage_bytes")),
+    idempotencyKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    return await releaseUsageQuotaHelper(ctx, args);
   },
 });
 

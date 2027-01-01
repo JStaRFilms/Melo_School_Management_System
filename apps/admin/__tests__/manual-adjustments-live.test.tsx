@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ManualAdjustmentsPage from "../app/assessments/report-cards/manual-adjustments/page";
 import type { ReportCardSheetData } from "@school/shared";
@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   save: vi.fn(),
   replace: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -21,9 +22,7 @@ vi.mock("convex/react", () => ({
   useMutation: () => mocks.save,
 }));
 
-vi.mock("@/components/ui/AdminHeader", () => ({
-  AdminHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
-}));
+vi.mock("@school/shared/toast", () => ({ appToast: mocks.toast }));
 
 function makeReport(overrides: Partial<ReportCardSheetData> = {}): ReportCardSheetData {
   return {
@@ -186,5 +185,31 @@ describe("manual adjustments live preview integration", () => {
     render(<ManualAdjustmentsPage />);
     expect(screen.getByText("Mathematics")).toBeInTheDocument();
     expect(issuedReport.certifiedAt).toBeDefined();
+  });
+
+  it("requires a reason and saves the scoped annual override without changing term scores", async () => {
+    let confirmSave: (result: { created: number; updated: number; reset: number }) => void = () => {};
+    mocks.save.mockReturnValue(new Promise((resolve) => { confirmSave = resolve; }));
+    render(<ManualAdjustmentsPage />);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText("Ada Obi · Primary 4 · Third Term · 2025/2026")).toBeVisible();
+    const subject = within(screen.getByRole("region", { name: "Annual subjects" }));
+    expect(subject.getByText("Not recorded")).toBeVisible();
+    expect(subject.getByRole("button", { name: "1st term (not recorded)" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.change(subject.getByLabelText("Mathematics final score override"), { target: { value: "82" } });
+    const save = screen.getByRole("button", { name: "Save 1 change" });
+    fireEvent.click(save);
+    const reason = screen.getByRole("textbox", { name: "Reason (required)" });
+    expect(reason).toHaveAccessibleDescription("Enter a reason for the adjustments.");
+    expect(mocks.save).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: "First term was not recorded" } });
+    fireEvent.click(save);
+    expect(mocks.save).toHaveBeenCalledWith({ sessionId: "s1", termId: "t3", classId: "c1", studentId: "st1", entries: [{
+      subjectId: "subj-math", reset: false, includedTerms: ["second", "current"], finalTotalOverride: 82, reason: "First term was not recorded",
+    }] });
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+    await act(async () => { confirmSave({ created: 1, updated: 0, reset: 0 }); });
+    expect(mocks.toast.success).toHaveBeenCalledWith("Saved 1 adjustment and reset 0.", expect.any(Object));
   });
 });

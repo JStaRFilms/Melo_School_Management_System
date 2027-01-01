@@ -1,9 +1,11 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, expect, it, vi } from "vitest";
@@ -12,13 +14,19 @@ import StudentImportPage from "../app/students/import/page";
 import { DataMigrationWorkbench } from "../../../packages/shared/src/components/migration/DataMigrationWorkbench";
 
 const mocks = vi.hoisted(() => ({
+  create: vi.fn(),
+  stage: vi.fn(),
+  push: vi.fn(),
   commit: vi.fn(),
   approve: vi.fn(),
   review: vi.fn(),
   status: "reviewing",
   reviewed: false,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("@/AuthProvider", () => ({ useOptionalAuth: () => ({ workspaceAccess: {
+  state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["enrollment.intakes.manage", "system.migration.execute"],
+} }) }));
 
 const record = {
   _id: "row",
@@ -49,6 +57,8 @@ vi.mock("convex/react", () => ({
     loadMore: vi.fn(),
   }),
   useMutation: (name: string) => {
+    if (name.endsWith(":createWorkspace")) return mocks.create;
+    if (name.endsWith(":stageRecordsBatch")) return mocks.stage;
     if (name.endsWith(":commitImportWorkspace")) return mocks.commit;
     if (name.endsWith(":approveImportWorkspace")) return mocks.approve;
     if (name.endsWith(":reviewStagedRecord")) return mocks.review;
@@ -100,6 +110,9 @@ vi.mock("convex/react", () => ({
 }));
 afterEach(() => {
   cleanup();
+  mocks.create.mockReset();
+  mocks.stage.mockReset();
+  mocks.push.mockReset();
   mocks.commit.mockReset();
   mocks.approve.mockReset();
   mocks.review.mockReset();
@@ -111,21 +124,37 @@ it.each([
   ["/students/import", StudentImportPage],
   ["/academic/students/import", AcademicStudentImportPage],
 ])("%s gates commit until explicit row review and plan approval", async (_route, ImportPage) => {
-  render(<ImportPage />);
-  expect(screen.getByRole("heading", { name: "Student records" })).toBeVisible();
-  expect(screen.getByRole("list", { name: "Import steps" })).toHaveTextContent("Review and approve rows");
+  const { container, rerender } = render(<main><ImportPage /></main>);
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "Import student records", level: 1 })).toBeVisible();
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  const steps = within(await screen.findByRole("list", { name: "Import steps" })).getAllByRole("listitem");
+  expect(steps[0]).toHaveAttribute("aria-current", "step");
+  const upload = within(screen.getByRole("region", { name: "Upload files" }));
+  expect(upload.getByRole("button", { name: "Copy migration prompt" })).toBeVisible();
+  expect(upload.getByRole("button", { name: "Begin Staging & Duplicate Check" })).toBeDisabled();
+  expect(screen.getByRole("link", { name: "Back to students" })).toHaveAttribute("href", "/academic/students");
   expect(screen.getByText(/AI interpretation unavailable/)).toBeTruthy();
-  fireEvent.click(screen.getByText("Private import"));
-  expect(
-    screen
-      .getByRole("button", { name: "Commit approved plan" })
-      .hasAttribute("disabled"),
-  ).toBe(true);
-  expect(
-    screen
-      .getByRole("button", { name: "Approve reviewed plan" })
-      .hasAttribute("disabled"),
-  ).toBe(true);
+  const file = new File([], "students.csv", { type: "text/csv" });
+  Object.defineProperty(file, "text", { value: async () => "First Name,Last Name,Class\nAda,Example,JSS 1A" });
+  const input = container.querySelector('input[type="file"]');
+  if (!input) throw new Error("Spreadsheet input is missing");
+  fireEvent.change(input, { target: { files: [file] } });
+  const stage = upload.getByRole("button", { name: "Begin Staging & Duplicate Check" });
+  await waitFor(() => expect(stage).toBeEnabled());
+  mocks.create.mockResolvedValue("workspace");
+  fireEvent.click(stage);
+  await waitFor(() => expect(mocks.stage).toHaveBeenCalledWith({ schoolId: "school", workspaceId: "workspace", records: [expect.objectContaining({ rowNumber: 2, entityType: "student" })] }));
+  expect(mocks.approve).not.toHaveBeenCalled();
+  expect(mocks.commit).not.toHaveBeenCalled();
+  expect(mocks.push).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Private import", level: 2 })).toBeVisible();
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  expect(steps[1]).toHaveAttribute("aria-current", "step");
+  const approval = within(screen.getByRole("region", { name: "Approve reviewed rows" }));
+  const approve = approval.getByRole("button", { name: "Approve reviewed plan" });
+  expect(approval.getByRole("button", { name: "Commit approved plan" })).toBeDisabled();
+  expect(approve).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Review row" }));
   expect(
     screen.getByText(
@@ -152,9 +181,32 @@ it.each([
     ),
   );
   expect(mocks.commit).not.toHaveBeenCalled();
+
+  mocks.reviewed = true;
+  mocks.approve.mockResolvedValue({ done: true, processedRecords: 1, totalRecords: 1 });
+  rerender(<main><ImportPage /></main>);
+  fireEvent.click(approve);
+  await waitFor(() => expect(mocks.approve).toHaveBeenCalledWith({ schoolId: "school", workspaceId: "workspace" }));
+  expect(steps[1]).toHaveAttribute("aria-current", "step");
+  expect(mocks.commit).not.toHaveBeenCalled();
+
+  mocks.status = "ready";
+  rerender(<main><ImportPage /></main>);
+  expect(steps[2]).toHaveAttribute("aria-current", "step");
+  const confirmation = within(screen.getByRole("region", { name: "Confirm import" }));
+  expect(confirmation.getByText("1 / 1 explicitly reviewed")).toBeVisible();
+  expect(mocks.commit).not.toHaveBeenCalled();
+  const pending = Promise.withResolvers<{ done: boolean; processedRecords: number; totalRecords: number }>();
+  mocks.commit.mockReturnValue(pending.promise);
+  fireEvent.click(confirmation.getByRole("button", { name: "Commit approved plan" }));
+  expect(mocks.commit).toHaveBeenCalledOnce();
+  expect(confirmation.getByRole("button", { name: /Committing/ })).toBeDisabled();
+  expect(mocks.push).not.toHaveBeenCalled();
+  await act(async () => pending.resolve({ done: true, processedRecords: 1, totalRecords: 1 }));
+  expect(mocks.push).toHaveBeenCalledWith("/academic/students");
 });
 
-it("retains acknowledged audited-batch progress and retries only through approved commit", async () => {
+it("retains the standalone title and acknowledged audited-batch progress and retries only through approved commit", async () => {
   mocks.status = "ready";
   mocks.reviewed = true;
   mocks.commit
@@ -179,7 +231,10 @@ it("retains acknowledged audited-batch progress and retries only through approve
       onSuccess={success}
     />,
   );
+  expect(screen.getByRole("heading", { name: "School Data Migration Engine", level: 1 })).toBeVisible();
+  expect(screen.queryByRole("list", { name: "Import steps" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Private import"));
+  expect(screen.getByRole("heading", { name: "Private import", level: 1 })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Commit approved plan" }));
   await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(2));
   expect(screen.getByText(/1 \/ 2 records processed/)).toBeTruthy();

@@ -1,0 +1,78 @@
+/* First Bell application. Keep checkout and sign-in on their existing styles. */
+.guided {
+  min-height: 100dvh;
+  background: var(--melo-bg);
+  color: var(--melo-fg);
+  font: 500 1rem/1.5 var(--melo-font-ui);
+  overflow-wrap: anywhere;
+  --action: var(--school-primary, var(--melo-brand-primary));
+  --on-action: var(--school-primary-contrast, var(--melo-brand-contrast));
+}
+.guided.dark { color-scheme: dark; --action: var(--school-accent); --on-action: var(--school-accent-contrast); }
+.guided .apply-shell { width: min(100% - 1.5rem, 71.25rem); padding-top: 0; }
+.guided .apply-header { position: static; background: none; border-color: var(--melo-border); padding: .75rem 0; }
+.guided :is(a,button) {
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 750 .875rem var(--melo-font-ui); text-decoration: none; color: var(--melo-fg);
+  background: none; border: 1px solid transparent; padding: .6rem .8rem; border-radius: .6rem; cursor: pointer;
+}
+.guided .apply-header a:first-child { padding-left: 0; }
+.guided .apply-header > a::before { content: ""; width: .75rem; height: .75rem; background: var(--action); border-radius: 50%; margin-right: .55rem; flex-shrink: 0; }
+.guided :is(a,button):hover:not(:disabled) { background: var(--melo-surface-subtle); }
+.guided .secondary { border-color: var(--melo-border); }
+.guided :is(.primary,.primary:hover:not(:disabled)) { background: var(--action); color: var(--on-action); }
+.guided .primary:hover:not(:disabled) { filter: brightness(.94); }
+.guided :is(h1,h2,h3) { color: inherit; letter-spacing: -.025em; }
+.guided h1 { font-size: clamp(1.8rem,4vw,2.9rem); }
+.guided h2 { font-size: 1.4rem; margin-bottom: .15rem; scroll-margin-top: 1rem; }
+.guided h3 { font-size: 1rem; border-top: 1px solid var(--melo-border); padding-top: .9rem; margin: .5rem 0 0; }
+.guided small,.guided .muted,.step-card header p,.save-help { color: var(--melo-fg-muted); font-size: .9rem; }
+.journey,.receipt { padding-top: clamp(1rem,3vw,2rem); }
+.guided .kicker { font: 600 .75rem var(--melo-font-mono); text-transform: uppercase; letter-spacing: .1em; margin-bottom: .35rem; }
+.journey-layout { display: grid; grid-template-columns: 14rem minmax(0,1fr); align-items: start; gap: 1.25rem; margin-top: 1rem; }
+.journey aside { position: sticky; top: 1rem; }
+.journey nav,.step-card,.guided .receipt { border-radius: 1rem; border: 1px solid var(--melo-border); background: var(--melo-surface); }
+.guided .receipt { max-width: 45rem; margin: 2rem auto; padding: 1.5rem; }
+.journey nav { display: grid; padding: .6rem; gap: .25rem; }
+.journey nav button { justify-content: start; gap: .5rem; font-size: .82rem; padding: .5rem; }
+.journey nav span { width: 1.5rem; line-height: 1.4rem; border: 1px solid var(--melo-border); border-radius: 50%; }
+.journey nav [aria-current] { background: var(--melo-nav-selected); }
+.save-help { padding: 1rem .65rem; }
+.mobile-step { display: none; }
+.step-card > header,.step-card footer,.step-card .step-body { padding: 1rem; }
+.step-card > header { border-bottom: 1px solid var(--melo-border); }
+.step-card fieldset { border: none; padding: 0; margin: 0; background: transparent; display: grid; min-width: 0; gap: .9rem; }
+.step-card :is(.pair,.apply-grid.two,.grid) { display: grid; gap: .9rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.step-card :is(.names,.grid) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.step-card .names :last-child { grid-column: 1 / -1; }
+.step-card :is(.field,.block) { display: grid; gap: .3rem; min-width: 0; margin: 0; font-size: .83rem; font-weight: 750; color: var(--melo-fg); }
+.step-card :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+  width: 100%; min-width: 0; min-height: 44px; padding: .55rem .65rem; font: 650 1rem var(--melo-font-ui);
+  border: 1px solid var(--melo-border); border-radius: .65rem; color: var(--melo-fg); background: var(--melo-surface);
+}
+.step-card :is(input[type=checkbox],input[type=radio]) { min-height: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--action); vertical-align: middle; }
+.step-card :is(input,textarea,select):disabled { background: var(--melo-surface-subtle); opacity: 1; }
+.step-card :is(input,textarea,select):focus-visible { outline: 2px solid var(--melo-fg); outline-offset: 2px; box-shadow: none; }
+.step-card .offer { border-color: var(--melo-border); min-width: 0; }
+.step-card .notice,.step-card .feedback { font-size: .9rem; padding: .75rem; margin: .75rem 1rem; background: var(--melo-surface-subtle); border-radius: .5rem; }
+.step-card .notice { color: var(--melo-status-warning-fg); background: var(--melo-status-warning-bg); border-left: 3px solid var(--melo-status-warning-border); }
+.step-card dl { margin: 0; }
+.step-card dl div { display: grid; grid-template-columns: 35% 1fr; gap: .5rem; padding: .65rem 0; border-bottom: 1px solid var(--melo-border); }
+.step-card dd { margin: 0; color: var(--melo-fg-muted); white-space: pre-wrap; }
+.step-card dt { font-weight: 700; }
+.step-card footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: .55rem; background: var(--melo-surface); border-top: 1px solid var(--melo-border); border-radius: 0 0 1rem 1rem; }
+.step-card footer .primary { margin-left: auto; }
+.step-card :is(input,button,select,textarea) { scroll-margin-block: 1rem 7rem; }
+@media (max-width: 760px) {
+  .journey-layout { display: block; }
+  .journey aside { position: static; }
+  .journey nav { display: flex; border: 0; background: none; padding: 0; }
+  .journey nav button { flex: 1; min-width: 0; padding: 0; font-size: 0; background: none; }
+  .journey nav button span { width: 100%; height: .35rem; border-radius: .5rem; border: 0; background: var(--melo-border); }
+  .journey nav :is([aria-current],[data-past=true]) span { background: var(--action); }
+  .mobile-step { display: block; margin: 0; font-size: .85rem; font-weight: 700; }
+  .save-help { font-size: .8rem; padding: 0 0 .8rem; }
+  .step-card :is(.names,.pair,.apply-grid.two,.grid),.step-card dl div { grid-template-columns: minmax(0,1fr); }
+  .step-card footer { padding: .65rem .5rem; gap: .25rem; }
+  .step-card footer :is(a,button) { font-size: .8rem; padding: .5rem; }
+}

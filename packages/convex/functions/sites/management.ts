@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { action, internalQuery } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
@@ -40,12 +40,18 @@ export const schoolViewAtTime = internalQuery({
     // This is a private management view; each operation still enforces its own capability.
     const capabilities = {"settings.view": false, "settings.manage": false, "privacy.approve": false, "site.preview": false, "site.publish.standard": false, "site.publish.sensitive": false, "site.revert": false, "site.domain.request": false};
     for (const capability of Object.keys(capabilities) as (keyof typeof capabilities)[]) {
-      try { await schoolActor(ctx, schoolId, capability, now); capabilities[capability] = true; } catch { /* Each operation has its own grant. */ }
+      try {
+        await schoolActor(ctx, schoolId, capability, now);
+        capabilities[capability] = true;
+      } catch (error) {
+        // Missing grants are expected; infrastructure failures must reach the retry state.
+        if (!(error instanceof ConvexError)) throw error;
+      }
     }
     const fullAccess = capabilities["settings.view"] || capabilities["settings.manage"] || capabilities["privacy.approve"] || capabilities["site.preview"] || capabilities["site.publish.standard"];
     const revertAccess = capabilities["site.revert"];
     const domainAccess = capabilities["site.domain.request"];
-    if (!fullAccess && !revertAccess && !domainAccess) throw Error("Site settings access denied");
+    if (!fullAccess && !revertAccess && !domainAccess) throw new ConvexError("Site settings access denied");
     const canSeeHistory = fullAccess || revertAccess;
     const canSeeDomains = domainAccess;
     const profile = await ctx.db.query("schoolSiteProfiles").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();

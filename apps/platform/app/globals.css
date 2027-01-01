@@ -4,6 +4,12 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .platform-content {
+    @apply mx-auto w-full max-w-[1240px] px-3 py-6 sm:px-7 lg:py-10;
+  }
+}
+
 :root {
   --radius-lg: 0.75rem;
   --radius-md: 0.625rem;

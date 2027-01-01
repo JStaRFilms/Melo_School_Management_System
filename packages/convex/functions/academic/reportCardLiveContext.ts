@@ -119,7 +119,10 @@ export async function resolveUnissuedReportClass(
 
 export async function loadReportCardClassPeriod(
   ctx: QueryCtx, period: ReportCardPeriod, classId: Id<"classes">,
-  { forceActiveGradingPolicy = false, releaseKind }: { forceActiveGradingPolicy?: boolean; releaseKind?: ReportReleaseKind } = {},
+  { forceActiveGradingPolicy = false, releaseKind, recoveredPolicy }: {
+    forceActiveGradingPolicy?: boolean; releaseKind?: ReportReleaseKind;
+    recoveredPolicy?: Doc<"historicalReportGradingPolicies">;
+  } = {},
 ) {
   const { school, session, term } = period;
   const historicalWithoutPolicy = !forceActiveGradingPolicy && period.historicalWithoutPolicy;
@@ -145,7 +148,9 @@ export async function loadReportCardClassPeriod(
   if (!classDoc || classDoc.schoolId !== schoolId) throw new ConvexError("Class not found");
   const activeGradingBands = gradingBands.slice().sort((a, b) => a.minScore - b.minScore)
     .map(band => ({ ...band, colorHex: band.colorHex ?? band.color }));
-  const gradingPolicy = {
+  const gradingPolicy = recoveredPolicy ? {
+    version: 1, source: "snapshot" as const, bands: recoveredPolicy.bands,
+  } : {
     version: Math.max(0, ...gradingBands.map(band => band.version ?? 0)),
     source: historicalWithoutPolicy ? "historical_missing" as const : "current" as const,
     bands: activeGradingBands.map(({ gradeLetter, minScore, maxScore, remark, colorHex }) =>
@@ -162,7 +167,8 @@ export async function loadReportCardClassPeriod(
     return subject;
   };
   return {
-    ...period, classDoc, classSubjectDocs, settings, activeGradingBands, gradingPolicy, classExtras, getSubject,
+    ...period, classDoc, classSubjectDocs, settings, activeGradingBands: recoveredPolicy?.bands ?? activeGradingBands,
+    gradingPolicy, classExtras, getSubject,
     effectiveTermSettings, aggregations, sessionTerms,
     useCumulativeAnnualMode: isCumulativeAnnualMode({
       calculationMode: effectiveTermSettings.resultCalculationMode,

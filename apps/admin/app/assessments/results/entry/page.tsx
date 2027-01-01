@@ -72,7 +72,7 @@ function createHandledSaveError(message: string) {
 
 function getScoreFieldLabel(field: ScoreField): string {
   if (field === "examRawScore") return "Exam score";
-  return field.toUpperCase();
+  return `CA ${field.slice(-1)}`;
 }
 
 function getClearedScoreMessage(field: ScoreField): string {
@@ -136,18 +136,26 @@ function LiveAdminScoreEntryPage({
   const isSheetReady = Boolean(
     context && selection.subjectId && isSelectedSubjectAvailable && entryMode?.mode === "graded"
   );
-  const [refreshKey, setRefreshKey] = useState(() => Math.floor(Date.now() / 60_000));
-  useEffect(() => {
-    if (!isSheetReady) return;
-    const timer = window.setInterval(() => setRefreshKey(Math.floor(Date.now() / 60_000)), 60_000);
-    return () => window.clearInterval(timer);
-  }, [isSheetReady]);
+  const sheetIdentity = isSheetReady
+    ? `${schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${selection.subjectId}`
+    : null;
+  const [asOfState, setAsOfState] = useState<{ sheetIdentity: string | null; asOf: number }>(() => ({
+    sheetIdentity,
+    asOf: Date.now(),
+  }));
+  const asOf =
+    sheetIdentity !== asOfState.sheetIdentity
+      ? Math.max(Date.now(), asOfState.asOf + 1)
+      : asOfState.asOf;
+  if (sheetIdentity !== asOfState.sheetIdentity) {
+    setAsOfState({ sheetIdentity, asOf });
+  }
   const sheetData = useQuery(
     "functions/academic/assessmentRecords:getExamEntrySheet" as never,
     isSheetReady
       ? ({
           schoolId,
-          refreshKey,
+          asOf,
           sessionId: selection.sessionId,
           termId: selection.termId,
           classId: selection.classId,
@@ -155,6 +163,33 @@ function LiveAdminScoreEntryPage({
         } as never)
       : ("skip" as never)
   ) as ExamEntrySheetResponse | undefined;
+  const nextRefreshDelayMs = useMemo(() => {
+    if (!isSheetReady || !sheetData) return null;
+    const nextRefreshAt = sheetData.nextRefreshAt;
+    const evaluatedAt = sheetData.editingState?.evaluatedAt;
+    if (
+      typeof nextRefreshAt !== "number" ||
+      !Number.isFinite(nextRefreshAt) ||
+      typeof evaluatedAt !== "number" ||
+      !Number.isFinite(evaluatedAt) ||
+      nextRefreshAt <= evaluatedAt
+    ) {
+      return null;
+    }
+    return Math.max(1, Math.ceil(nextRefreshAt - evaluatedAt));
+  }, [isSheetReady, sheetData]);
+  useEffect(() => {
+    if (!isSheetReady || nextRefreshDelayMs === null) return;
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const delay = Math.min(nextRefreshDelayMs, MAX_TIMEOUT_MS);
+    const timer = window.setTimeout(() => {
+      setAsOfState((prev) => ({
+        sheetIdentity: prev.sheetIdentity,
+        asOf: Math.max(Date.now(), prev.asOf + 1),
+      }));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [asOf, isSheetReady, nextRefreshDelayMs]);
   const upsertAssessmentRecordsBulk = useMutation(
     "functions/academic/assessmentRecords:upsertAssessmentRecordsBulk" as never
   );
@@ -380,13 +415,6 @@ function AdminScoreEntryContent({
       const previousValue = rosterEntry?.assessmentRecord?.[field] ?? null;
       const isClearingSavedScore = field !== "examRawScore" && value === null && previousValue !== null;
 
-      if (isClearingSavedScore) {
-        appToast.info("Saved score cleared", {
-          id: "admin-results-entry-score-cleared",
-          description: "Previous values are kept until you save. Use Restore previous values if this was accidental.",
-        });
-      }
-
       captureBaseline(studentId, scoreRowBaseline(rosterEntry?.assessmentRecord));
       setDraftScores((prev) => {
         const next = new Map(prev);
@@ -438,47 +466,53 @@ function AdminScoreEntryContent({
     [rosterById, sheetData, draftKey, policyStamp, setDraftScores, captureBaseline]
   );
 
-  const clearedScoreCount = useMemo(() => {
-    if (!sheetData) return 0;
-    let count = 0;
-    for (const [studentId, scores] of draftScores.entries()) {
-      const rosterEntry = rosterById.get(studentId);
+  const clearedScores = useMemo(() => {
+    const cleared: Array<{ studentId: Id<"students">; studentName: string; field: "ca1" | "ca2" | "ca3"; savedValue: number }> = [];
+    for (const [studentId, scores] of draftScores) {
+      const student = rosterById.get(studentId);
+      if (!student?.assessmentRecord) continue;
       for (const field of ["ca1", "ca2", "ca3"] as const) {
-        if (scores[field] === null && (rosterEntry?.assessmentRecord?.[field] ?? null) !== null) {
-          count += 1;
+        const savedValue = student.assessmentRecord[field];
+        if (scores[field] === null && savedValue != null) {
+          cleared.push({ studentId, studentName: student.studentName, field, savedValue });
         }
       }
     }
-    return count;
-  }, [draftScores, rosterById, sheetData]);
+    return cleared;
+  }, [draftScores, rosterById]);
 
-  const handleRestoreClearedScores = useCallback(() => {
-    if (!sheetData) return;
-    const restoredStudentIds = new Set<Id<"students">>();
-    setDraftScores((prev) => {
+  const firstClear = clearedScores[0];
+  const recoveryMessage = !firstClear ? undefined : clearedScores.length === 1
+    ? `${getScoreFieldLabel(firstClear.field)} cleared for ${humanNameFinalStrict(firstClear.studentName)}. Restore ${firstClear.savedValue} or enter a score before saving.`
+    : `${clearedScores.length} saved scores cleared. Restore them or fill in the blank scores before saving.`;
+
+  function handleRestoreClearedScores() {
+    if (!sheetData?.editingState.canEdit || !firstClear) return;
+    const next = new Map(draftScores);
+    for (const { studentId, field } of clearedScores) {
+      const rest = { ...next.get(studentId) };
+      delete rest[field];
+      if (Object.keys(rest).length > 0) next.set(studentId, rest);
+      else next.delete(studentId);
+    }
+    setDraftScores(next);
+    if (next.size === 0) writeScoreSheetPolicyStamp(draftKey, null);
+    setValidationErrors((prev) => {
       const next = new Map(prev);
-      for (const [studentId, scores] of prev.entries()) {
-        const rosterEntry = rosterById.get(studentId);
-        const rest = { ...scores };
-        for (const field of ["ca1", "ca2", "ca3"] as const) {
-          if (scores[field] === null && (rosterEntry?.assessmentRecord?.[field] ?? null) !== null) {
-            delete rest[field];
-            restoredStudentIds.add(studentId);
-          }
-        }
+      for (const { studentId, field } of clearedScores) {
+        const rest = { ...next.get(studentId) };
+        delete rest[field];
         if (Object.keys(rest).length > 0) next.set(studentId, rest);
         else next.delete(studentId);
       }
       return next;
     });
-    setValidationErrors((prev) => {
-      const next = new Map(prev);
-      for (const studentId of restoredStudentIds) {
-        next.delete(studentId);
-      }
-      return next;
-    });
-  }, [rosterById, sheetData, setDraftScores]);
+
+    const layout = window.matchMedia?.("(min-width: 860px)").matches ? "desktop" : "mobile";
+    const input = document.getElementById(`score-${layout}-${firstClear.studentId}-${firstClear.field}`);
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }
 
   const handleSave = useCallback(async () => {
     if (!isSheetReady || !sheetData) {
@@ -842,38 +876,20 @@ function AdminScoreEntryContent({
             )}
           </div>
 
-          {clearedScoreCount > 0 ? (
-            <div className="fixed bottom-24 left-1/2 z-[60] w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-ui-border bg-ui-surface px-4 py-3 shadow-2xl">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-black text-ui-fg">{clearedScoreCount} saved score{clearedScoreCount === 1 ? "" : "s"} cleared</p>
-                  <p className="text-xs font-medium text-ui-fg-muted">Previous values are kept until you save. Restore them or enter new scores.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRestoreClearedScores}
-                  className="rounded-xl bg-ui-accent px-4 py-2 text-xs font-black uppercase tracking-wider text-ui-accent-contrast hover:bg-ui-accent"
-                >
-                  Restore previous values
-                </button>
-              </div>
-            </div>
-          ) : null}
-
           {isSheetReady && roster.length > 0 && (
-            <div className="sticky bottom-0 z-30 rounded-b-xl border border-ui-border bg-ui-surface p-3">
-                <AdminSaveActionBar
-                  hasUnsavedChanges={hasUnsavedChanges}
-                  hasValidationErrors={hasAnyErrors(validationErrors)}
-                  errorCount={countErrors(validationErrors)}
-                  onSave={handleSave}
-                  findStudent={<button type="button" className={`${workspaceControlClass} lg:hidden`} onClick={() => setStudentSearch("")}>Find student</button>}
-                  onCancel={handleCancel}
-                  dirtyCount={draftScores.size}
-                  isEditingLocked={!(editingState?.canEdit ?? true)}
-                  lockMessage={editingState?.message}
-                />
-            </div>
+            <AdminSaveActionBar
+              recoveryMessage={recoveryMessage}
+              clearedCount={clearedScores.length}
+              onRestore={handleRestoreClearedScores}
+              hasUnsavedChanges={hasUnsavedChanges}
+              hasValidationErrors={hasAnyErrors(validationErrors)}
+              errorCount={countErrors(validationErrors)}
+              onSave={handleSave}
+              findStudent={<button type="button" className={`${workspaceControlClass} lg:hidden`} onClick={() => setStudentSearch("")}>Find student</button>}
+              onCancel={handleCancel}
+              dirtyCount={draftScores.size}
+              isEditingLocked={!(editingState?.canEdit ?? true)}
+            />
           )}
         </div>
       </div>

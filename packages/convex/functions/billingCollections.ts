@@ -5,7 +5,7 @@ import { query, type QueryCtx } from "../_generated/server";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/assetStorageBoundary";
 import { formatClassDisplayName } from "@school/shared/name-format";
-import { financeActor, financePage } from "./billingFinanceAccess";
+import { financeActor, financePage, financeStaffActor } from "./billingFinanceAccess";
 import { emptyCollectionFunding, receiptStatus } from "./billingLedger";
 import { nairaToMinor, normalizeCurrencyCode } from "./billingShared";
 
@@ -162,10 +162,7 @@ export const getCollectionsPage = query({
 export const getCollectionsContributionPage = query({
   args: { ...scope, classId: v.optional(v.id("classes")), paginationOpts: paginationOptsValidator },
   handler: async (ctx, { schoolId, sessionId, termId, currency, classId, paginationOpts }) => {
-    const actor = await financeActor(ctx, schoolId, "finance.reports.view");
-    if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
-      throw new ConvexError("School staff access is required for Collections.");
-    }
+    await financeStaffActor(ctx, schoolId, "finance.reports.view");
     const [session, term, selectedClass] = await Promise.all([
       ctx.db.get(sessionId), ctx.db.get(termId), classId ? ctx.db.get(classId) : null,
     ]);
@@ -236,17 +233,26 @@ export const getStudentTermFees = query({
         className: classDoc?.schoolId === schoolId ? formatClassDisplayName(classDoc) : null,
         billedMinor: nairaToMinor(invoice.totalAmount), dueMinor: nairaToMinor(invoice.balanceDue) };
     }));
-    for (const invoice of issued) {
-      const [applied, anchored] = await Promise.all([
-        ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
-        ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
-      ]);
-      remainingRows -= applied.length + anchored.length;
-      if (remainingRows < 0) throw new ConvexError("Too many payment records to summarize for this term.");
-      for (const row of applied) if (row.schoolId === schoolId) {
-        allocations.set(row.paymentId, (allocations.get(row.paymentId) ?? 0) + nairaToMinor(row.amountApplied));
+    const TERM_FEE_CHUNK_SIZE = 16;
+    for (let i = 0; i < issued.length; i += TERM_FEE_CHUNK_SIZE) {
+      const chunk = issued.slice(i, i + TERM_FEE_CHUNK_SIZE);
+      const limit = remainingRows + 1;
+      const chunkResults = await Promise.all(
+        chunk.map((invoice) =>
+          Promise.all([
+            ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(limit),
+            ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(limit),
+          ]),
+        ),
+      );
+      for (const [applied, anchored] of chunkResults) {
+        remainingRows -= applied.length + anchored.length;
+        if (remainingRows < 0) throw new ConvexError("Too many payment records to summarize for this term.");
+        for (const row of applied) if (row.schoolId === schoolId) {
+          allocations.set(row.paymentId, (allocations.get(row.paymentId) ?? 0) + nairaToMinor(row.amountApplied));
+        }
+        for (const row of anchored) if (row.schoolId === schoolId) receipts.set(row._id, row);
       }
-      for (const row of anchored) if (row.schoolId === schoolId) receipts.set(row._id, row);
     }
     const paymentIds = new Set([...allocations.keys(), ...receipts.keys()]);
     const payments = (await Promise.all([...paymentIds].map(async id => {
@@ -266,7 +272,7 @@ export const getStudentTermFees = query({
   },
 });
 
-/** Bounded per-student applied fee totals for one authorized household in a term and currency. */
+/** Bounded per-student issued fee totals for one authorized household in a term and currency. */
 export const getFamilyTermAppliedFees = query({
   args: { ...scope, anchorStudentId: v.id("students") },
   returns: v.object({
@@ -275,13 +281,12 @@ export const getFamilyTermAppliedFees = query({
       studentId: v.id("students"),
       hasIssuedInvoices: v.boolean(),
       collectedMinor: v.number(),
+      outstandingMinor: v.number(),
+      billedMinor: v.number(),
     })),
   }),
   handler: async (ctx, { schoolId, anchorStudentId, sessionId, termId, currency }) => {
-    const actor = await financeActor(ctx, schoolId, "finance.reports.view");
-    if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
-      throw new ConvexError("School staff access is required for Collections.");
-    }
+    await financeStaffActor(ctx, schoolId, "finance.reports.view");
     const normalizedCurrency = normalizeCurrencyCode(currency);
     const [anchorStudent, session, term] = await Promise.all([
       ctx.db.get(anchorStudentId),
@@ -333,6 +338,8 @@ export const getFamilyTermAppliedFees = query({
           studentId: student._id,
           hasIssuedInvoices: issued.length > 0,
           collectedMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.amountPaid), 0),
+          outstandingMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.balanceDue), 0),
+          billedMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.totalAmount), 0),
         };
       }),
     );

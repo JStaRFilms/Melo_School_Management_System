@@ -9,7 +9,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBillingMinor } from "../utils";
-import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspacePanel, WorkspaceProgressTrack, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspacePanel, WorkspaceProgressTrack, workspaceContentClass, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { useAdminSections } from "@/AdminWorkspaceFrame";
 import { StudentQuickDrawer } from "../../admin/records/StudentQuickDrawer";
@@ -81,6 +81,7 @@ function CollectionsWorkspace({ schoolId, periods }: { schoolId: Id<"schools">; 
   if (!term) return <><CollectionsHeading /><CollectionsState kind="empty" title="No academic terms are available" /></>;
   if (requestedClass && !klass) return <><CollectionsHeading /><CollectionsState kind="loading" title="Checking class selection" /></>;
   return <TermCollections schoolId={schoolId} term={term} periods={periods} klass={klass ?? undefined} previousClass={previousClass}
+    returningFromBilling={params.get("focus") === "oneOffBill"}
     onTermChange={id => {
       const next = periods.terms.find(item => item.termId === id);
       if (next) { setPreviousClass(undefined); setSelection(next); }
@@ -99,28 +100,40 @@ function CollectionsHeading() {
     </Link>} />;
 }
 
-function TermCollections({ schoolId, term, periods, klass, previousClass, onTermChange, onOpenClass, onCloseClass }: {
+function TermCollections({ schoolId, term, periods, klass, previousClass, returningFromBilling, onTermChange, onOpenClass, onCloseClass }: {
   schoolId: Id<"schools">; term: Term; periods: Periods; klass?: { id: Id<"classes">; name: string };
-  previousClass?: Id<"classes">; onTermChange: (id: string) => void; onOpenClass: (id: Id<"classes">) => void; onCloseClass: () => void;
+  previousClass?: Id<"classes">; returningFromBilling: boolean;
+  onTermChange: (id: string) => void; onOpenClass: (id: Id<"classes">) => void; onCloseClass: () => void;
 }) {
   const backButton = useRef<HTMLButtonElement>(null);
+  const oneOffLink = useRef<HTMLAnchorElement>(null);
   const termPicker = useRef<HTMLSelectElement>(null);
   const lastClassButton = useRef<HTMLButtonElement>(null);
   const { currency } = periods;
-  const canOpenBilling = useAdminSections().some(section => section.href === "/billing");
+  const { workspaceAccess } = useAuth();
+  const billing = useAdminSections().find(section => section.href === "/billing");
+  const canOpenBilling = Boolean(billing);
+  const canHandOffBill = billing && currency === "NGN" && workspaceAccess?.state === "ready" &&
+    workspaceAccess.effectiveCapabilities.includes("finance.invoices.issue");
   const scope = { schoolId, sessionId: term.sessionId, termId: term.termId, currency };
   const scopeKey = `${term.sessionId}:${term.termId}:${currency}`;
   const money = (minor: number) => formatBillingMinor(minor, currency);
   const openClassId = klass?.id;
   useEffect(() => {
-    if (openClassId) backButton.current?.focus();
-  }, [openClassId]);
+    if (openClassId) ((returningFromBilling && oneOffLink.current) || backButton.current)?.focus();
+  }, [openClassId, returningFromBilling]);
   return <>
     {klass ? <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
       className={klass.name} sessionName={term.sessionName} termName={term.termName} eyebrow="Finance / Collections"
-      actions={<button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
-        <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
-      </button>} /> : <CollectionsHeading />}
+      actions={<div className="flex flex-wrap gap-2">
+        <button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
+          <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
+        </button>
+        {canHandOffBill && <Link ref={oneOffLink} className={workspacePrimaryClass} href={`${billing.href}?${new URLSearchParams({ schoolId,
+          classId: klass.id, sessionId: term.sessionId, termId: term.termId, from: "collections", oneOff: "1" })}`}>
+          Create one-off bill in Billing <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Link>}
+      </div>} /> : <CollectionsHeading />}
     <div className="flex flex-wrap items-center gap-1.5 min-[721px]:gap-2">
       {!klass && <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />

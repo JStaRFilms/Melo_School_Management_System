@@ -12,6 +12,7 @@ import {
   calculateLuminance,
   deriveSchoolTheme,
   getContrastSafeText,
+  gradeBadgeColors,
   hexToRgb,
   isWcagAABody,
   normalizeThemeColor,
@@ -27,6 +28,16 @@ const opaquePairs = [
   ["--school-selection", "--school-selection-contrast"],
   ["--school-progress", "--school-progress-contrast"],
 ] as const;
+
+it.each(["#15803d", "#1d4ed8", "#b91c1c", "#7c2d12", "#ca8a04", "#000000", "#ffffff", "#777777"])(
+  "keeps grade colour %s as the opaque badge fill with AA text contrast",
+  (color) => {
+    const colors = gradeBadgeColors(color);
+    if (!colors) throw new Error("Expected badge colours");
+    expect(colors.background).toBe(color);
+    expect(calculateContrastRatio(colors.foreground, colors.background)).toBeGreaterThanOrEqual(4.5);
+  },
+);
 
 describe("two-base school theme derivation", () => {
   it("strictly parses and normalizes opaque hex inputs", () => {

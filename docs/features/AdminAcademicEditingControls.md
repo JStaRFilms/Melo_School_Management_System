@@ -22,12 +22,9 @@ Enable school admins to safely edit teachers, subjects, sessions, and class nami
   - session editing
   - explicit inactive-to-active switching
   - warning banner before switching away from an active session with linked records
-- Admin class management page with:
-  - `gradeName`
-  - optional `classLabel`
-  - form-teacher assignment
-  - subject offering assignment
-  - subject-teacher mapping
+- Admin Classes is one school-wide list, grouped by school level, with session-specific learner counts and form teachers when permissions allow. The roster link opens the same class and session in Students and carries a validated term when available.
+- Add and Edit open in a drawer. Class details and the subjects offered apply across sessions; learner subject choices stay in Students. Session form teachers, subject teachers and report subject groups have separate controls.
+- Archiving waits for the server to check current enrollments and staged moves, even when the displayed session has no recorded learners.
 - Shared class display formatting reused by admin and teacher selector surfaces
 
 ### Server
@@ -48,7 +45,9 @@ Enable school admins to safely edit teachers, subjects, sessions, and class nami
 3. The client calls a Convex mutation or action.
 4. Teacher profile and password operations also call Better Auth server APIs with the current admin session headers.
 5. Convex updates the school-scoped records and returns the refreshed state for the page.
-6. Existing selectors and downstream academic screens continue using the derived display names and renamed records without manual repair.
+6. Existing selectors and downstream academic screens continue using the derived display names and renamed records without manual repair. Opening Classes no longer triggers a naming backfill.
+7. If class details save but subject offerings fail, the drawer keeps the subject choices and retries against the existing class. It does not create another class or show a success message before the subject write finishes.
+8. The class default form teacher still applies when a session has no separate assignment. Clearing a non-current session’s override can therefore leave a teacher visible. Changing the current session’s teacher also updates that default.
 
 ## Database Schema
 
@@ -92,6 +91,12 @@ Enable school admins to safely edit teachers, subjects, sessions, and class nami
 - `packages/convex/functions/academic/academicSetup.ts`
 - `packages/convex/functions/academic/adminSelectors.ts`
 - `packages/convex/functions/academic/teacherSelectors.ts`
+
+## Browser acceptance
+
+Use the isolated QA branch and synthetic accounts only. Open Classes on desktop and phone, in both themes. Search by grade or arm, switch sessions, and verify a row’s roster opens the same class and session in Students. Check a role with class setup but without learner and staff read access for restricted labels and absent links.
+
+With authorized synthetic fixtures, add and edit a class, assign a session form teacher, and reopen to confirm each save. Change a field and close the drawer; verify both staying and discarding. Use an empty class for the successful archive and a class with assigned learners for the blocked state. Local tests cover partial writes and historical teacher fallback; a read-only browser run does not verify those writes.
 
 ## Verification
 - `pnpm -C packages/shared typecheck`

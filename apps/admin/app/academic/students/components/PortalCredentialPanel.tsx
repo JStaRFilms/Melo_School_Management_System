@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { BadgeCheck, Copy, KeyRound, Link2, RefreshCw } from "lucide-react";
 import { getUserFacingErrorMessage } from "@school/shared";
+import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -151,12 +152,12 @@ function PortalCredentialPanelContent({
 
   if (result && result.userId === userId) {
     return (
-      <section className="space-y-4 pt-6 border-t border-ui-border">
+      <section className="space-y-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <BadgeCheck className="h-4 w-4 text-status-success-fg" />
             <p className="text-[10px] font-black uppercase tracking-[0.16em] text-status-success-fg">
-              Portal Access Ready
+              Portal access ready
             </p>
           </div>
           <h4 className="text-sm font-black text-status-success-fg">{title}</h4>
@@ -191,7 +192,7 @@ function PortalCredentialPanelContent({
                     });
                 }}
                 aria-label="Copy login ID"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-ui-border bg-ui-surface-subtle px-2 text-[10px] font-bold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg"
+                className={`${workspaceControlClass} shrink-0`}
               >
                 {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-status-success-fg" /> : <Copy className="h-3 w-3" />}
                 <span>{loginIdCopied ? "Copied" : "Copy"}</span>
@@ -200,17 +201,17 @@ function PortalCredentialPanelContent({
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
-              Temporary Password
+              Temporary password
             </span>
             <span className="text-sm font-black text-ui-fg">{result.temporaryPassword}</span>
           </div>
           <button
             type="button"
             onClick={() => void copyCredentials()}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-status-success-bg px-4 text-xs font-black uppercase tracking-[0.12em] text-status-success-fg transition hover:bg-status-success-bg"
+            className={`${workspacePrimaryClass} w-full`}
           >
             {copied ? <BadgeCheck className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? "Copied" : "Copy Login Details"}
+            {copied ? "Copied" : "Copy login details"}
           </button>
         </div>
 
@@ -221,17 +222,17 @@ function PortalCredentialPanelContent({
             setResult(null);
             setCopied(false);
           }}
-          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-status-success-border bg-ui-surface px-4 text-[11px] font-bold uppercase tracking-[0.14em] text-status-success-fg transition hover:bg-status-success-bg"
+          className={`${workspaceControlClass} w-full`}
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Set Another Temporary Password
+          Set another temporary password
         </button>
       </section>
     );
   }
 
   return (
-    <section className="space-y-4 pt-6 border-t border-ui-border">
+    <section className="space-y-4">
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-ui-fg-muted" />
@@ -269,7 +270,7 @@ function PortalCredentialPanelContent({
                   });
               }}
               aria-label="Copy login ID"
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-ui-border bg-ui-surface px-2 text-[10px] font-bold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg"
+              className={`${workspaceControlClass} shrink-0`}
             >
               {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-status-success-fg" /> : <Copy className="h-3 w-3" />}
               <span>{loginIdCopied ? "Copied" : "Copy"}</span>
@@ -331,10 +332,10 @@ function PortalCredentialPanelContent({
                       });
                     });
                 }}
-                className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-status-success-bg px-3 text-xs font-bold text-status-success-fg hover:bg-status-success-bg transition"
+                className={`${workspaceControlClass} w-full`}
               >
                 {inviteCopied ? <BadgeCheck className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {inviteCopied ? "Copied Invite Link" : "Copy Invite Link"}
+                {inviteCopied ? "Invite link copied" : "Copy invite link"}
               </button>
             </div>
           ) : (
@@ -342,7 +343,7 @@ function PortalCredentialPanelContent({
               type="button"
               disabled={isInviting}
               onClick={() => void handleSendParentInvite()}
-              className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-ui-accent px-3 text-xs font-bold text-ui-accent-contrast hover:brightness-95 disabled:opacity-50 transition"
+              className={`${workspacePrimaryClass} w-full`}
             >
               <Link2 className="h-3.5 w-3.5" />
               {isInviting ? "Creating invite…" : "Send / copy portal invite link"}
@@ -373,9 +374,9 @@ function PortalCredentialPanelContent({
         </div>
       ) : (
         <form className="space-y-3" onSubmit={handleSubmit}>
-          <label className="space-y-1.5">
+          <label className="block space-y-1.5">
             <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-ui-fg-muted">
-              Temporary Password
+              Temporary password
             </span>
             <input
               type="password"
@@ -383,23 +384,20 @@ function PortalCredentialPanelContent({
               required
               value={temporaryPassword}
               onChange={(event) => setTemporaryPassword(event.target.value)}
-              className={fieldInputClassName}
+              className={workspaceInputClass}
             />
           </label>
 
           <button
             type="submit"
             disabled={isSubmitting || !account || !["not_provisioned", "provisioned"].includes(account.state)}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-ui-border bg-[color:var(--melo-nav-selected)] hover:bg-[color:var(--melo-nav-selected)] px-4 text-xs font-bold text-ui-accent-fg transition-all disabled:cursor-not-allowed disabled:opacity-50 shadow-xs"
+            className={`${workspacePrimaryClass} w-full`}
           >
-            <KeyRound className="h-3.5 w-3.5 text-ui-accent-fg" />
-            <span>{isSubmitting ? "Updating..." : account?.state === "provisioned" ? "Reset password" : "Provision access"}</span>
+            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isSubmitting ? "Updating…" : account?.state === "provisioned" ? "Reset password" : "Provision access"}</span>
           </button>
         </form>
       )}
     </section>
   );
 }
-
-const fieldInputClassName =
-  "h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-medium text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-border placeholder:text-ui-fg-muted";

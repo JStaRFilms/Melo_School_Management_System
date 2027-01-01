@@ -2,14 +2,8 @@
 
 import { useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AdminSurface } from "@/components/ui/AdminSurface";
+import { workspaceInputClass } from "@school/ui";
 import type { ExtrasSelection, SelectorOption } from "./types";
-import {
-  CalendarDays,
-  Target,
-  Users,
-  User,
-} from "lucide-react";
 
 export function ExtrasSelectionBar({
   selection,
@@ -22,6 +16,7 @@ export function ExtrasSelectionBar({
   isLoadingTerms,
   isLoadingClasses,
   isLoadingStudents,
+  confirmSelectionChange,
 }: {
   selection: ExtrasSelection;
   schoolId: string;
@@ -33,12 +28,14 @@ export function ExtrasSelectionBar({
   isLoadingTerms?: boolean;
   isLoadingClasses?: boolean;
   isLoadingStudents?: boolean;
+  confirmSelectionChange: () => boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const updateSelection = useCallback(
     (key: keyof ExtrasSelection, value: string | null) => {
+      if (!confirmSelectionChange()) return;
       const params = new URLSearchParams(searchParams.toString());
       params.set("schoolId", schoolId);
       if (value) params.set(key, value);
@@ -58,96 +55,62 @@ export function ExtrasSelectionBar({
       const query = params.toString();
       router.replace(query ? `?${query}` : "?", { scroll: false });
     },
-    [router, searchParams, schoolId]
+    [confirmSelectionChange, router, searchParams, schoolId]
   );
 
-  const baseSelectClassName =
-    "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-bold text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60";
-
   return (
-    <AdminSurface intensity="low" className="p-4 space-y-4">
-      <h4 className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-        Selection Context
-      </h4>
-      
-      <div className="grid gap-4">
-        <SelectField 
-          label="Session" 
-          icon={<CalendarDays size={14} />}
-          value={selection.sessionId ?? ""} 
-          onChange={(value) => updateSelection("sessionId", value || null)} 
-          disabled={isLoadingSessions} 
-          className={baseSelectClassName} 
-          placeholder={isLoadingSessions ? "Loading..." : "Select Session"} 
-          options={sessions} 
-        />
-        <SelectField 
-          label="Term" 
-          icon={<Target size={14} />}
-          value={selection.termId ?? ""} 
-          onChange={(value) => updateSelection("termId", value || null)} 
-          disabled={!selection.sessionId || isLoadingTerms} 
-          className={baseSelectClassName} 
-          placeholder={!selection.sessionId ? "Select Session First" : isLoadingTerms ? "Loading..." : "Select Term"} 
-          options={terms} 
-        />
-        <SelectField 
-          label="Class" 
-          icon={<Users size={14} />}
-          value={selection.classId ?? ""} 
-          onChange={(value) => updateSelection("classId", value || null)} 
-          disabled={!selection.termId || isLoadingClasses} 
-          className={baseSelectClassName} 
-          placeholder={!selection.termId ? "Select Term First" : isLoadingClasses ? "Loading..." : "Select Class"} 
-          options={classes} 
-        />
-        <SelectField 
-          label="Student" 
-          icon={<User size={14} />}
-          value={selection.studentId ?? ""} 
-          onChange={(value) => updateSelection("studentId", value || null)} 
-          disabled={!selection.classId || isLoadingStudents} 
-          className={baseSelectClassName} 
-          placeholder={!selection.classId ? "Select Class First" : isLoadingStudents ? "Loading..." : "Select Student"} 
-          options={students} 
-        />
-      </div>
-    </AdminSurface>
+    <fieldset className="grid min-w-0 gap-3 rounded-xl border border-ui-border bg-ui-surface p-3 sm:grid-cols-2 lg:grid-cols-4">
+      <legend className="sr-only">Choose a student for report fields</legend>
+      <SelectField
+        label="Session"
+        value={selection.sessionId}
+        onChange={(value) => updateSelection("sessionId", value || null)}
+        disabled={isLoadingSessions}
+        placeholder={isLoadingSessions ? "Loading sessions…" : "Select a session"}
+        options={sessions}
+      />
+      <SelectField
+        label="Term"
+        value={selection.termId}
+        onChange={(value) => updateSelection("termId", value || null)}
+        disabled={!selection.sessionId || isLoadingTerms}
+        placeholder={!selection.sessionId ? "Choose a session first" : isLoadingTerms ? "Loading terms…" : "Select a term"}
+        options={terms}
+      />
+      <SelectField
+        label="Class"
+        value={selection.classId}
+        onChange={(value) => updateSelection("classId", value || null)}
+        disabled={!selection.termId || isLoadingClasses}
+        placeholder={!selection.termId ? "Choose a term first" : isLoadingClasses ? "Loading classes…" : "Select a class"}
+        options={classes}
+      />
+      <SelectField
+        label="Student"
+        value={selection.studentId}
+        onChange={(value) => updateSelection("studentId", value || null)}
+        disabled={!selection.classId || isLoadingStudents}
+        placeholder={!selection.classId ? "Choose a class first" : isLoadingStudents ? "Loading students…" : "Select a student"}
+        options={students}
+      />
+    </fieldset>
   );
 }
 
-function SelectField({ 
-  label, 
-  icon,
-  value, 
-  onChange, 
-  disabled, 
-  className, 
-  placeholder, 
-  options 
-}: { 
-  label: string; 
-  icon?: React.ReactNode;
-  value: string; 
-  onChange: (value: string) => void; 
-  disabled?: boolean; 
-  className: string; 
-  placeholder: string; 
-  options: SelectorOption[] 
+function SelectField({ label, value, onChange, disabled, placeholder, options }: {
+  label: string;
+  value: string | null;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  placeholder: string;
+  options: SelectorOption[];
 }) {
   return (
-    <label className="block group">
-      <div className="mb-1.5 flex items-center gap-2 px-1">
-        {icon && <span className="text-slate-400 group-focus-within:text-indigo-500 transition-colors">{icon}</span>}
-        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{label}</span>
-      </div>
-      <select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} className={className}>
+    <label className="grid min-w-0 gap-1 text-xs font-bold text-ui-fg">
+      {label}
+      <select value={value ?? ""} onChange={(event) => onChange(event.target.value)} disabled={disabled} className={workspaceInputClass}>
         <option value="">{placeholder}</option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.name}
-          </option>
-        ))}
+        {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
     </label>
   );

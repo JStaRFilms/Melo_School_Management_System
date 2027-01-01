@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import {
   Users,
@@ -50,13 +50,17 @@ export interface DataMigrationWorkbenchProps {
   schoolId: string;
   mode: "school_admin" | "super_admin";
   onSuccess?: () => void;
+  /** Use inside a page with its own heading and show actions in import order. */
+  embedded?: boolean;
 }
 
 export function DataMigrationWorkbench({
   schoolId,
   mode,
   onSuccess,
+  embedded = false,
 }: DataMigrationWorkbenchProps) {
+  const uploadRef = useRef<HTMLDivElement>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"roster" | "household" | "results">("roster");
   const [isUploading, setIsUploading] = useState(false);
@@ -653,10 +657,54 @@ export function DataMigrationWorkbench({
     );
   }
 
+  const activeWorkspace = embedded && activeWorkspaceId ? workspaces.find(workspace => workspace._id === activeWorkspaceId) : undefined;
+  const status = summary?.status ?? activeWorkspace?.status;
+  const confirmStep = status === "ready" || status === "committing" || status === "merged";
+  const currentStep = !activeWorkspaceId ? 0 : status ? (confirmStep ? 2 : 1) : undefined;
+  const uploadCard = <WorkspaceUploadCard onStartIngest={handleStartIngest} isIngesting={isUploading} />;
+  const copyPrompt = (
+    <button
+      type="button"
+      disabled={!promptContext}
+      onClick={handleCopyAiPrompt}
+      title="Copy a prompt that tells an AI how to format your existing documents for this school"
+      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-50"
+    >
+      {promptCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+      <span>{promptCopied ? "Prompt copied" : "Copy migration prompt"}</span>
+    </button>
+  );
+  const newImport = !activeWorkspaceId && (
+    <button
+      type="button"
+      onClick={() => embedded ? uploadRef.current?.focus() : setActiveWorkspaceId(null)}
+      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition-colors"
+    >
+      <Plus className="h-4 w-4" />
+      <span>New Spreadsheet Import</span>
+    </button>
+  );
+  const productAttic = featureSignals && featureSignals.length > 0 && (
+    <button
+      type="button"
+      onClick={() => setIsColumnMappingOpen(true)}
+      className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition-colors shadow-2xs"
+    >
+      <Database className="h-3.5 w-3.5 text-indigo-600" />
+      <span>Product Attic ({featureSignals.length})</span>
+    </button>
+  );
+
   return (
     <div className="flex flex-col h-full min-h-0 min-w-0 w-full bg-slate-50/60 overflow-hidden">
-      {/* Top Header */}
-      <div className="shrink-0 border-b border-slate-200/90 bg-white px-6 py-5 shadow-2xs">
+      {embedded && <ol aria-label="Import steps" className="mb-3 grid divide-y divide-ui-border overflow-hidden rounded-xl border border-ui-border bg-ui-surface text-sm font-bold sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {["Upload files", "Review and approve rows", "Confirm import"].map((step, index) => (
+          <li key={step} aria-current={index === currentStep ? "step" : undefined} className={`flex items-center gap-2 px-3 py-2.5 ${index === currentStep ? "bg-[color:var(--melo-nav-selected)] text-ui-fg" : "text-ui-fg-muted"}`}>
+            <span className="rounded-md bg-ui-surface-subtle px-2 py-1 text-xs tabular-nums text-ui-fg-muted">{index + 1}</span>{step}
+          </li>
+        ))}
+      </ol>}
+      {(!embedded || activeWorkspaceId) && <div data-import-header={embedded || undefined} className="shrink-0 border-b border-slate-200/90 bg-white px-6 py-5 shadow-2xs">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
           <div className="flex items-center gap-3">
             {activeWorkspaceId && (
@@ -664,13 +712,14 @@ export function DataMigrationWorkbench({
                 type="button"
                 onClick={() => { setActiveWorkspaceId(null); setCommitProgress(null); }}
                 disabled={isMerging || isUploading || isApproving || isReopening}
-                className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-                title="Back to workspace list"
+                className={`rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors${embedded ? " inline-flex shrink-0 items-center gap-1.5 text-xs font-bold" : ""}`}
+                title={embedded ? undefined : "Back to workspace list"}
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft className="h-4 w-4" aria-hidden={embedded || undefined} />
+                {embedded && "Back to imports"}
               </button>
             )}
-            <div>
+            {embedded ? <h2 className="min-w-0 text-xl font-extrabold text-ui-fg">{summary?.name ?? activeWorkspace?.name ?? "Import review"}</h2> : <div>
               <h1 className="text-xl font-extrabold text-slate-900 leading-tight flex items-center gap-2">
                 <FileSpreadsheet className="h-5 w-5 text-indigo-600" />
                 {summary?.name || "School Data Migration Engine"}
@@ -680,47 +729,19 @@ export function DataMigrationWorkbench({
                   ? `Staging Workspace • Mode: ${mode === "super_admin" ? "Platform Super Admin" : "School Admin"}`
                   : "Stage and review private school records before committing to the school database."}
               </p>
-            </div>
+            </div>}
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              disabled={!promptContext}
-              onClick={handleCopyAiPrompt}
-              title="Copy a prompt that tells an AI how to format your existing documents for this school"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-50"
-            >
-              {promptCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{promptCopied ? "Prompt copied" : "Copy migration prompt"}</span>
-            </button>
-            {featureSignals && featureSignals.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setIsColumnMappingOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition-colors shadow-2xs"
-              >
-                <Database className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Product Attic ({featureSignals.length})</span>
-              </button>
-            )}
-
-            {!activeWorkspaceId && (
-              <button
-                type="button"
-                onClick={() => setActiveWorkspaceId(null)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>New Spreadsheet Import</span>
-              </button>
-            )}
+            {!embedded && copyPrompt}
+            {productAttic}
+            {!embedded && newImport}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      <div data-import-body={embedded || undefined} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
         <p role="status" className="mx-auto max-w-7xl px-6 pt-4 text-sm text-slate-600">
           AI interpretation unavailable: no reviewed provider is connected. Column parsing and duplicate scores are deterministic, not AI output.
           Institutional email approval is separate; this workbench does not provision mailboxes.
@@ -734,7 +755,10 @@ export function DataMigrationWorkbench({
         <div className="mx-auto max-w-7xl px-6 py-6 pb-24 space-y-6">
           {!activeWorkspaceId ? (
             <div className="space-y-8">
-              <WorkspaceUploadCard onStartIngest={handleStartIngest} isIngesting={isUploading} />
+              {embedded ? <section aria-label="Upload files" className="space-y-3">
+                <div className="flex flex-wrap gap-2.5">{copyPrompt}{productAttic}{newImport}</div>
+                <div ref={uploadRef} tabIndex={-1}>{uploadCard}</div>
+              </section> : uploadCard}
 
               {workspaces.length > 0 && (
                 <div className="space-y-3">
@@ -831,7 +855,7 @@ export function DataMigrationWorkbench({
                 </div>
               )}
               {/* Tabs Selector */}
-              <div className="flex border-b border-slate-200 gap-6">
+              <div className={`flex border-b border-slate-200 ${embedded ? "flex-wrap gap-x-6 gap-y-2" : "gap-6"}`}>
                 <button
                   type="button"
                   onClick={() => setActiveTab("roster")}
@@ -910,7 +934,14 @@ export function DataMigrationWorkbench({
 
       {/* Pinned Bottom Bar */}
       {activeWorkspaceId && summary && summary.status !== "merged" && (
-        <div className="shrink-0">
+        <div className="shrink-0" role={embedded ? "region" : undefined}
+          aria-label={embedded ? (confirmStep ? "Confirm import" : "Approve reviewed rows") : undefined}>
+          {embedded && <div className="mx-auto max-w-7xl px-6 pb-3">
+            <h2 className="text-sm font-bold">{confirmStep ? "Confirm import" : "Approve reviewed rows"}</h2>
+            <p className="text-xs text-ui-fg-muted">{confirmStep
+              ? "Commit the approved plan to add or update school records."
+              : "Review every row before approving the plan. Approval does not change school records."}</p>
+          </div>}
           <StagingActionBar
             status={summary.status}
             totalRecords={summary.totalRecords}

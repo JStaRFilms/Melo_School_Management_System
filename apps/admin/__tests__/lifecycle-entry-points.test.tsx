@@ -7,7 +7,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), action: vi.fn(), mutation: vi.fn(), prepare: vi.fn(), mobile: false, canManagePermissions: false, paginated: vi.fn(), succeeded: vi.fn(), failed: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "operator" } }, workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["enrollment.intakes.manage", "staff.list.view", "staff.onboard", "staff.account.suspend"] } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "operator" } }, workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["enrollment.intakes.manage", "staff.list.view", "staff.onboard", "staff.account.suspend", ...(mocks.canManagePermissions ? ["staff.permissions.manage"] : [])] } }) }));
 vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mocks.mobile }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "operator" }) }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({ status: "saved", retrySave: vi.fn(), handleDiscardDraft: vi.fn(), prepareSubmission: mocks.prepare, submissionSucceeded: mocks.succeeded, submissionFailed: mocks.failed }) }));
@@ -39,27 +39,31 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.mobile = false; mocks.can
 
 it("opens an inactive student profile with no setup context and retains it after filter change", async () => {
   render(<StudentEditorPage />);
-  fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
+  fireEvent.change(await screen.findByLabelText("Enrollment status"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
-  fireEvent.click(await screen.findByRole("button", { name: "Enrollment history" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Enrollment history" }));
+  expect(screen.getByRole("tab", { name: "Enrollment history" })).toHaveAttribute("aria-selected", "true");
   await screen.findByRole("heading", { name: "Enrollment: Withdrawn" });
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Enrollment filter"), { target: { value: "suspended" } });
+  fireEvent.change(screen.getByLabelText("Enrollment status"), { target: { value: "suspended" } });
   expect(screen.getByRole("heading", { name: "Enrollment: Withdrawn" })).toBeInTheDocument();
   expect(mocks.query.mock.calls.filter(([name]) => name.endsWith(":getClassStudentSubjectMatrix")).every(([, args]) => args === "skip")).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Placement" }));
-  expect(screen.getByLabelText("Active Class")).toBeDisabled();
+  fireEvent.click(screen.getByRole("tab", { name: "Placement" }));
+  expect(screen.getByLabelText("Active class")).toBeDisabled();
 });
 
 it("keeps the dedicated editor available on phones without offering subject writes for inactive students", async () => {
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  mocks.mobile = true;
   render(<StudentEditorPage />);
-  fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
+  fireEvent.change(await screen.findByLabelText("Enrollment status"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
   expect(await screen.findByRole("heading", { name: "Ada Student" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Enrollment history" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Enrollment history" }));
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Back to Students" })).toHaveAttribute("href", expect.stringContaining("studentId=student"));
+  expect(screen.queryByRole("link", { name: "Back to students" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Back to directory" }));
+  expect(await screen.findByRole("button", { name: /Ada Student.*001/i })).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Back to students" })).toHaveAttribute("href", expect.not.stringContaining("studentId"));
   expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
   expect(mocks.mutation).not.toHaveBeenCalled();
 });
@@ -78,7 +82,7 @@ it.each([true, false])("creates generic staff and offers permission review only 
   expect(mocks.prepare).toHaveBeenCalledOnce();
   expect(mocks.action).toHaveBeenCalledWith("functions/academic/academicSetup:createStaff", expect.objectContaining({ name: "Generic Staff", firstName: "Generic", lastName: "Staff", draftId: "draft", expectedDraftRevision: 7, joiningDay: "2026-01-10", origin: window.location.origin }));
   expect(mocks.succeeded).toHaveBeenCalledOnce();
-  expect(mocks.query).toHaveBeenCalledWith("functions/academic/rbac:hasViewerCapability", { schoolId: "school", capability: "staff.permissions.manage" });
+  expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/rbac:hasViewerCapability", expect.anything());
   if (allowed) {
     expect(screen.getByRole("link", { name: linkName })).toHaveAttribute("href", "/admin/permissions?membershipId=branch-member");
   } else {

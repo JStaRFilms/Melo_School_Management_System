@@ -8,6 +8,7 @@ import { admissionsDecisionStateValidator, documentAccessResultValidator, docume
 import {
   admissionsError,
   documentStateAllowsAccess,
+  freshAuthenticationExpiry,
   hasFreshAuthentication,
   issueDocumentAccessGrant,
   normalizeRequiredText,
@@ -16,8 +17,9 @@ import {
   requireAdmissionsStaff,
   sha256Hex,
 } from "./shared";
+import { expireRevealRef } from "./refs";
 import { getCurrentRetentionPolicy } from "./retention";
-import { conditionMatches, isSensitiveDataClass, isSensitiveDocumentClass, validateAnswerForField } from "./validation";
+import { conditionMatches, parseCondition, isSensitiveDataClass, isSensitiveDocumentClass, validateAnswerForField } from "./validation";
 
 type DecisionWorkflowState = "in_evaluation" | "ready_for_decision" | "waitlisted" | "accepted" | "rejected";
 
@@ -31,6 +33,10 @@ const immutableProfileValidator = v.object({
   nationality: v.union(v.string(), v.null()),
   countryOfBirth: v.union(v.string(), v.null()),
   address: v.union(v.string(), v.null()),
+  previousSchool: v.union(v.string(), v.null()),
+  lastClass: v.union(v.string(), v.null()),
+  emergencyContactName: v.union(v.string(), v.null()),
+  emergencyContactPhone: v.union(v.string(), v.null()),
 });
 
 const immutableContactValidator = v.object({
@@ -128,6 +134,10 @@ async function loadImmutableDetail(ctx: QueryCtx | MutationCtx, schoolId: Id<"sc
     nationality: optionalSnapshotString(profileValue.nationality),
     countryOfBirth: optionalSnapshotString(profileValue.countryOfBirth),
     address: optionalSnapshotString(profileValue.address),
+    previousSchool: optionalSnapshotString(profileValue.previousSchool),
+    lastClass: optionalSnapshotString(profileValue.lastClass),
+    emergencyContactName: optionalSnapshotString(profileValue.emergencyContactName),
+    emergencyContactPhone: optionalSnapshotString(profileValue.emergencyContactPhone),
   };
   const profileParts = normalizeStructuredPersonName(profile);
   profile.firstName = profileParts.firstName ?? profile.firstName;
@@ -204,18 +214,91 @@ export const resolveApplicationByPublicId = query({
   },
 });
 
+function signedAnswers(fields: Doc<"admissionsFormFields">[], items: Doc<"admissionsSubmissionSnapshotItems">[]) {
+  const answers = new Map<string, unknown>();
+  for (const item of items) {
+    if (item.kind !== "answer" || !item.itemKey.startsWith("answer:")) continue;
+    const fieldKey = item.itemKey.slice("answer:".length);
+    const field = fields.find((candidate) => candidate.fieldKey === fieldKey && candidate.status === "active");
+    if (field) answers.set(fieldKey, validateAnswerForField(field, item.valueType, item.serializedValue));
+  }
+  return answers;
+}
+
+function privateConditionChecker(fields: Doc<"admissionsFormFields">[], items: Doc<"admissionsSubmissionSnapshotItems">[]) {
+  const privateKeys = new Set(fields.filter(field => isSensitiveDataClass(field.dataClass)).map(field => field.fieldKey));
+  for (const item of items) {
+    if (item.kind === "answer" && isSensitiveDataClass(item.dataClass)) privateKeys.add(item.itemKey.slice("answer:".length));
+  }
+  const controllers = new Map(fields.map(field => [field.fieldKey, field.requiredMode === "conditional" ? parseCondition(field.conditionalRuleJson)?.fieldKey : undefined]));
+  return (rule: string | undefined) => {
+    const seen = new Set<string>();
+    let key = parseCondition(rule)?.fieldKey;
+    while (key) {
+      if (privateKeys.has(key) || seen.has(key) || !controllers.has(key)) return true;
+      seen.add(key);
+      key = controllers.get(key);
+    }
+    return false;
+  };
+}
+
+async function validReveal(ctx: QueryCtx, application: Doc<"admissionsApplications">, userId: Id<"users">, id: Id<"admissionsAuditEvents">) {
+  // Reading this lease makes scheduled deletion invalidate open Convex subscriptions.
+  const lease = await ctx.db.query("admissionsRevealLeases").withIndex("by_audit", q => q.eq("auditId", id)).unique();
+  if (!lease || lease.schoolId !== application.schoolId || lease.expiresAt <= Date.now() ||
+      lease.expiresAt !== await freshAuthenticationExpiry(ctx)) return false;
+  const audit = await ctx.db.get(id);
+  return audit?.schoolId === application.schoolId && audit.actorUserId === userId && audit.applicationId === application._id &&
+    audit.action === "application.reveal_sensitive" && audit.outcome === "success" && Boolean(audit.metadataJson &&
+    parseSnapshotObject(audit.metadataJson, "Reveal audit").revision === application.currentRevision);
+}
+
+// Staff can only reopen items that applied to this signed revision, not a mutable draft.
+async function correctionOptions(ctx: QueryCtx, application: Doc<"admissionsApplications">, revealed = false) {
+  const snapshotId = application.latestSnapshotId;
+  const [fields, requirements] = await Promise.all([
+    ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(101),
+    ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", q => q.eq("formVersionId", application.formVersionId)).take(31),
+  ]);
+  let signedItems: Doc<"admissionsSubmissionSnapshotItems">[] = [];
+  if (snapshotId && [...fields, ...requirements].some(item => item.requiredMode === "conditional")) {
+    const [snapshot, items] = await Promise.all([
+      ctx.db.get(snapshotId),
+      ctx.db.query("admissionsSubmissionSnapshotItems").withIndex("by_snapshot_and_item_key", q => q.eq("snapshotId", snapshotId)).take(204),
+    ]);
+    if (!snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== application.schoolId || items.length > 203) {
+      throw new ConvexError("Application correction evidence is unavailable");
+    }
+    signedItems = items;
+  }
+  const answers = signedAnswers(fields, signedItems);
+  const isPrivate = privateConditionChecker(fields, signedItems);
+  function applicable(rule: string | undefined) {
+    return snapshotId && (revealed || !isPrivate(rule)) && conditionMatches(rule, answers);
+  }
+  const questions = fields
+    .filter(field => field.status === "active" && (field.requiredMode !== "conditional" || applicable(field.conditionalRuleJson)))
+    .map(({ fieldKey, label }) => ({ fieldKey, label }));
+  return {
+    questions,
+    fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...questions.map(field => field.fieldKey)],
+    requirements: requirements
+      .filter(item => item.schoolId === application.schoolId && (item.requiredMode !== "conditional" || applicable(item.conditionJson)))
+      .map(item => ({ requirementId: item._id, label: item.label })),
+  };
+}
+
+const workflowValidator = v.object({ fieldKeys: v.array(v.string()), questions: v.array(v.object({ fieldKey: v.string(), label: v.string() })), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) });
+
 export const getApplicationWorkflow = query({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
-  returns: v.object({ fieldKeys: v.array(v.string()), requirements: v.array(v.object({ requirementId: v.id("admissionsDocumentRequirements"), label: v.string() })) }),
+  returns: workflowValidator,
   handler: async (ctx, args) => {
     await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic"]);
     const application = await ctx.db.get(args.applicationId);
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
-    const [fields, requirements] = await Promise.all([
-      ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(101),
-      ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(31),
-    ]);
-    return { fieldKeys: ["profile", "primaryContact", "requestedEntryLabel", ...fields.filter((field) => field.status === "active").map((field) => field.fieldKey)], requirements: requirements.map((requirement) => ({ requirementId: requirement._id, label: requirement.label })) };
+    return correctionOptions(ctx, application);
   },
 });
 
@@ -271,16 +354,28 @@ export const getApplicationDetail = query({
   },
 });
 
+export const expireReveal = internalMutation({
+  args: { leaseId: v.id("admissionsRevealLeases") },
+  returns: v.null(),
+  handler: async (ctx, { leaseId }) => {
+    if (await ctx.db.get(leaseId)) await ctx.db.delete(leaseId);
+    return null;
+  },
+});
+
 export const revealSensitiveApplicationDetail = mutation({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), reason: v.string() },
-  returns: v.object({ context: detailContextValidator, answers: v.array(immutableAnswerValidator), documents: v.array(documentMetadataValidator) }),
+  returns: v.object({ context: detailContextValidator, workflow: workflowValidator, revealAuditId: v.id("admissionsAuditEvents"), answers: v.array(immutableAnswerValidator), documents: v.array(documentMetadataValidator) }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
-    if (!await hasFreshAuthentication(ctx)) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to reveal sensitive application details");
+    const expiresAt = await freshAuthenticationExpiry(ctx);
+    if (expiresAt === null) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to reveal sensitive application details");
     const reason = normalizeRequiredText(args.reason, "Sensitive reveal reason", 120);
     const detail = await loadImmutableDetail(ctx, args.schoolId, args.applicationId);
-    await recordAdmissionsAudit(ctx, { schoolId: args.schoolId, actorKind: "staff", actorUserId: actor.userId, action: "application.reveal_sensitive", entityType: "admissionsApplication", entityId: args.applicationId, applicationId: args.applicationId, reasonCode: reason, metadata: { revision: detail.context.currentRevision, answerCount: detail.sensitiveAnswers.length, documentCount: detail.sensitiveDocuments.length } });
-    return { context: detail.context, answers: detail.sensitiveAnswers, documents: detail.sensitiveDocuments };
+    const revealAuditId = await recordAdmissionsAudit(ctx, { schoolId: args.schoolId, actorKind: "staff", actorUserId: actor.userId, action: "application.reveal_sensitive", entityType: "admissionsApplication", entityId: args.applicationId, applicationId: args.applicationId, reasonCode: reason, metadata: { revision: detail.context.currentRevision, answerCount: detail.sensitiveAnswers.length, documentCount: detail.sensitiveDocuments.length } });
+    const leaseId = await ctx.db.insert("admissionsRevealLeases", { schoolId: args.schoolId, auditId: revealAuditId, expiresAt });
+    await ctx.scheduler.runAt(expiresAt, expireRevealRef, { leaseId });
+    return { context: detail.context, workflow: await correctionOptions(ctx, detail.application, true), revealAuditId, answers: detail.sensitiveAnswers, documents: detail.sensitiveDocuments };
   },
 });
 
@@ -341,7 +436,7 @@ async function appendDecision(ctx: MutationCtx, args: {
   return { decisionId, version, now, previous };
 }
 
-async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application: Doc<"admissionsApplications">) {
+async function computeDecisionReadiness(ctx: QueryCtx, application: Doc<"admissionsApplications">, revealAuditId?: Id<"admissionsAuditEvents">) {
   if (!application.latestSnapshotId) return { ready: false, acceptanceReady: false, blockers: ["CURRENT_SNAPSHOT_UNAVAILABLE"] };
   const snapshotId = application.latestSnapshotId;
   const [snapshot, fields, requirements, documents, items, entrance, interview] = await Promise.all([
@@ -356,15 +451,17 @@ async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application
   if (!snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== application.schoolId || fields.length > 100 || requirements.length > 30 || documents.length > 100 || items.length > 203) {
     return { ready: false, acceptanceReady: false, blockers: ["READINESS_EVIDENCE_UNAVAILABLE"] };
   }
+  // Even the ready flags disclose whether a private requirement applied.
+  const isPrivate = privateConditionChecker(fields, items);
+  if (requirements.some(item => item.requiredMode === "conditional" && isPrivate(item.conditionJson))) {
+    const hidden = { ready: false, acceptanceReady: false, blockers: ["SENSITIVE_REVIEW_REQUIRED"] };
+    if (!revealAuditId) return hidden;
+    const reviewer = await requireAdmissionsStaff(ctx, application.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
+    if (!await validReveal(ctx, application, reviewer.userId, revealAuditId)) return hidden;
+  }
   const blockers: string[] = [];
   if (application.financialHoldAt !== undefined) blockers.push("FINANCIAL_HOLD");
-  const answers = new Map<string, unknown>();
-  for (const item of items) {
-    if (item.kind !== "answer" || !item.itemKey.startsWith("answer:")) continue;
-    const fieldKey = item.itemKey.slice("answer:".length);
-    const field = fields.find((candidate) => candidate.fieldKey === fieldKey && candidate.status === "active");
-    if (field) answers.set(fieldKey, validateAnswerForField(field, item.valueType, item.serializedValue));
-  }
+  const answers = signedAnswers(fields, items);
   const manifestKeys = new Set<string>();
   for (const item of items) {
     if (item.kind !== "document_manifest") continue;
@@ -389,7 +486,7 @@ async function computeDecisionReadiness(ctx: QueryCtx | MutationCtx, application
 }
 
 export const getLatestReviewState = query({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), evaluationLimit: v.optional(v.number()) },
+  args: { revealAuditId: v.optional(v.id("admissionsAuditEvents")), schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), evaluationLimit: v.optional(v.number()) },
   returns: v.object({
     decision: v.union(v.null(), v.object({ decisionId: v.id("admissionsDecisions"), snapshotId: v.union(v.id("admissionsSubmissionSnapshots"), v.null()), version: v.number(), state: admissionsDecisionStateValidator, reasonCode: v.union(v.string(), v.null()), guardianMessage: v.union(v.string(), v.null()), decidedAt: v.number() })),
     evaluations: v.array(v.object({ evaluationId: v.id("admissionsEvaluations"), type: v.union(v.literal("entrance_assessment"), v.literal("interview")), state: v.union(v.literal("scheduled"), v.literal("completed"), v.literal("cancelled")), scheduledAt: v.union(v.number(), v.null()), completedAt: v.union(v.number(), v.null()), resultCode: v.union(v.string(), v.null()), score: v.union(v.number(), v.null()), version: v.number() })),
@@ -404,7 +501,7 @@ export const getLatestReviewState = query({
       latestDecision(ctx, application._id),
       ctx.db.query("admissionsEvaluations").withIndex("by_application_and_type_and_version", (q) => q.eq("applicationId", application._id).eq("type", "entrance_assessment")).order("desc").take(limit),
       ctx.db.query("admissionsEvaluations").withIndex("by_application_and_type_and_version", (q) => q.eq("applicationId", application._id).eq("type", "interview")).order("desc").take(limit),
-      computeDecisionReadiness(ctx, application),
+      computeDecisionReadiness(ctx, application, args.revealAuditId),
     ]);
     const evaluations = [...entranceEvaluations, ...interviewEvaluations].sort((a, b) => b._creationTime - a._creationTime).slice(0, limit);
     return {
@@ -479,7 +576,7 @@ export const recordEvaluation = mutation({
 });
 
 export const markReadyForDecision = mutation({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
+  args: { revealAuditId: v.optional(v.id("admissionsAuditEvents")), schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
   returns: v.object({ decisionId: v.id("admissionsDecisions"), version: v.number() }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.documents.review"]);
@@ -487,7 +584,7 @@ export const markReadyForDecision = mutation({
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
     const current = application.currentDecisionId ? await ctx.db.get(application.currentDecisionId) : null;
     if (application.state !== "under_review" || !application.latestSnapshotId || !current || current.state !== "in_evaluation" || (current.snapshotId !== undefined && current.snapshotId !== application.latestSnapshotId)) throw new ConvexError("Application is not in evaluation for its current snapshot");
-    const readiness = await computeDecisionReadiness(ctx, application);
+    const readiness = await computeDecisionReadiness(ctx, application, args.revealAuditId);
     if (!readiness.ready) throw new ConvexError(`Application is not ready for a decision: ${readiness.blockers.join(", ")}`);
     const appended = await appendDecision(ctx, { schoolId: args.schoolId, applicationId: application._id, snapshotId: application.latestSnapshotId, state: "ready_for_decision", actorUserId: actor.userId });
     await ctx.db.patch(application._id, { currentDecisionId: appended.decisionId, updatedAt: appended.now });
@@ -547,7 +644,7 @@ export const assignReview = mutation({
 });
 
 export const requestChanges = mutation({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), fieldKeys: v.array(v.string()), requirementIds: v.array(v.id("admissionsDocumentRequirements")), reasonCode: v.string(), guardianMessage: v.string() },
+  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), revealAuditId: v.optional(v.id("admissionsAuditEvents")), fieldKeys: v.array(v.string()), requirementIds: v.array(v.id("admissionsDocumentRequirements")), reasonCode: v.string(), guardianMessage: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.documents.review"]);
@@ -555,11 +652,16 @@ export const requestChanges = mutation({
     if (!application || application.schoolId !== args.schoolId) admissionsError("NOT_FOUND_OR_DENIED", "Application not found");
     if (application.state !== "submitted" && application.state !== "under_review") throw new ConvexError("Changes can be requested only during submitted review");
     if ((!args.fieldKeys.length && !args.requirementIds.length) || args.fieldKeys.length > 100 || args.requirementIds.length > 30) throw new ConvexError("Correction request must identify bounded fields or requirements");
-    const requirements = await Promise.all(args.requirementIds.map((id) => ctx.db.get(id)));
-    if (requirements.some((item) => !item || item.schoolId !== args.schoolId || item.formVersionId !== application.formVersionId)) throw new ConvexError("Correction requirement does not match the application form");
-    const fields = await ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", application.formVersionId)).take(101);
-    const validKeys = new Set(["profile", "primaryContact", "requestedEntryLabel", ...fields.map((field) => field.fieldKey)]);
-    if (args.fieldKeys.some((key) => !validKeys.has(key))) throw new ConvexError("Correction field does not match the application form");
+    if (args.revealAuditId) {
+      await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic", "enrollment.applications.view_sensitive"]);
+      if (!await hasFreshAuthentication(ctx)) admissionsError("FRESH_AUTH_REQUIRED", "Fresh authentication is required to review sensitive corrections");
+      if (!await validReveal(ctx, application, actor.userId, args.revealAuditId)) {
+        admissionsError("NOT_FOUND_OR_DENIED", "Reveal sensitive details for this revision first");
+      }
+    }
+    const options = await correctionOptions(ctx, application, Boolean(args.revealAuditId));
+    if (args.requirementIds.some(id => !options.requirements.some(item => item.requirementId === id))) throw new ConvexError("Correction requirement does not match the application form");
+    if (args.fieldKeys.some(key => !options.fieldKeys.includes(key))) throw new ConvexError("Correction field does not match the application form");
     const now = Date.now();
     await ctx.db.insert("admissionsReviewEvents", { schoolId: args.schoolId, applicationId: application._id, ...(application.latestSnapshotId ? { snapshotId: application.latestSnapshotId } : {}), actorUserId: actor.userId, eventType: "changes_requested", visibility: "guardian", reasonCode: normalizeRequiredText(args.reasonCode, "Reason code", 100), message: normalizeRequiredText(args.guardianMessage, "Guardian message", 1000), metadataJson: JSON.stringify({ fieldKeys: [...new Set(args.fieldKeys)], requirementIds: [...new Set(args.requirementIds.map(String))] }), createdAt: now });
     await ctx.db.patch(application._id, { state: "changes_requested", updatedAt: now });
@@ -667,7 +769,7 @@ export const consumeDocumentAccessGrant = internalMutation({
 });
 
 export const recordDecision = mutation({
-  args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), state: v.union(v.literal("waitlisted"), v.literal("accepted"), v.literal("rejected")), reasonCode: v.string(), guardianMessage: v.string(), rationale: v.optional(v.string()) },
+  args: { revealAuditId: v.optional(v.id("admissionsAuditEvents")), schoolId: v.id("schools"), applicationId: v.id("admissionsApplications"), state: v.union(v.literal("waitlisted"), v.literal("accepted"), v.literal("rejected")), reasonCode: v.string(), guardianMessage: v.string(), rationale: v.optional(v.string()) },
   returns: v.object({ decisionId: v.id("admissionsDecisions"), version: v.number(), replayed: v.boolean() }),
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.decisions.record"]);
@@ -684,7 +786,7 @@ export const recordDecision = mutation({
       ? args.state === "waitlisted" || args.state === "accepted" || args.state === "rejected"
       : current?.state === "waitlisted" && (args.state === "accepted" || args.state === "rejected");
     if (!current || application.state !== expectedApplicationState || !legal || (current.snapshotId !== undefined && current.snapshotId !== application.latestSnapshotId)) throw new ConvexError("Decision transition is not allowed for the current snapshot");
-    const readiness = await computeDecisionReadiness(ctx, application);
+    const readiness = await computeDecisionReadiness(ctx, application, args.revealAuditId);
     if (!readiness.ready) throw new ConvexError(`Application is not ready for a decision: ${readiness.blockers.join(", ")}`);
     if (args.state === "accepted" && !readiness.acceptanceReady) throw new ConvexError("Required documents must be accepted before an acceptance decision");
     const appended = await appendDecision(ctx, { schoolId: args.schoolId, applicationId: application._id, snapshotId: application.latestSnapshotId, state: args.state, actorUserId: actor.userId, reasonCode, guardianMessage, rationale: args.rationale });

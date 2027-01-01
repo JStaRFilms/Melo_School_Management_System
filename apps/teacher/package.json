@@ -10,7 +10,8 @@
     "start": "node ../../scripts/infisical-dev.mjs teacher start --port 3101",
     "start:local": "next start --port 3101",
     "lint": "pnpm -C ../.. exec eslint apps/teacher",
-    "typecheck": "tsc --noEmit",
+    "typegen": "next typegen",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },

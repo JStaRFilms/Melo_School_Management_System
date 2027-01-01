@@ -1,19 +1,26 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { render } from "./render-with-privacy";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
 import CommercialPage from "../app/commercial/page";
 import { IssueInvoiceDialog } from "../app/commercial/CommercialRecordForms";
 import { UsageCosts } from "../app/commercial/UsageCosts";
+import { UsageWorkspace } from "../app/commercial/UsageWorkspace";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), paginated: vi.fn(), issue: vi.fn(), toast: vi.fn(), loadSchools: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), paginated: vi.fn(), issue: vi.fn(), entitlementWrite: vi.fn(), toast: vi.fn(), loadSchools: vi.fn() }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isPlatformAdmin: true }) }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 vi.mock("@school/shared/toast", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/toast")>(), appToast: { success: mocks.toast } }));
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">, args: unknown) => args === "skip" ? undefined : mocks.query(getFunctionName(fn).split(":")[1], args),
   usePaginatedQuery: (fn: FunctionReference<"query">, args: unknown) => mocks.paginated(getFunctionName(fn).split(":")[1], args),
-  useMutation: (fn: FunctionReference<"mutation">) => getFunctionName(fn).endsWith(":issueSubscriptionInvoice") ? mocks.issue : vi.fn(),
+  useMutation: (fn: FunctionReference<"mutation">) => {
+    const name = getFunctionName(fn);
+    if (name.endsWith(":issueSubscriptionInvoice")) return mocks.issue;
+    if (name.includes("/usageEntitlements:")) return (args: unknown) => mocks.entitlementWrite(name.split(":")[1], args);
+    return vi.fn();
+  },
 }));
 
 const schoolId = "school-1" as Id<"schools">;
@@ -46,7 +53,7 @@ it("exposes the three workspaces before selecting a school and searches only loa
   fireEvent.click(dialog.getByRole("button", { name: "Load more schools" }));
   expect(mocks.loadSchools).toHaveBeenCalledWith(25);
   fireEvent.change(search, { target: { value: "juniper" } });
-  const result = dialog.getByRole("button", { name: /Juniper Steps/ });
+  const result = dialog.getByRole("button", { name: "Select school", description: "Juniper Steps" });
   result.focus();
   fireEvent.click(result);
   expect(chooser).not.toBeInTheDocument();
@@ -82,7 +89,7 @@ it("moves focus from the disappearing recent-school row to the selected school",
     { schoolId, schoolName: "Juniper Steps", periodLabel: "Term 1", activeMode: "live", routingMode: "mode_b_split", netBalanceOwedKobo: 0 },
   ] } : undefined);
   render(<CommercialPage />);
-  const row = screen.getByRole("button", { name: /Juniper Steps.*Term 1/ });
+  const row = screen.getByRole("button", { name: "Open school balance", description: /Juniper Steps.*Term 1/ });
   row.focus();
   expect(row).toHaveFocus();
   fireEvent.click(row);
@@ -128,4 +135,92 @@ it("distinguishes no recorded costs from reported costs in the original currenci
   fireEvent.click(screen.getByText(/view usage record/i));
   expect(screen.getByText(/input tokens: 40/i)).toHaveTextContent(/output tokens: unknown/i);
   expect(screen.getByText(/older cost records are not shown/i)).toBeVisible();
+});
+
+it("opens one allowance task at a time without writing and keeps an in-flight decision visible", async () => {
+  const endAt = Date.UTC(2026, 11, 1);
+  mocks.query.mockImplementation((name: string) => {
+    if (name === "getPlatformEntitlementWorkspace") return {
+      versions: [], cycles: [],
+      closingCycle: { _id: "cycle-1", code: "starter", endAt, meters: [{ meterType: "storage_bytes", allocatedUnits: 1_048_576, consumedUnits: 10, reservedUnits: 1 }] },
+      requests: [{ _id: "request-1", cycleId: "cycle-1", units: 120, meterType: "ocr_pages", requestedAt: endAt, reason: "Review 120 pages already received" }],
+    };
+    if (name === "getCommercialWorkspace") return { contracts: [] };
+    if (name === "getUsageWorkspace") return { cycle: null };
+  });
+  let finish: (value: null) => void = () => {};
+  mocks.entitlementWrite.mockReturnValue(new Promise<null>(resolve => { finish = resolve; }));
+  render(<UsageWorkspace schoolId={schoolId} />);
+  expect(screen.getByText(/1 pending allowance request/i)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Limits and cycles" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Limits and cycles" }));
+  expect(within(dialog.getByRole("list")).getAllByRole("button").map(button => button.textContent)).toEqual([
+    expect.stringContaining("Publish a limits version"),
+    expect.stringContaining("Start a usage cycle"),
+    expect.stringContaining("Close reviewed cycle"),
+    expect.stringContaining("Record an approved top-up"),
+    expect.stringContaining("Decide allowance exceptions"),
+    expect.stringContaining("Create a group pool"),
+  ]);
+  fireEvent.click(dialog.getByRole("button", { name: "Create a group pool" }));
+  expect(dialog.getByRole("spinbutton", { name: "Total units in selected allowance" })).toBeVisible();
+  expect(within(dialog.getByRole("combobox", { name: "Allowance" })).getAllByRole("option").map(option => option.textContent)).toEqual(["AI tokens", "OCR pages", "Storage bytes"]);
+  expect(dialog.getByRole("textbox", { name: "Type CONFIRM" })).toBeVisible();
+  expect(dialog.queryByRole("textbox", { name: "Type CLOSE" })).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Back to tasks" }));
+
+  fireEvent.click(dialog.getByRole("button", { name: "Publish a limits version" }));
+  expect(dialog.getByRole("spinbutton", { name: "Maximum file size (bytes)" })).toBeVisible();
+  const publish = dialog.getByRole("button", { name: "Publish a limits version" });
+  expect(publish).toBeDisabled();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CONFIRM" }), { target: { value: "CLOSE" } });
+  expect(publish).toBeDisabled();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CONFIRM" }), { target: { value: "CONFIRM" } });
+  expect(publish).toBeEnabled();
+  fireEvent.click(dialog.getByRole("button", { name: "Back to tasks" }));
+
+  const closeTask = dialog.getByRole("button", { name: "Close reviewed cycle" });
+  fireEvent.click(closeTask);
+  expect(dialog.getByRole("heading", { name: "Close reviewed cycle" })).toHaveFocus();
+  expect(dialog.getByText(/1,048,576 allocated/)).toBeVisible();
+  expect(dialog.getByRole("textbox", { name: "Type CLOSE" })).toBeVisible();
+  expect(dialog.queryByRole("textbox", { name: "Type CONFIRM" })).not.toBeInTheDocument();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CLOSE" }), { target: { value: "CLOSE" } });
+  expect(dialog.getByRole("button", { name: "Close reviewed cycle" })).toBeDisabled();
+  fireEvent.click(dialog.getByRole("button", { name: "Back to tasks" }));
+  expect(closeTask).toHaveFocus();
+  fireEvent.click(dialog.getByRole("button", { name: "Decide allowance exceptions" }));
+  expect(dialog.getByText(/Review 120 pages already received/)).toBeVisible();
+  expect(mocks.entitlementWrite).not.toHaveBeenCalled();
+
+  expect(dialog.getByRole("combobox", { name: "Decision" })).toHaveValue("");
+  fireEvent.change(dialog.getByRole("combobox", { name: "Decision" }), { target: { value: "declined" } });
+  fireEvent.change(dialog.getByRole("textbox", { name: "Decision reason" }), { target: { value: "Covered by the current allowance" } });
+  fireEvent.change(dialog.getByRole("textbox", { name: "Type CONFIRM" }), { target: { value: "CONFIRM" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Decide request for 120 OCR pages" }));
+  expect(mocks.entitlementWrite.mock.calls).toEqual([["decideUsageException", {
+    schoolId, requestId: "request-1", outcome: "declined", reason: "Covered by the current allowance", confirmation: "CONFIRM",
+  }]]);
+  expect(dialog.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(dialog.getByRole("button", { name: "Back to tasks" })).toBeDisabled();
+  expect(dialog.getByRole("button", { name: "Close" })).toBeDisabled();
+  expect(mocks.toast).not.toHaveBeenCalled();
+  await act(async () => finish(null));
+  expect(dialog.getByRole("button", { name: "Back to tasks" })).toBeEnabled();
+  expect(mocks.toast).toHaveBeenCalledWith("Exception decision recorded");
+});
+
+it("keeps cycle closing findable without offering a write when no cycle has ended", () => {
+  mocks.query.mockImplementation((name: string) => {
+    if (name === "getPlatformEntitlementWorkspace") return { versions: [], cycles: [], requests: [], closingCycle: null };
+    if (name === "getCommercialWorkspace") return { contracts: [] };
+    if (name === "getUsageWorkspace") return { cycle: null };
+  });
+  render(<UsageWorkspace schoolId={schoolId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Limits and cycles" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Limits and cycles" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Close reviewed cycle" }));
+  expect(dialog.getByText("No ended cycle to close.", { selector: "p" })).toBeVisible();
+  expect(dialog.queryByRole("textbox", { name: "Type CLOSE" })).not.toBeInTheDocument();
+  expect(mocks.entitlementWrite).not.toHaveBeenCalled();
 });

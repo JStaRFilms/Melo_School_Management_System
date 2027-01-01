@@ -1,38 +1,72 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@school/convex/_generated/api";
-import { DataMigrationWorkbench, MeloLoader } from "@school/shared";
-import { PageHeader, workspaceContentClass } from "@school/ui";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { hasAdminRouteCapability, MeloLoader } from "@school/shared";
+import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { useOptionalAuth } from "@/AuthProvider";
+import { useSchoolBranding } from "@/StaffWorkspace";
+import { studentWorkspaceHref } from "../../academic/students/student-workspace-links";
 import styles from "./student-import.module.css";
+
+const DataMigrationWorkbench = dynamic(
+  () =>
+    import("@school/shared/components/migration").then(
+      (mod) => mod.DataMigrationWorkbench,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-48 items-center justify-center">
+        <MeloLoader message="Loading student imports…" />
+      </div>
+    ),
+  },
+);
 
 export function StudentImportWorkspace() {
   const router = useRouter();
-  const schoolBranding = useQuery(
+  const auth = useOptionalAuth();
+  const { provided: hasShellBranding, schoolBranding: shellBranding } = useSchoolBranding();
+  const authSchoolId =
+    auth?.workspaceAccess?.state === "ready"
+      ? (auth.workspaceAccess.branch.schoolId as Id<"schools">)
+      : undefined;
+  const shouldQueryFallback = !hasShellBranding && !authSchoolId;
+  const fallbackBranding = useQuery(
     api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-    {},
+    shouldQueryFallback ? {} : "skip",
   );
+  const resolvedSchoolId =
+    shellBranding?.schoolId ?? authSchoolId ?? fallbackBranding?.schoolId;
+  const isLoading = shouldQueryFallback
+    ? fallbackBranding === undefined
+    : hasShellBranding && !authSchoolId && shellBranding === undefined;
+
+  const studentsHref = studentWorkspaceHref("students");
+  const canOpenStudents = hasAdminRouteCapability(studentsHref, auth?.workspaceAccess);
 
   return (
-    <main className={workspaceContentClass}>
-      <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="People / Student import" title="Student records" description="Stage and review spreadsheet rows before adding them to the school records." />
-      {schoolBranding === undefined ? (
+    <div className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="People / Student import" title="Import student records"
+        description="Upload and review spreadsheet rows. School records change only when you confirm the approved import."
+        actions={canOpenStudents && <Link className={workspaceControlClass} href={studentsHref}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to students
+        </Link>} />
+      {isLoading ? (
         <div className="flex min-h-48 items-center justify-center"><MeloLoader message="Loading school access…" /></div>
-      ) : !schoolBranding ? (
+      ) : !resolvedSchoolId ? (
         <p role="alert" className="rounded-xl border border-status-warning-border bg-status-warning-bg p-4 text-sm text-status-warning-fg">You need an active school admin account to import student records.</p>
       ) : (
-        <>
-          <ol aria-label="Import steps" className="grid divide-y divide-ui-border rounded-xl border border-ui-border bg-ui-surface text-sm font-bold sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            {['Upload files', 'Review and approve rows', 'Confirm import'].map((step, index) => (
-              <li key={step} className="flex items-center gap-2 px-3 py-2.5"><span className="rounded-md bg-ui-surface-subtle px-2 py-1 text-xs tabular-nums text-ui-fg-muted">{index + 1}</span>{step}</li>
-            ))}
-          </ol>
-          <div className={styles.workbench}>
-            <DataMigrationWorkbench schoolId={schoolBranding.schoolId} mode="school_admin" onSuccess={() => router.push("/academic/students")} />
-          </div>
-        </>
+        <div className={styles.workbench}>
+          <DataMigrationWorkbench schoolId={resolvedSchoolId} mode="school_admin" embedded onSuccess={canOpenStudents ? () => router.push(studentsHref) : undefined} />
+        </div>
       )}
-    </main>
+    </div>
   );
 }

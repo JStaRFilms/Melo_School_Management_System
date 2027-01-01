@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { workspaceInputClass } from "@school/ui";
+import { useStudentListValue } from "../student-list-state";
 import { SubjectSelectionDesktopTable } from "./SubjectSelectionDesktopTable";
 import { SubjectSelectionMobileEditor } from "./SubjectSelectionMobileEditor";
 import type { EnrollmentMatrix } from "./types";
 
 interface SubjectSelectionMatrixProps {
   matrix: EnrollmentMatrix | undefined;
+  searchScope: string;
   totalStudents: number;
   totalSubjects: number;
   isIssueVisible: boolean;
@@ -26,6 +29,7 @@ interface SubjectSelectionMatrixProps {
 
 export function SubjectSelectionMatrix({
   matrix,
+  searchScope,
   totalStudents,
   totalSubjects,
   isIssueVisible,
@@ -42,8 +46,14 @@ export function SubjectSelectionMatrix({
   onToggle,
   onSetStudentSubjects,
 }: SubjectSelectionMatrixProps) {
+  const [search, setSearch] = useStudentListValue(`assignments:${searchScope}`);
+  const query = isPromotionMode ? "" : search.trim().toLowerCase();
+  const visibleMatrix = matrix && query ? {
+    ...matrix,
+    students: matrix.students.filter(student => `${student.studentName} ${student.admissionNumber}`.toLowerCase().includes(query)),
+  } : matrix;
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       {totalSubjects === 0 && matrix && matrix.students.length > 0 ? (
         <div className="rounded-2xl border border-ui-border bg-ui-surface-subtle px-4 py-3 text-xs text-ui-fg-muted flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span>
@@ -69,22 +79,25 @@ export function SubjectSelectionMatrix({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface shadow-sm">
-        {!matrix ? (
-          <div className="p-8 text-center text-sm text-ui-fg-muted">
+      {matrix && !isPromotionMode && matrix.students.length > 0 && <label className="grid max-w-sm gap-1 text-xs font-extrabold">
+        Find in class
+        <input type="search" value={search} onChange={event => setSearch(event.target.value)} className={workspaceInputClass}
+          placeholder="Name or admission number" />
+      </label>}
+      <div className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface">
+        {!visibleMatrix ? (
+          <div role="status" className="p-8 text-center text-sm text-ui-fg-muted">
             Loading subject assignments…
           </div>
-        ) : matrix.students.length === 0 ? (
-          <div className="p-8 text-center text-sm text-ui-fg-muted">
-            {totalSubjects === 0
-              ? "No students or subjects are in this class yet."
-              : "No students are in this class yet."}
+        ) : visibleMatrix.students.length === 0 ? (
+          <div role="status" className="p-8 text-center text-sm text-ui-fg-muted">
+            {query ? "No students match this search." : "No students are in this class yet."}
           </div>
         ) : (
           <>
             <div className="md:hidden">
               <SubjectSelectionMobileEditor
-                matrix={matrix}
+                matrix={visibleMatrix}
                 totalSubjects={totalSubjects}
                 selectedStudentId={selectedStudentId}
                 promotionStudentIds={promotionStudentIds}
@@ -99,7 +112,7 @@ export function SubjectSelectionMatrix({
             </div>
             <div className="hidden md:block">
               <SubjectSelectionDesktopTable
-                matrix={matrix}
+                matrix={visibleMatrix}
                 selectedStudentId={selectedStudentId}
                 promotionStudentIds={promotionStudentIds}
                 isPromotionMode={isPromotionMode}
@@ -113,8 +126,8 @@ export function SubjectSelectionMatrix({
               />
             </div>
             <div className="border-t border-ui-border bg-ui-surface-subtle p-4 font-medium">
-              <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-ui-fg-muted">
-                Showing {totalStudents} students • {totalSubjects} subjects
+              <p className="text-xs text-ui-fg-muted">
+                {query ? `${visibleMatrix.students.length} of ${totalStudents}` : totalStudents} {totalStudents === 1 ? "student" : "students"} · {totalSubjects} {totalSubjects === 1 ? "subject" : "subjects"}
               </p>
             </div>
           </>

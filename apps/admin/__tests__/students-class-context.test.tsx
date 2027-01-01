@@ -3,8 +3,10 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudentsPage from "../app/academic/students/page";
 import StudentEditorPage from "../app/academic/students/edit/page";
+import StudentsLayout from "../app/academic/students/layout";
 
-const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), queries: vi.fn(), mutate: vi.fn(), schoolId: "school", selectedSchoolId: undefined as string | undefined }));
+const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), queries: vi.fn(), paginatedQuery: vi.fn(), mutate: vi.fn(),
+  requestDeparture: vi.fn(), isMobile: false, schoolId: "school", selectedSchoolId: undefined as string | undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useSearchParams: () => mocks.params }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, effectiveCapabilities: ["enrollment.intakes.manage"] } }) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminSections: () => [], useAdminNavigation: () => ({
@@ -12,14 +14,16 @@ vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminSections: () => [], useAdminNa
 }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "connected" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({ state: "idle" }) }));
-vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => () => true }));
+vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mocks.isMobile }));
+vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(),
+  useDirtyForm: () => () => true, useOptionalDepartureGuard: () => ({ requestDeparture: mocks.requestDeparture }) }));
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
   useQueries: mocks.queries,
+  usePaginatedQuery: mocks.paginatedQuery,
   useMutation: (ref: string | FunctionReference<"mutation">) => (args: unknown) => mocks.mutate(typeof ref === "string" ? ref : getFunctionName(ref), args),
   useAction: () => vi.fn(),
 }));
-vi.mock("../app/academic/students/components/StudentEnrollmentDirectory", () => ({ StudentEnrollmentDirectory: ({ schoolId }: { schoolId: string }) => <p>Directory for {schoolId}</p> }));
 
 const scope = "schoolId=school&sessionId=old&termId=first&classId=p4";
 const hit = { studentId: "learner", name: "Naya Kuro", admissionNumber: "123", classId: "p4", className: "Primary 4 A" };
@@ -37,7 +41,12 @@ const sessions = [{ _id: "current", name: "2027/28", isActive: true }, { _id: "o
 const terms = [{ id: "first", name: "First Term" }];
 const matrix = { students: [{ _id: "learner", studentName: "Naya Kuro", admissionNumber: "123", selectedSubjectIds: [] }], subjects: [] };
 const sessionTerms: [] = [];
+const profile = { _id: "learner", userId: "learner-user", email: "learner@test.invalid", displayName: "Naya Kuro", firstName: "Naya", lastName: "Kuro", admissionNumber: "123", classId: "p4", className: "Primary 4 A", enrollmentStatus: "suspended" };
+const directoryPage = { results: [{ ...hit, studentName: hit.name, status: "suspended" }], status: "CanLoadMore", loadMore: vi.fn() };
 beforeEach(() => {
+  mocks.requestDeparture.mockReset().mockResolvedValue(true);
+  mocks.paginatedQuery.mockReset().mockReturnValue(directoryPage);
+  mocks.isMobile = false;
   mocks.schoolId = "school";
   mocks.selectedSchoolId = undefined;
   routeTo(scope);
@@ -56,7 +65,7 @@ beforeEach(() => {
       case "getStudentsOverview": return overview;
       case "getClassRoster": return roster;
       case "getStudentRecordSummary": return { name: "Naya Kuro", admissionNumber: "123", classId: "p4", className: "Primary 4 A", photoUrl: null, status: "active" };
-      case "getStudentProfile": return { _id: "learner", displayName: "Naya Kuro", admissionNumber: "123", className: "Primary 4 A", enrollmentStatus: "active" };
+      case "getStudentProfile": return profile;
       default: return undefined;
     }
   });
@@ -114,21 +123,78 @@ it("opens the Add student action with no class selected from the overview", () =
   expect(screen.getByRole("heading", { name: "New admission" })).toBeVisible();
 });
 
-it("loads the selected branch directory and only requests admission numbering when the form opens", () => {
+it("loads the selected branch directory and only requests admission numbering when the form opens", async () => {
   mocks.schoolId = "branch-two";
   mocks.selectedSchoolId = "branch-two";
   mocks.params.set("schoolId", "branch-two");
   const view = render(<StudentsPage />);
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
   view.rerender(<StudentEditorPage />);
-  expect(screen.getByText("Directory for branch-two")).toBeInTheDocument();
+  expect(mocks.paginatedQuery.mock.calls[0]?.[1]).toEqual({ schoolId: "branch-two", status: "active" });
   expect(mocks.query.mock.calls.some(([ref, args]) => typeof ref !== "string" && getFunctionName(ref).endsWith(":listClassOptions")
     && args.schoolId === "branch-two")).toBe(true);
   expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:listSessions$/), { schoolId: "branch-two" });
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
   expect(screen.queryByRole("link", { name: "Student onboarding" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "New admission" }));
-  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), { schoolId: "branch-two" });
+  await waitFor(() => expect(mocks.query.mock.calls.some(([ref, args]) => typeof ref === "string" && ref.endsWith(":getAdmissionNumberPolicy") && args?.schoolId === "branch-two")).toBe(true));
+});
+
+it("returns from phone editing to the selected row at the same scroll position with filters intact", async () => {
+  mocks.isMobile = true;
+  render(<main><StudentEditorPage /></main>);
+  const scroller = screen.getByRole("main");
+  const search = screen.getByRole("searchbox", { name: "Find a student" });
+  const filter = screen.getByLabelText("Enrollment status");
+  fireEvent.change(filter, { target: { value: "suspended" } });
+  fireEvent.change(search, { target: { value: "Kuro" } });
+  const student = screen.getByRole("button", { name: /Naya Kuro/ });
+  scroller.scrollTop = 320;
+  fireEvent.click(student);
+  const editor = await screen.findByRole("region", { name: "Student editor" });
+  expect(editor).toHaveFocus();
+  expect(within(editor).getByPlaceholderText("First name")).toHaveValue("Naya");
+  expect(screen.queryByRole("searchbox", { name: "Find a student" })).not.toBeInTheDocument();
+  expect(scroller.scrollTop).toBe(0);
+
+  const back = screen.getByRole("button", { name: "Back to directory" });
+  mocks.requestDeparture.mockClear().mockResolvedValueOnce(false);
+  fireEvent.click(back);
+  await waitFor(() => expect(mocks.requestDeparture).toHaveBeenCalledWith({ kind: "close" }));
+  expect(editor).toBeVisible();
+  fireEvent.click(back);
+  await waitFor(() => expect(student).toHaveFocus());
+  expect(student).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("searchbox", { name: "Find a student" })).toBe(search);
+  expect(search).toHaveValue("Kuro");
+  expect(filter).toHaveValue("suspended");
+  expect(scroller.scrollTop).toBe(320);
+  expect(window.location.search).toBe(`?${scope}&studentId=learner`);
+});
+
+it("opens the editor on a selected tab with a class-aware back link and guards tab departures", async () => {
+  routeTo(`${scope}&studentId=learner`);
+  const view = render(<StudentEditorPage />);
+  expect(screen.getByRole("heading", { level: 1, name: "Student editor" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Student record" })).toHaveTextContent("Naya Kuro");
+  expect(screen.queryByRole("region", { name: "Subject assignment context" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Term for related pages")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to class" })).toHaveAttribute("href", "/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first");
+  expect(screen.getByRole("region", { name: "Student directory" })).toHaveTextContent("Primary 4 A · 2026/27");
+  const identity = screen.getByRole("tab", { name: "Identity & photo" });
+  const family = screen.getByRole("tab", { name: "Parents & contacts" });
+  expect(identity).toHaveAttribute("aria-selected", "true");
+  mocks.requestDeparture.mockResolvedValueOnce(false);
+  fireEvent.click(family);
+  await waitFor(() => expect(mocks.requestDeparture).toHaveBeenCalledWith({ kind: "close" }));
+  expect(identity).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(family);
+  await waitFor(() => expect(family).toHaveAttribute("aria-selected", "true"));
+  expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "student-editor-family");
+
+  routeTo("schoolId=school&sessionId=old&classId=&studentId=learner");
+  view.rerender(<StudentEditorPage />);
+  expect(screen.getByRole("link", { name: "Back to students" })).toHaveAttribute("href", "/academic/students?schoolId=school&sessionId=old&termId=first");
 });
 
 it.each([
@@ -161,9 +227,11 @@ it.each(["mobile", "desktop"])("opens the same read-only profile drawer from the
   const dialog = screen.getByRole("dialog", { name: "Student profile" });
   expect(dialog).toHaveAttribute("open");
   expect(table).toBeInTheDocument();
-  expect(within(dialog).getByRole("link", { name: "Edit student profile" })).toHaveAttribute("href",
-    "/academic/students/edit?schoolId=school&classId=p4&sessionId=old&termId=first&studentId=learner");
-  expect(within(dialog).queryByLabelText("First Name")).not.toBeInTheDocument();
+  const editHref = new URL(within(dialog).getByRole("link", { name: "Edit student profile" }).getAttribute("href") ?? "", window.location.href);
+  expect(editHref.pathname).toBe("/academic/students/edit");
+  expect(editHref.searchParams.get("studentId")).toBe("learner");
+  expect(editHref.searchParams.get("returnTo")).toBe("/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first&view=subjects");
+  expect(within(dialog).queryByLabelText("First name")).not.toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(dialog).not.toBeInTheDocument();
@@ -207,10 +275,53 @@ it("keeps the roster usable and lets Clear selection recover from a stale studen
   }
 });
 
+it("returns from the directory and student editor to the same filtered subject assignments", () => {
+  const query = mocks.query.getMockImplementation();
+  const twoStudents = { ...matrix, students: [...matrix.students, { _id: "other", studentName: "Lami Taro", admissionNumber: "456", selectedSubjectIds: [] }] };
+  mocks.query.mockImplementation((ref, args) => typeof ref === "string" && ref.endsWith(":getClassStudentSubjectMatrix") && args !== "skip"
+    ? twoStudents : query?.(ref, args));
+  const wrap = (editor: boolean) => <StudentsLayout>{editor ? <StudentEditorPage /> : <StudentsPage />}</StudentsLayout>;
+  const view = render(wrap(false));
+  function follow(link: HTMLElement, editor = false) {
+    const url = new URL(link.getAttribute("href") ?? "", window.location.href);
+    expect(url.search).not.toContain("Kuro");
+    routeTo(url.searchParams.toString());
+    view.rerender(wrap(editor));
+    return url;
+  }
+  follow(screen.getByRole("link", { name: "Subject assignments" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find in class" }), { target: { value: "Kuro" } });
+  expect(within(screen.getByRole("table")).queryByText("Lami Taro")).not.toBeInTheDocument();
+  follow(screen.getByRole("link", { name: "Directory" }), true);
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a student" }), { target: { value: "123" } });
+  fireEvent.change(screen.getByLabelText("Enrollment status"), { target: { value: "suspended" } });
+  follow(screen.getByRole("link", { name: "Back to subject assignments" }));
+  expect(screen.getByRole("searchbox", { name: "Find in class" })).toHaveValue("Kuro");
+  fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: /Naya Kuro/ }));
+  const edit = follow(within(screen.getByRole("dialog")).getByRole("link", { name: "Edit student profile" }), true);
+  expect(edit.searchParams.get("studentId")).toBe("learner");
+  expect(screen.getByRole("searchbox", { name: "Find a student" })).toHaveValue("123");
+  expect(screen.getByLabelText("Enrollment status")).toHaveValue("suspended");
+  const returned = follow(screen.getByRole("link", { name: "Back to subject assignments" }));
+  expect(Object.fromEntries(returned.searchParams)).toEqual({ schoolId: "school", classId: "p4", sessionId: "old", termId: "first", view: "subjects" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("searchbox", { name: "Find in class" })).toHaveValue("Kuro");
+});
+
+it("does not use an editor return link from another branch or outside Students", () => {
+  const view = render(<StudentEditorPage />);
+  for (const target of ["/academic/students?schoolId=other&view=subjects", "//test.invalid/academic/students?schoolId=school"]) {
+    routeTo(`${scope}&returnTo=${encodeURIComponent(target)}`);
+    view.rerender(<StudentEditorPage />);
+    expect(screen.getByRole("link", { name: "Back to class" })).toHaveAttribute("href", "/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first");
+  }
+});
+
 it("opens Subject assignments for the selected class and pages only when columns overflow", () => {
   const view = render(<StudentsPage />);
   const assignments = screen.getByRole("link", { name: "Subject assignments" });
   expect(assignments).toHaveAttribute("href", "/academic/students?schoolId=school&classId=p4&sessionId=old&termId=first&view=subjects");
+  expect(screen.getAllByRole("link").filter(link => link.getAttribute("href") === assignments.getAttribute("href"))).toEqual([assignments]);
   routeTo(assignments.getAttribute("href")?.split("?")[1] ?? "");
   view.rerender(<StudentsPage />);
   expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { schoolId: "school", classId: "p4", sessionId: "old" });

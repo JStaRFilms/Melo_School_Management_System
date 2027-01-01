@@ -4,6 +4,10 @@ import type { Id } from "../_generated/dataModel";
 import { api, internal } from "../_generated/api";
 import { ConvexError, v } from "convex/values";
 import {
+  admissionsProviderValidator,
+  paymentProviderModeValidator,
+} from "./foundation/contracts";
+import {
   billingPaystackProviderModeStateValidator,
   billingPaystackProviderOverviewValidator,
   billingPaymentProviderModeValidator,
@@ -342,6 +346,7 @@ export const getSchoolPaystackGatewayOverviewInternal = internalQuery({
 export const resolveSchoolPaystackReferenceContextInternal = internalQuery({
   args: {
     reference: v.string(),
+    schoolId: v.optional(v.id("schools")),
     invoiceId: v.optional(v.id("studentInvoices")),
     invoiceNumber: v.optional(v.string()),
   },
@@ -358,6 +363,9 @@ export const resolveSchoolPaystackReferenceContextInternal = internalQuery({
       .unique();
 
     if (attempt) {
+      if (args.schoolId && attempt.schoolId !== args.schoolId) {
+        return null;
+      }
       const invoice = await ctx.db.get(attempt.invoiceId);
       if (!invoice) {
         return null;
@@ -374,7 +382,7 @@ export const resolveSchoolPaystackReferenceContextInternal = internalQuery({
 
     if (args.invoiceId) {
       const invoice = await ctx.db.get(args.invoiceId);
-      if (!invoice) {
+      if (!invoice || (args.schoolId && invoice.schoolId !== args.schoolId)) {
         return null;
       }
 
@@ -391,9 +399,13 @@ export const resolveSchoolPaystackReferenceContextInternal = internalQuery({
       };
     }
 
-    if (args.invoiceNumber) {
-      const invoices = await ctx.db.query("studentInvoices").take(1000);
-      const invoice = invoices.find((entry) => entry.invoiceNumber === args.invoiceNumber);
+    if (args.invoiceNumber && args.schoolId) {
+      const invoice = await ctx.db
+        .query("studentInvoices")
+        .withIndex("by_school_and_number", (q) =>
+          q.eq("schoolId", args.schoolId!).eq("invoiceNumber", args.invoiceNumber!)
+        )
+        .first();
       if (!invoice) {
         return null;
       }
@@ -412,6 +424,164 @@ export const resolveSchoolPaystackReferenceContextInternal = internalQuery({
     }
 
     return null;
+  },
+});
+
+const webhookRoutingModeValidator = v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"));
+
+const webhookDispatchContextValidator = v.union(
+  v.null(),
+  v.object({
+    domain: v.literal("billing"),
+    schoolId: v.id("schools"),
+    provider: admissionsProviderValidator,
+    providerMode: paymentProviderModeValidator,
+    routingMode: v.optional(webhookRoutingModeValidator),
+    invoiceId: v.id("studentInvoices"),
+    invoiceNumber: v.string(),
+  }),
+  v.object({
+    domain: v.literal("admissions"),
+    schoolId: v.id("schools"),
+    provider: admissionsProviderValidator,
+    providerMode: paymentProviderModeValidator,
+    routingMode: v.optional(webhookRoutingModeValidator),
+    purchaseAttemptId: v.id("admissionsPurchaseAttempts"),
+  }),
+  v.object({
+    domain: v.literal("melo_saas"),
+    schoolId: v.id("schools"),
+    provider: admissionsProviderValidator,
+    providerMode: paymentProviderModeValidator,
+    routingMode: v.literal("mode_b_split"),
+    platformPaymentId: v.id("platformSchoolPayments"),
+  }),
+);
+
+/**
+ * Consolidates payment dispatch resolution, merchant URL school validation, and
+ * webhook verification secret decryption into one read transaction.
+ */
+export const resolvePaystackWebhookContextInternal = internalQuery({
+  args: {
+    reference: v.string(),
+    merchantSchoolIdRaw: v.optional(v.string()),
+    merchantMode: v.optional(billingPaymentProviderModeValidator),
+    canQueueUnmatched: v.boolean(),
+    provider: paystackProviderValidator,
+  },
+  returns: v.object({
+    referenceContext: webhookDispatchContextValidator,
+    merchantSchoolId: v.union(v.id("schools"), v.null()),
+    activeSecretKey: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const reference = args.reference.trim();
+
+    const resolveDispatch = async () => {
+      if (!reference) return null;
+
+      if (reference.startsWith("melo_")) {
+        const payment = await ctx.db
+          .query("platformSchoolPayments")
+          .withIndex("by_reference", (q) => q.eq("reference", reference))
+          .unique();
+        if (!payment || payment.provider !== "paystack") return null;
+        return {
+          domain: "melo_saas" as const,
+          schoolId: payment.schoolId,
+          provider: "paystack" as const,
+          providerMode: payment.providerMode ?? ("test" as const),
+          routingMode: "mode_b_split" as const,
+          platformPaymentId: payment._id,
+        };
+      }
+
+      if (reference.startsWith("adm_")) {
+        const attempt = await ctx.db
+          .query("admissionsPurchaseAttempts")
+          .withIndex("by_reference", (q) => q.eq("reference", reference))
+          .unique();
+        if (!attempt) return null;
+        return {
+          domain: "admissions" as const,
+          schoolId: attempt.schoolId,
+          provider: attempt.provider,
+          providerMode: attempt.providerMode,
+          routingMode: attempt.routingMode ?? ("mode_a_direct" as const),
+          purchaseAttemptId: attempt._id,
+        };
+      }
+
+      const attempt = await ctx.db
+        .query("billingPaymentAttempts")
+        .withIndex("by_reference", (q) => q.eq("reference", reference))
+        .unique();
+      if (!attempt) return null;
+      const invoice = await ctx.db.get(attempt.invoiceId);
+      if (!invoice) return null;
+
+      return {
+        domain: "billing" as const,
+        schoolId: attempt.schoolId,
+        provider: attempt.provider,
+        providerMode: attempt.providerMode ?? ("test" as const),
+        routingMode: attempt.routingMode ?? ("mode_a_direct" as const),
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
+      };
+    };
+
+    const resolveMerchantSchool = async () => {
+      if (!args.merchantSchoolIdRaw || !args.merchantMode) return null;
+      const normalized = ctx.db.normalizeId("schools", args.merchantSchoolIdRaw);
+      return normalized && (await ctx.db.get("schools", normalized)) ? normalized : null;
+    };
+
+    let [referenceContext, merchantSchoolId] = await Promise.all([
+      resolveDispatch(),
+      resolveMerchantSchool(),
+    ]);
+
+    if (
+      args.canQueueUnmatched &&
+      merchantSchoolId &&
+      referenceContext?.domain === "billing" &&
+      referenceContext.schoolId === merchantSchoolId &&
+      referenceContext.provider === args.provider &&
+      args.merchantMode &&
+      referenceContext.providerMode !== args.merchantMode
+    ) {
+      // The merchant URL selects the signing key, not an opposite-mode checkout.
+      referenceContext = null;
+    }
+
+    const schoolId =
+      referenceContext?.schoolId ??
+      (args.canQueueUnmatched && merchantSchoolId ? merchantSchoolId : null);
+    const mode = referenceContext?.providerMode ?? args.merchantMode ?? null;
+    const merchantMismatch = Boolean(
+      args.merchantSchoolIdRaw &&
+        (merchantSchoolId !== schoolId || args.merchantMode !== mode)
+    );
+    const usesMeloMasterKey =
+      referenceContext?.domain === "melo_saas" ||
+      referenceContext?.routingMode === "mode_b_split";
+
+    let activeSecretKey: string | null = null;
+    if (schoolId && mode && !merchantMismatch && !usesMeloMasterKey) {
+      const record = await loadPaystackProviderRecord(ctx, schoolId, mode);
+      const activeSecret = await loadPaystackSecretRecord(ctx, record?.activeSecretId);
+      if (record?.activeSecretId && activeSecret) {
+        activeSecretKey = await decryptSecretValue(activeSecret.encryptedSecret);
+      }
+    }
+
+    return {
+      referenceContext,
+      merchantSchoolId,
+      activeSecretKey,
+    };
   },
 });
 
@@ -543,6 +713,121 @@ export const resolveSchoolPaystackGatewaySecretContextInternal = internalQuery({
   },
 });
 
+async function saveSchoolPaystackGatewayConfigHelper(
+  ctx: MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    userId: Id<"users">;
+    mode: PaystackMode;
+    publicKey: string | null;
+    secretKey: string | null;
+  },
+): Promise<BillingPaystackProviderModeState> {
+  const now = Date.now();
+  const existing = await loadPaystackProviderRecord(ctx, args.schoolId, args.mode);
+  const secretProvided = Boolean(normalizeBillingText(args.secretKey));
+  const publicKeyProvided = Boolean(normalizeBillingText(args.publicKey));
+
+  let nextPublicKey = existing?.publicKey ?? null;
+  let nextPublicKeyMasked = existing?.publicKeyMasked ?? null;
+  let nextPublicKeyFingerprint = existing?.publicKeyFingerprint ?? null;
+  let nextActiveSecretId = existing?.activeSecretId ?? null;
+  let nextPendingSecretId = existing?.pendingSecretId ?? null;
+  let nextActiveSecretMasked = existing?.activeSecretMasked ?? null;
+  let nextPendingSecretMasked = existing?.pendingSecretMasked ?? null;
+  let nextActiveSecretFingerprint = existing?.activeSecretFingerprint ?? null;
+  let nextPendingSecretFingerprint = existing?.pendingSecretFingerprint ?? null;
+  let nextStatus = (existing?.status ?? "not_configured") as
+    | "not_configured"
+    | "invalid"
+    | "ready"
+    | "disabled"
+    | "rotation_pending";
+  let nextLastValidationMessage = existing?.lastValidationMessage ?? null;
+  const nextLastValidatedAt = existing?.lastValidatedAt ?? null;
+
+  if (publicKeyProvided) {
+    nextPublicKey = normalizeBillingText(args.publicKey) ?? null;
+    nextPublicKeyMasked = maskCredentialValue(nextPublicKey);
+    nextPublicKeyFingerprint = nextPublicKey ? await computeCredentialFingerprint(nextPublicKey) : null;
+  }
+
+  if (secretProvided && args.secretKey) {
+    const encrypted = await encryptSecretValue(args.secretKey);
+    const secretId = await ctx.db.insert("schoolPaymentProviderSecrets", {
+      schoolId: args.schoolId,
+      provider: "paystack",
+      mode: args.mode,
+      encryptedSecret: encrypted.encryptedSecret,
+      secretFingerprint: encrypted.fingerprint,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: args.userId,
+      updatedBy: args.userId,
+    });
+
+    nextPendingSecretId = secretId;
+    nextPendingSecretMasked = encrypted.masked;
+    nextPendingSecretFingerprint = encrypted.fingerprint;
+    nextStatus = existing?.activeSecretId ? "rotation_pending" : "rotation_pending";
+    nextLastValidationMessage = "Credential update pending validation";
+  } else if (!existing && !secretProvided) {
+    nextStatus = "not_configured";
+  } else if (!secretProvided && !existing?.activeSecretId && !existing?.pendingSecretId) {
+    nextStatus = "not_configured";
+  }
+
+  if (!existing && nextStatus === "rotation_pending" && !nextPendingSecretId) {
+    nextStatus = "not_configured";
+  }
+
+  const payload = {
+    schoolId: args.schoolId,
+    provider: "paystack" as const,
+    mode: args.mode,
+    isEnabled: true,
+    status: nextStatus,
+    publicKey: nextPublicKey,
+    publicKeyMasked: nextPublicKeyMasked,
+    publicKeyFingerprint: nextPublicKeyFingerprint,
+    activeSecretMasked: nextActiveSecretMasked,
+    pendingSecretMasked: nextPendingSecretMasked,
+    activeSecretId: nextActiveSecretId,
+    pendingSecretId: nextPendingSecretId,
+    activeSecretFingerprint: nextActiveSecretFingerprint,
+    pendingSecretFingerprint: nextPendingSecretFingerprint,
+    lastValidatedAt: nextLastValidatedAt,
+    lastValidationMessage: nextLastValidationMessage,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+    createdBy: existing?.createdBy ?? args.userId,
+    updatedBy: args.userId,
+  } as const;
+
+  if (existing) {
+    await ctx.db.patch(existing._id, payload);
+  } else {
+    await ctx.db.insert("schoolPaymentProviders", payload);
+  }
+
+  return buildModeState({
+    mode: args.mode,
+    isEnabled: true,
+    status: nextStatus,
+    publicKey: nextPublicKey,
+    publicKeyMasked: nextPublicKeyMasked,
+    publicKeyFingerprint: nextPublicKeyFingerprint,
+    activeSecretMasked: nextActiveSecretMasked,
+    pendingSecretMasked: nextPendingSecretMasked,
+    activeSecretFingerprint: nextActiveSecretFingerprint,
+    pendingSecretFingerprint: nextPendingSecretFingerprint,
+    lastValidatedAt: nextLastValidatedAt,
+    lastValidationMessage: nextLastValidationMessage,
+    hasActiveSecret: Boolean(nextActiveSecretId),
+    hasPendingSecret: Boolean(nextPendingSecretId),
+  });
+}
+
 export const saveSchoolPaystackGatewayConfig = mutation({
   args: savePaystackGatewayConfigValidator,
   returns: billingPaystackProviderModeStateValidator,
@@ -551,15 +836,13 @@ export const saveSchoolPaystackGatewayConfig = mutation({
     if (args.schoolId) await requireCapability(ctx, viewer.schoolId, "finance.bank_details.manage");
     else assertAdmin(viewer);
 
-    const result: BillingPaystackProviderModeState = await ctx.runMutation((internal as any).functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, {
+    return await saveSchoolPaystackGatewayConfigHelper(ctx, {
       schoolId: viewer.schoolId,
       userId: viewer.userId,
       mode: args.mode,
       publicKey: args.publicKey ?? null,
       secretKey: args.secretKey ?? null,
     });
-
-    return result;
   },
 });
 
@@ -635,109 +918,7 @@ export const saveSchoolPaystackGatewayConfigInternal = internalMutation({
   },
   returns: billingPaystackProviderModeStateValidator,
   handler: async (ctx, args) => {
-    const now = Date.now();
-    const existing = await loadPaystackProviderRecord(ctx, args.schoolId, args.mode);
-    const secretProvided = Boolean(normalizeBillingText(args.secretKey));
-    const publicKeyProvided = Boolean(normalizeBillingText(args.publicKey));
-
-    let nextPublicKey = existing?.publicKey ?? null;
-    let nextPublicKeyMasked = existing?.publicKeyMasked ?? null;
-    let nextPublicKeyFingerprint = existing?.publicKeyFingerprint ?? null;
-    let nextActiveSecretId = existing?.activeSecretId ?? null;
-    let nextPendingSecretId = existing?.pendingSecretId ?? null;
-    let nextActiveSecretMasked = existing?.activeSecretMasked ?? null;
-    let nextPendingSecretMasked = existing?.pendingSecretMasked ?? null;
-    let nextActiveSecretFingerprint = existing?.activeSecretFingerprint ?? null;
-    let nextPendingSecretFingerprint = existing?.pendingSecretFingerprint ?? null;
-    let nextStatus = (existing?.status ?? "not_configured") as
-      | "not_configured"
-      | "invalid"
-      | "ready"
-      | "disabled"
-      | "rotation_pending";
-    let nextLastValidationMessage = existing?.lastValidationMessage ?? null;
-    const nextLastValidatedAt = existing?.lastValidatedAt ?? null;
-
-    if (publicKeyProvided) {
-      nextPublicKey = normalizeBillingText(args.publicKey) ?? null;
-      nextPublicKeyMasked = maskCredentialValue(nextPublicKey);
-      nextPublicKeyFingerprint = nextPublicKey ? await computeCredentialFingerprint(nextPublicKey) : null;
-    }
-
-    if (secretProvided && args.secretKey) {
-      const encrypted = await encryptSecretValue(args.secretKey);
-      const secretId = await ctx.db.insert("schoolPaymentProviderSecrets", {
-        schoolId: args.schoolId,
-        provider: "paystack",
-        mode: args.mode,
-        encryptedSecret: encrypted.encryptedSecret,
-        secretFingerprint: encrypted.fingerprint,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: args.userId,
-        updatedBy: args.userId,
-      });
-
-      nextPendingSecretId = secretId;
-      nextPendingSecretMasked = encrypted.masked;
-      nextPendingSecretFingerprint = encrypted.fingerprint;
-      nextStatus = existing?.activeSecretId ? "rotation_pending" : "rotation_pending";
-      nextLastValidationMessage = "Credential update pending validation";
-    } else if (!existing && !secretProvided) {
-      nextStatus = "not_configured";
-    } else if (!secretProvided && !existing?.activeSecretId && !existing?.pendingSecretId) {
-      nextStatus = "not_configured";
-    }
-
-    if (!existing && nextStatus === "rotation_pending" && !nextPendingSecretId) {
-      nextStatus = "not_configured";
-    }
-
-    const payload = {
-      schoolId: args.schoolId,
-      provider: "paystack" as const,
-      mode: args.mode,
-      isEnabled: true,
-      status: nextStatus,
-      publicKey: nextPublicKey,
-      publicKeyMasked: nextPublicKeyMasked,
-      publicKeyFingerprint: nextPublicKeyFingerprint,
-      activeSecretMasked: nextActiveSecretMasked,
-      pendingSecretMasked: nextPendingSecretMasked,
-      activeSecretId: nextActiveSecretId,
-      pendingSecretId: nextPendingSecretId,
-      activeSecretFingerprint: nextActiveSecretFingerprint,
-      pendingSecretFingerprint: nextPendingSecretFingerprint,
-      lastValidatedAt: nextLastValidatedAt,
-      lastValidationMessage: nextLastValidationMessage,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-      createdBy: existing?.createdBy ?? args.userId,
-      updatedBy: args.userId,
-    } as const;
-
-    if (existing) {
-      await ctx.db.patch(existing._id, payload);
-    } else {
-      await ctx.db.insert("schoolPaymentProviders", payload);
-    }
-
-    return buildModeState({
-      mode: args.mode,
-      isEnabled: true,
-      status: nextStatus,
-      publicKey: nextPublicKey,
-      publicKeyMasked: nextPublicKeyMasked,
-      publicKeyFingerprint: nextPublicKeyFingerprint,
-      activeSecretMasked: nextActiveSecretMasked,
-      pendingSecretMasked: nextPendingSecretMasked,
-      activeSecretFingerprint: nextActiveSecretFingerprint,
-      pendingSecretFingerprint: nextPendingSecretFingerprint,
-      lastValidatedAt: nextLastValidatedAt,
-      lastValidationMessage: nextLastValidationMessage,
-      hasActiveSecret: Boolean(nextActiveSecretId),
-      hasPendingSecret: Boolean(nextPendingSecretId),
-    });
+    return await saveSchoolPaystackGatewayConfigHelper(ctx, args);
   },
 });
 

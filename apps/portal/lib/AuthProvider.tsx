@@ -150,18 +150,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [cacheScopeKey, warmQueryCache]);
 
   const mappedSessionWithoutViewer = useMemo(() => mapSession(session, null), [session]);
-
-  if (!isConvexConfigured()) {
-    const value: AuthContextValue = {
+  const fallbackError = authError ?? sessionError?.message ?? null;
+  const fallbackValue = useMemo<AuthContextValue>(
+    () => ({
       session: mappedSessionWithoutViewer,
       isLoading: isPending,
       isAuthenticated: Boolean(mappedSessionWithoutViewer),
       signIn,
       signOut,
-      error: authError ?? sessionError?.message ?? null,
-    };
+      error: fallbackError,
+    }),
+    [mappedSessionWithoutViewer, isPending, signIn, signOut, fallbackError]
+  );
 
-    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  if (!isConvexConfigured()) {
+    return <AuthContext.Provider value={fallbackValue}>{children}</AuthContext.Provider>;
   }
 
   return (
@@ -206,15 +209,20 @@ function AuthProviderWithConvex({
   );
   // A null viewer is settled; the Portal access query decides access separately.
   const isViewerPending = Boolean(session?.user && !session.user.role && viewerContext === undefined);
+  const isLoading = isPending || isViewerPending;
+  const error = authError ?? sessionError?.message ?? null;
 
-  const value: AuthContextValue = {
-    session: mappedSession,
-    isLoading: isPending || isViewerPending,
-    isAuthenticated: Boolean(mappedSession),
-    signIn,
-    signOut,
-    error: authError ?? sessionError?.message ?? null,
-  };
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session: mappedSession,
+      isLoading,
+      isAuthenticated: Boolean(mappedSession),
+      signIn,
+      signOut,
+      error,
+    }),
+    [mappedSession, isLoading, signIn, signOut, error]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

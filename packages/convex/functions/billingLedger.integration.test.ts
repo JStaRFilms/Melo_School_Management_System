@@ -253,6 +253,37 @@ test("student fees split original bills and sum past-due invoices before discoun
   expect(totals.termAndRegularBilledMinor + totals.pastDueBilledMinor - totals.discountMinor - totals.fundingMinor.waiver).toBe(totals.expectedMinor);
 });
 
+test("family term fees sum only issued invoice balances, net bills, and applied payments per student", async () => {
+  const f = await fixture();
+  const { schoolId, sessionId, termId, studentIds: [anchorStudentId, siblingId], invoiceIds: [anchorInvoiceId, siblingInvoiceId] } = f;
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", anchorInvoiceId);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...bill } = invoice;
+    await ctx.db.patch("studentInvoices", anchorInvoiceId, {
+      discountAmount: 10, waiverAmount: 5, totalAmount: 85, amountPaid: 35.25, balanceDue: 49.75, status: "partially_paid",
+    });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "SECOND-ISSUED", totalAmount: 20.25, subtotal: 20.25, balanceDue: 20.25 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "DRAFT", status: "draft" });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "CANCELLED", status: "cancelled" });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OTHER-CURRENCY", currency: "USD" });
+    const earlierTerm = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Earlier term",
+      startDate: 1, endDate: 2, isActive: false, createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OTHER-TERM", termId: earlierTerm });
+    await ctx.db.patch("studentInvoices", siblingInvoiceId, { status: "cancelled" });
+  });
+  const query = finance.billingCollections.getFamilyTermAppliedFees;
+  const args = { schoolId, anchorStudentId, sessionId, termId, currency: "NGN" };
+  const result = await f.maker.query(query, args);
+  expect(result.currency).toBe("NGN");
+  expect(result.students).toHaveLength(2);
+  expect(result.students).toEqual(expect.arrayContaining([
+    { studentId: anchorStudentId, hasIssuedInvoices: true, collectedMinor: 3525, outstandingMinor: 7000, billedMinor: 10525 },
+    { studentId: siblingId, hasIssuedInvoices: false, collectedMinor: 0, outstandingMinor: 0, billedMinor: 0 },
+  ]));
+  await expect(f.parent.query(query, args)).rejects.toThrow();
+});
+
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
   expect(await direct.maker.query(finance.billing.getBillingGuideContext, {})).toEqual({ routingMode: "mode_a_direct", mode: "test",

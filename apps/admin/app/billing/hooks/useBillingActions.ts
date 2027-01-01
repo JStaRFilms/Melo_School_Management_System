@@ -7,7 +7,7 @@ export function useBillingActions() {
   const saveBillingSettings = useMutation("functions/billing:upsertBillingSettings" as never);
   const saveSchoolPaystackGatewayConfig = useMutation("functions/billingProviders:saveSchoolPaystackGatewayConfig" as never);
   const validateSchoolPaystackGatewayConfig = useAction("functions/billingProviders:validateSchoolPaystackGatewayConfig" as never);
-  const createFeePlan = useMutation("functions/billing:createFeePlan" as never);
+  const createFeePlan = useMutation(api.functions.billing.createFeePlan);
   const archiveFeePlan = useMutation("functions/billing:archiveFeePlan" as never);
   const restoreFeePlan = useMutation("functions/billing:restoreFeePlan" as never);
   const deleteUnusedFeePlan = useMutation("functions/billing:deleteUnusedFeePlan" as never);

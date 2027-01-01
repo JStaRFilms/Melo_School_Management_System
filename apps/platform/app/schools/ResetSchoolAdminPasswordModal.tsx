@@ -1,8 +1,11 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useCallback, useEffect, useState } from "react";
 import { useAction } from "convex/react";
-import { Eye, EyeOff, KeyRound, Loader2, Check } from "lucide-react";
+import { Eye, EyeOff, Loader2, Check } from "lucide-react";
+import { workspaceInputClass } from "@school/ui";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import {
   PlatformSheet,
@@ -66,7 +69,7 @@ export function ResetSchoolAdminPasswordModal({
       } as never);
 
       appToast.success("Password reset successfully", {
-        description: `Admin password for ${school.adminEmail ?? school.name} has been updated.`,
+        description: "The administrator can sign in with the new password.",
       });
       resetForm();
       onClose();
@@ -84,7 +87,7 @@ export function ResetSchoolAdminPasswordModal({
       labelledBy="reset-school-admin-password-title"
       describedBy="reset-school-admin-password-description"
       title="Reset School Admin Password"
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:password-dialog`} kind="name" value={school.name} />}
       closeLabel="Close reset password dialog"
       dismissDisabled={isSubmitting}
       onClose={() => {
@@ -92,11 +95,6 @@ export function ResetSchoolAdminPasswordModal({
         resetForm();
         onClose();
       }}
-      icon={
-        <div aria-hidden="true" className="rounded-xl bg-status-warning-bg p-2.5 text-status-warning-fg border border-status-warning-border">
-          <KeyRound className="h-5 w-5" />
-        </div>
-      }
       footer={
         <SheetFooterButtons>
           <button
@@ -136,8 +134,8 @@ export function ResetSchoolAdminPasswordModal({
         <div className="space-y-4">
           <div className="rounded-xl bg-ui-surface-subtle p-3.5 border border-ui-border space-y-1">
             <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Target Admin Account</div>
-            <div className="text-sm font-bold text-ui-fg">{school.adminName || "Assigned Administrator"}</div>
-            <div className="text-xs text-ui-fg-muted font-mono">{school.adminEmail || "No email on file"}</div>
+            <div className="text-sm font-bold text-ui-fg">{school.adminName ? <PlatformRedactable id={`${school._id}:password-dialog-admin`} kind="name" value={school.adminName} /> : "Assigned Administrator"}</div>
+            <div className="text-xs text-ui-fg-muted font-mono">{school.adminEmail ? <PlatformRedactable id={`${school._id}:password-dialog-admin`} kind="email" value={school.adminEmail} /> : "No email on file"}</div>
           </div>
 
           <div className="space-y-1.5">
@@ -155,7 +153,7 @@ export function ResetSchoolAdminPasswordModal({
                 autoFocus
                 aria-describedby="reset-school-admin-password-requirements"
                 disabled={isSubmitting}
-                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-3 pr-12 text-base font-mono text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50 sm:py-2.5 sm:text-sm"
+                className={`${workspaceInputClass} pr-12`}
               />
               <button
                 type="button"
@@ -163,7 +161,7 @@ export function ResetSchoolAdminPasswordModal({
                 disabled={isSubmitting}
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
-                className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ui-fg-muted hover:text-ui-fg-muted disabled:opacity-50"
+                className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded text-ui-fg-muted hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:opacity-50"
               >
                 {showPassword ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
               </button>

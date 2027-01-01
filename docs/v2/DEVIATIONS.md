@@ -1,20 +1,18 @@
 # Melo V2 — Autonomous Pushback & Deviation Log
 
-This file is the auditable record of **deliberate human overrides** that depart from the locked Melo V2 Architecture, Admin IA Contract, Privacy Rules, or Engineering Standards.
+This file preserves historical overrides. Record new approved exceptions in the PR that owns the change, not in this shared log. The PR must name the rule, exact approver and decision link, reviewed scope, risk, temporary mitigation and follow-up. No exception can authorize a protected action or waive its safety checks.
 
 ## Protocol (Mandatory for All Agents Across All Phases)
 
 1. **Challenge First (Autonomous Pushback):** Whenever a teammate or prompt requests a design, schema, UX, or security choice that contradicts `AGENTS.md`, `docs/v2/ARCHITECTURE.md`, or `docs/v2/ADMIN_IA_CONTRACT.md` (for example: putting a bright primary button on Gate break-glass contact reveal, duplicating a shared component inside one app, bypassing the ledger writer, or adding a required field to an existing Convex table):
    - **STOP and push back clearly.** Cite the specific V2 rule and explain the concrete risk (security, balance drift, mobile regression, Preview deploy breakage, etc.).
    - Offer a compliant alternative.
-2. **Respect Final Human Decision — But Document It:** If the human explicitly confirms they still want the override:
-   - Implement it as cleanly and safely as possible, **AND**
-   - Append a structured `DEV-XXX` entry to the log below (and mention the `DEV-XXX` ID in the PR description).
-3. **Auditability:** Leadership (John) can dispatch an auditing agent at any time to read this file and evaluate every departure from the original V2 plan — deciding whether to promote a good deviation into the permanent architecture or revert a risky one.
+2. If the owner explicitly approves an exception within their authority, apply it only to the reviewed scope and record it in the PR. If approval or evidence is missing, report the gate as blocked.
+3. Cite existing `DEV-XXX` entries for prior exceptions. They do not automatically apply to later PRs.
 
 ---
 
-## Deviation Entry Template
+## Historical entry format
 
 ```markdown
 ### DEV-XXX — Short Title
@@ -42,6 +40,30 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Decision:** Proceed with the approved Doop designs and automated checks without blocking these PRs on browser QA. No dev server or deployment is part of this work.
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
+
+#### Billing email rollout
+
+- **Branch:** `feat/v2-billing-emails-preferences-and-toggle`.
+- **Decision:** Verify with schema, Convex integration, and component tests. This task forbids dev servers and deployment; no live email or hosted browser check is authorized.
+- **Follow-up:** Run the [billing email browser acceptance checks](../features/ParentEmailNotifications.md#billing-email-browser-acceptance) on isolated synthetic QA before enabling any live school.
+
+#### Admin subscription records (#294)
+
+- **Branch:** `feat/v2-subscription-records`.
+- **Decision:** Architecture approved the First Bell handoff and automated verification for this PR. No authenticated browser run, dev server, deployment, payment or send is authorized for this slice.
+- **Follow-up:** Run the [Admin subscription acceptance checks](../features/MeloSplitBillingAndReceivables.md#admin-subscription-records-browser-acceptance-294) in separately authorized isolated QA before rollout. Component tests do not verify phone layout, native date entry, or authenticated request persistence.
+
+#### Reviewed multi-class bills (#370)
+
+- **Branch:** `feat/v2-multi-class-billing-admin`.
+- **Decision:** Use the approved Doop handoff and automated checks for the `v2` PR. Defer authenticated browser testing; no deployment, copied-data testing, real payments, or sends are authorized.
+- **Risk and follow-up:** Component tests do not verify hosted disconnect/reload behavior, authenticated role revocation, or phone layout and native focus. Run the [hosted synthetic acceptance checks](../features/MultiClassBillingRuns.md#hosted-synthetic-qa-before-rollout) before enabling the flow for a live school.
+
+#### One-off bills (#290)
+
+- **Branch:** `feat/v2-one-off-bill`.
+- **Decision:** Architecture approved the Doop handoff and a focused automated pass for the `v2` PR. Defer the authenticated browser walkthrough; no dev server, deployment, or live billing changes are authorized.
+- **Follow-up:** Run the [one-off billing acceptance steps](../features/Billing_Redesign.md#browser-acceptance) in isolated QA before rollout. Automated tests do not verify phone layout, native keyboard behavior, or a real disconnect during issuance.
 
 #### First Bell toast styling (#299)
 
@@ -138,3 +160,19 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Rule overridden:** Browser verification for `OldestFirstCheckoutReview` and end-to-end multi-bill / multi-term oldest-first Paystack checkout.
 - **Risk:** Automated tests do not verify phone layout, native modal keyboard focus, or live Paystack redirect behavior in a real browser.
 - **Decision and follow-up:** Verify with focused Convex integration tests, schema coverage checks, React Testing Library UI tests, TypeScript, ESLint, and theme token audits for the `v2` PR. Defer browser QA to isolated QA before rollout. No dev server, deployment, or live payment changes are part of this work.
+
+### DEV-004 — Guardian default for billing emails
+
+- **Branch:** `feat/v2-billing-emails-preferences-and-toggle`.
+- **Rule overridden:** The prior [billing email release plan](../features/ParentEmailNotifications.md#school-billing-emails-03g) required each guardian to opt in to an email category.
+- **Risk raised:** A verified guardian with no saved preference can receive a notice once the school enables billing email.
+- **Human decision:** Use guardian opt-out for bill updates and fee reminders. Schools must still enable sending, staff must review each send, and saved opt-outs remain in force. School contribution preferences remain opt-in and their notices are not released by this change.
+- **Reversibility:** Turn sending off by school or pause it for all schools with `MELO_BILLING_EMAILS_DISABLED=true`. Restore strict opt-in by changing the default for an absent choice. Stored choices do not need a data migration.
+- **Audit status:** Pending review.
+
+### DEV-003 — Pilot UI walkthrough after deployment
+
+- **Date and scope:** 2026-12-17, `release/pilot-ui-93e5353b`, Pilot Admin, Portal, Platform and Teacher only.
+- **Rule overridden:** For this release only, defer the agent browser checks in `AGENTS.md` and `verify-melo` until after Pilot deployment. DEV-002 alone did not authorize this.
+- **Decision:** Architecture recommended isolated QA first because automated tests cannot establish phone layout, keyboard focus or Gate recovery. John requested deployment to Pilot for his own walkthrough. The walkthrough remains open. No Production or Preview deployment, backend change or live test writes are authorized by this exception.
+- **Follow-up:** Check the affected phone and desktop workflows, restricted roles, Gate expiry and recovery. Use the previous verified Pilot deployment for each affected app if rollback is approved. Normal QA requirements resume on the next release.

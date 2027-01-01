@@ -119,13 +119,9 @@ test("detectAffectedApps maps changes using the workspace graph", () => {
     ["melo-admin", "melo-platform"],
   );
 
-  // packages/convex -> apps depending on @school/convex (excludes sites and www)
+  // packages/convex -> apps depending on @school/convex (excludes www)
   const convexChange = detectAffectedApps(["packages/convex/functions/billing.ts"], graph);
-  assert.deepEqual(convexChange, ["melo-admin", "melo-portal", "melo-teacher", "melo-platform", "melo-apply"]);
-
-  // packages/shared -> excludes www
-  const sharedChange = detectAffectedApps(["packages/shared/src/workspace-route-registry.ts"], graph);
-  assert.deepEqual(sharedChange, [
+  assert.deepEqual(convexChange, [
     "melo-admin",
     "melo-portal",
     "melo-teacher",
@@ -133,6 +129,10 @@ test("detectAffectedApps maps changes using the workspace graph", () => {
     "melo-apply",
     "melo-sites",
   ]);
+
+  // packages/shared -> all 7 apps (including sites and www)
+  const sharedChange = detectAffectedApps(["packages/shared/src/workspace-route-registry.ts"], graph);
+  assert.deepEqual(sharedChange, ALL_APPS);
 
   // packages/ui -> all 7 apps
   const uiChange = detectAffectedApps(["packages/ui/src/tokens.css"], graph);

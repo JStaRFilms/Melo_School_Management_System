@@ -62,10 +62,11 @@ function ThemeIcon({ icon }: { icon: (typeof themeOptions)[number]["icon"] }) {
   return <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>;
 }
 
-export function ThemeToggle({ preference, onChange, placement = "below-end" }: {
+export function ThemeToggle({ preference, onChange, placement = "below-end", label }: {
   preference: ThemePreference;
   onChange: (preference: ThemePreference) => void;
   placement?: "below-end" | "above-start";
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -98,9 +99,9 @@ export function ThemeToggle({ preference, onChange, placement = "below-end" }: {
       closeAndFocus();
     }}>
     <button ref={trigger} type="button" className={`${workspaceControlClass} min-w-11`}
-      aria-label="Color theme" aria-describedby={`${optionsId}-current`} aria-expanded={open} aria-controls={optionsId}
+      aria-label={label ?? "Color theme"} aria-describedby={`${optionsId}-current`} aria-expanded={open} aria-controls={optionsId}
       title={`Color theme: ${current.label}`} onClick={() => setOpen(wasOpen => !wasOpen)}>
-      <ThemeIcon icon={current.icon} />
+      {label ?? <ThemeIcon icon={current.icon} />}
       <svg aria-hidden="true" className="size-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4 4 4-4" /></svg>
     </button>
     <span id={`${optionsId}-current`} className="sr-only">{current.label}</span>

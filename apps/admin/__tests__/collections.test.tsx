@@ -43,7 +43,7 @@ vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
   localQueryResult: () => {
     const name = getFunctionName(query);
     if (name.endsWith(":getStudentRecordSummary")) return { name: "Ada Cole", admissionNumber: "123", className: "Primary 4", photoUrl: null, status: "active" };
-    if (name.endsWith(":getStudentTermFees")) return { totals, invoices: [{ number: "INV-1", issuedAt: 1, billedMinor: 12500, dueMinor: 5500 }], payments: [] };
+    if (name.endsWith(":getStudentTermFees")) return { totals: { ...totals, termAndRegularBilledMinor: totals.subtotalMinor, pastDueBilledMinor: 0 }, invoices: [{ number: "INV-1", issuedAt: 1, billedMinor: 12500, dueMinor: 5500 }], payments: [] };
     return name.endsWith(":listCollectionTerms") ? readTerms() : name.endsWith(":getCollectionClass") ? readClass(args) : readPage(args);
   },
   onUpdate(callback) {
@@ -165,6 +165,19 @@ it.each(["enrollment.intakes.manage", "academic.report_cards.preview"] as const)
   expect(inspector.getByRole("link", { name: "Ada Cole, student profile" })).toHaveAttribute(
     "href", "/admin/records/student?schoolId=school&studentId=student&classId=p4&sessionId=session&termId=first&tab=fees",
   );
+});
+
+it("hands off the class and term to Billing only for issuers and restores focus on return", () => {
+  const { rerender } = renderCollections();
+  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
+  expect(screen.queryByRole("link", { name: /Create one-off bill/ })).not.toBeInTheDocument();
+  effectiveCapabilities.push("finance.invoices.issue");
+  rerender(<ConvexProvider client={client}><CollectionsPage /></ConvexProvider>);
+  expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveAttribute("href",
+    "/billing?schoolId=school&classId=p4&sessionId=session&termId=first&from=collections&oneOff=1");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  act(() => window.history.replaceState(null, "", "/billing/collections?schoolId=school&classId=p4&sessionId=session&termId=first&focus=oneOffBill"));
+  expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveFocus();
 });
 
 it("does not show zero totals when the term is loading or unavailable", () => {

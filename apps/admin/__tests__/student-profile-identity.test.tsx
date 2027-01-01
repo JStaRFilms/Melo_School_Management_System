@@ -58,14 +58,14 @@ it.each(["profile", "family", "subjects"] as const)("opens a transferred-out sou
 
 it("reopens captured names, demographics, effective class, legacy emergency details and photo", async () => {
   mount();
-  expect(await screen.findByLabelText("First Name")).toHaveValue("Mary");
+  expect(await screen.findByLabelText("First name")).toHaveValue("Mary");
   expect(screen.getByLabelText("Middle name (optional)")).toHaveValue("Jane");
-  expect(screen.getByLabelText("Last Name")).toHaveValue("De La Cruz");
-  expect(screen.getByLabelText("Active Class")).toHaveValue("promoted");
-  expect(screen.getByLabelText("House Group")).toHaveValue("Blue");
-  expect(screen.getByLabelText("Birth Date")).toHaveValue("2014-05-15");
-  expect(screen.getByLabelText("Guardian Name")).toHaveValue("Recorded Guardian");
-  expect(screen.getByLabelText("Contact Phone")).toHaveValue("legacy phone");
+  expect(screen.getByLabelText("Last name")).toHaveValue("De La Cruz");
+  expect(screen.getByLabelText("Active class")).toHaveValue("promoted");
+  expect(screen.getByLabelText("House group")).toHaveValue("Blue");
+  expect(screen.getByLabelText("Date of birth")).toHaveValue("2014-05-15");
+  expect(screen.getByLabelText("Guardian name")).toHaveValue("Recorded Guardian");
+  expect(screen.getByLabelText("Contact phone")).toHaveValue("legacy phone");
   expect(screen.getByText(/Address on file: Household address/)).toBeInTheDocument();
   expect(screen.getByAltText("Retained photo")).toHaveAttribute("src", "https://example.test/photo.jpg");
   expect(screen.queryByLabelText("Confirm class assignment")).not.toBeInTheDocument();
@@ -73,7 +73,7 @@ it("reopens captured names, demographics, effective class, legacy emergency deta
 
 it("leaves the student portal password empty when opening the profile", async () => {
   mount();
-  const password = await screen.findByLabelText("Temporary Password");
+  const password = await screen.findByLabelText("Temporary password");
   expect(password).toHaveValue("");
   expect(password).toHaveAttribute("type", "password");
   expect(password).toBeRequired();
@@ -81,7 +81,7 @@ it("leaves the student portal password empty when opening the profile", async ()
 
 it("name-only edits omit reassignment, unchanged addresses/emergency and admission-number intent", async () => {
   mount();
-  fireEvent.change(await screen.findByLabelText("First Name"), { target: { value: "Marie" } });
+  fireEvent.change(await screen.findByLabelText("First name"), { target: { value: "Marie" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Identity" }));
   await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
   expect(mocks.update.mock.calls[0][0]).toMatchObject({ firstName: "Marie", middleName: "Jane", lastName: "De La Cruz" });
@@ -93,9 +93,9 @@ it("name-only edits omit reassignment, unchanged addresses/emergency and admissi
 it.each(["structured", "full-name"] as const)("reports normalized saved names in %s mode without relying on blur", async (mode) => {
   const notice = vi.fn();
   mount(notice);
-  await screen.findByLabelText("First Name");
+  await screen.findByLabelText("First name");
   if (mode === "structured") {
-    fireEvent.change(screen.getByLabelText("Last Name"), { target: { value: "de la CRUZ-roBERTs" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "de la CRUZ-roBERTs" } });
   } else {
     fireEvent.click(screen.getByRole("button", { name: "Use full name" }));
     fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "mARY jANE de la CRUZ-roBERTs" } });
@@ -107,12 +107,12 @@ it.each(["structured", "full-name"] as const)("reports normalized saved names in
 
 it("confirms only an actual class change, preserves fields on cancel and sends reviewed effective expectations", async () => {
   mount();
-  fireEvent.change(await screen.findByLabelText("Active Class"), { target: { value: "other" } });
+  fireEvent.change(await screen.findByLabelText("Active class"), { target: { value: "other" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Identity" }));
   expect(await screen.findByRole("dialog")).toHaveTextContent("Are you sure?");
   expect(mocks.update).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByLabelText("Active Class")).toHaveValue("other");
+  expect(screen.getByLabelText("Active class")).toHaveValue("other");
   fireEvent.click(screen.getByRole("button", { name: "Save Identity" }));
   fireEvent.click(await screen.findByRole("button", { name: "Confirm class change" }));
   await waitFor(() => expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ classId: "other", confirmClassAssignment: true, expectedClassId: "promoted", expectedSessionId: "session-new" })));
@@ -121,7 +121,7 @@ it("confirms only an actual class change, preserves fields on cancel and sends r
 it("sends an explicit reviewed null sentinel when there is no active session", async () => {
   mocks.profile.activeSessionId = null;
   mount();
-  fireEvent.change(await screen.findByLabelText("Active Class"), { target: { value: "other" } });
+  fireEvent.change(await screen.findByLabelText("Active class"), { target: { value: "other" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Identity" }));
   expect(mocks.update).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole("button", { name: "Confirm class change" }));
@@ -131,7 +131,7 @@ it("sends an explicit reviewed null sentinel when there is no active session", a
 it("reports stale assignments without retrying or overwriting them", async () => {
   const notice = vi.fn(); mocks.update.mockRejectedValueOnce(new Error("Assignment changed. Reload and review."));
   mount(notice);
-  fireEvent.change(await screen.findByLabelText("Active Class"), { target: { value: "other" } });
+  fireEvent.change(await screen.findByLabelText("Active class"), { target: { value: "other" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Identity" }));
   fireEvent.click(await screen.findByRole("button", { name: "Confirm class change" }));
   await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.objectContaining({ tone: "error", message: expect.stringMatching(/reload and review/i) })));

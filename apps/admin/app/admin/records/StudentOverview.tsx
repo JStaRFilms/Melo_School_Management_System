@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import { StatusBadge, WorkspacePanel, workspaceControlClass } from "@school/ui";
@@ -14,20 +15,22 @@ import { studentPeriodParams, type StudentPeriodSelection, type StudentScope } f
 const enrollment = api.functions.academic.studentEnrollment;
 const date = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeZone: "Africa/Lagos" });
 
-export function StudentOverview({ scope, selection, className }: { scope: StudentScope; selection: StudentPeriodSelection; className: string }) {
+export function StudentOverview({ scope, selection, className, editorReturnTo }: { scope: StudentScope; selection: StudentPeriodSelection; className: string; editorReturnTo?: string }) {
   const { workspaceAccess, selectedSchoolId } = useAuth();
+  const pathname = usePathname();
+  const query = useSearchParams().toString();
   const profile = useQuery(enrollment.getStudentProfile, scope);
   const family = useQuery(enrollment.getFamilyRecordProfile, scope);
   const history = useQuery(enrollment.getStudentEnrollmentHistory, { ...scope, paginationOpts: { cursor: null, numItems: 8 } });
   const guardian = family?.parents.find(parent => parent.isPrimaryContact) ?? family?.parents[0];
   const params = { schoolId: scope.schoolId, ...studentPeriodParams({ ...selection, termId: selection.termId || undefined }), studentId: scope.studentId };
-  const familyHref = studentWorkspaceHref("family", params);
+  const familyHref = studentWorkspaceHref("family", { ...params, returnTo: query ? `${pathname}?${query}` : pathname });
   const canOpenFamily = getAdminWorkspaceAccess(familyHref.split("?")[0], workspaceAccess, Boolean(selectedSchoolId)).state === "allowed";
   const details = [profile?.houseName && ["House", profile.houseName], profile?.dateOfBirth && ["Date of birth", date.format(profile.dateOfBirth)]];
   const guardianName = guardian?.name ?? profile?.guardianName;
   const phone = guardian ? guardian.phone : profile?.guardianPhone;
   const email = guardian?.email && !guardian.email.toLowerCase().endsWith(".local") ? guardian.email : null;
-  return <WorkspacePanel title="Student and family" compact action={<Link className={workspaceControlClass} href={studentWorkspaceHref("editor", params)}>Edit student profile</Link>}>
+  return <WorkspacePanel title="Student and family" compact action={<Link className={workspaceControlClass} href={studentWorkspaceHref("editor", { ...params, returnTo: editorReturnTo })}>Edit student profile</Link>}>
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,290px),1fr))] gap-px border-t border-ui-border bg-ui-border">
       <section className="min-w-0 bg-ui-surface p-3.5" aria-label="Primary contact">
         <h3 className="text-xs font-extrabold text-ui-fg-muted">Primary contact</h3>

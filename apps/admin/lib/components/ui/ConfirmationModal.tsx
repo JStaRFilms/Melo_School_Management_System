@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { AlertTriangle, CheckCircle2, Info, Loader2 } from "lucide-react";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +17,12 @@ export interface ConfirmationModalProps {
   confirmDisabled?: boolean;
   children?: React.ReactNode;
 }
+
+const statusStyles = {
+  danger: { icon: AlertTriangle, classes: "border-status-error-border bg-status-error-bg text-status-error-fg" },
+  emerald: { icon: CheckCircle2, classes: "border-status-success-border bg-status-success-bg text-status-success-fg" },
+  warning: { icon: AlertTriangle, classes: "border-status-warning-border bg-status-warning-bg text-status-warning-fg" },
+};
 
 export function ConfirmationModal({
   isOpen,
@@ -111,51 +118,15 @@ export function ConfirmationModal({
 
   if (!isOpen || !mounted) return null;
 
-  const getButtonStyles = () => {
-    switch (confirmVariant) {
-      case "danger":
-        return "bg-rose-600 hover:bg-rose-700 text-white shadow-xs";
-      case "emerald":
-        return "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs";
-      case "warning":
-        return "bg-amber-600 hover:bg-amber-700 text-white shadow-xs";
-      default:
-        return "bg-brand-primary hover:opacity-90 text-[var(--school-primary-contrast)] shadow-xs";
-    }
-  };
-
-  const getIcon = () => {
-    switch (confirmVariant) {
-      case "danger":
-        return (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 border border-rose-100">
-            <AlertTriangle className="h-5 w-5" />
-          </div>
-        );
-      case "emerald":
-        return (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100">
-            <CheckCircle2 className="h-5 w-5" />
-          </div>
-        );
-      case "warning":
-        return (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 border border-amber-100">
-            <AlertTriangle className="h-5 w-5" />
-          </div>
-        );
-      default:
-        return (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 border border-slate-200">
-            <Info className="h-5 w-5" />
-          </div>
-        );
-    }
-  };
+  const status = confirmVariant === "primary" ? undefined : statusStyles[confirmVariant];
+  const Icon = status?.icon ?? Info;
+  const confirmClass = status
+    ? `inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-extrabold enabled:hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-fg disabled:cursor-not-allowed disabled:border-ui-border disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted ${status.classes}`
+    : workspacePrimaryClass;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-[color:var(--melo-scrim)] p-4 animate-in fade-in duration-150"
       onClick={() => {
         if (!isLoading) onClose();
       }}
@@ -167,16 +138,18 @@ export function ConfirmationModal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto"
+        className="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-ui-border bg-ui-surface p-5 text-ui-fg shadow-xl outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
-          <div aria-hidden="true">{getIcon()}</div>
+          <div aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-lg border ${status?.classes ?? "border-ui-border bg-ui-surface-subtle text-ui-accent-fg"}`}>
+            <Icon className="size-5" />
+          </div>
           <div className="space-y-1 min-w-0 flex-1">
-            <h3 id={titleId} className="font-display text-sm sm:text-base font-bold text-slate-950 leading-snug">
+            <h3 id={titleId} className="text-sm font-extrabold leading-snug sm:text-base">
               {title}
             </h3>
-            <p id={descriptionId} className="text-xs text-slate-500 leading-relaxed whitespace-pre-line">
+            <p id={descriptionId} className="whitespace-pre-line text-xs leading-relaxed text-ui-fg-muted">
               {description}
             </p>
           </div>
@@ -184,13 +157,13 @@ export function ConfirmationModal({
 
         {children}
 
-        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 pt-2 border-t border-slate-100">
+        <div className="flex flex-col-reverse justify-end gap-2 border-t border-ui-border pt-3 sm:flex-row">
           <button
             ref={cancelButtonRef}
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2.5 sm:py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2 cursor-pointer disabled:opacity-50 text-center"
+            className={workspaceControlClass}
           >
             Cancel
           </button>
@@ -198,11 +171,11 @@ export function ConfirmationModal({
             type="button"
             onClick={onConfirm}
             disabled={isLoading || confirmDisabled}
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 sm:py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 text-center ${getButtonStyles()}`}
+            className={confirmClass}
           >
             {isLoading ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
                 <span>Processing...</span>
               </>
             ) : (

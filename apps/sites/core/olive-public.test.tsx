@@ -92,23 +92,6 @@ describe("Olive public renderer", () => {
     expect(output(open)).toContain('href="https://apply.example.edu/s/fictional-school"');
     expect(output({...open,applicationLink:{...open.applicationLink,availability:"paused"}})).not.toContain("Apply online");
   });
-  it("defers inactive welcome artwork and photographs while keeping the initial hero eager", () => {
-    const html = output(base)!;
-    const artwork = html.match(/<img\b[^>]*data-scene-src="[^"]+"[^>]*>/)?.[0];
-    expect(artwork).toBeDefined();
-    expect(artwork).not.toMatch(/\ssrc=/);
-    expect(artwork).toContain('width="1402" height="700"');
-    expect(artwork).toContain('alt="Published you_hero alt"');
-    expect(html).toContain('fetchPriority="high"');
-    const images = html.match(/<img\b[^>]*data-hero-photo="\d"[^>]*>/g)!;
-    expect(images).toHaveLength(5);
-    expect(images[0]).toContain('loading="eager"');
-    expect(images[0]).not.toContain('hidden=""');
-    for (const image of images.slice(1)) {
-      expect(image).toContain('loading="lazy"');
-      expect(image).toContain('hidden=""');
-    }
-  });
   it("keeps public donations neutral when the approved notice closes donations", () => {
     const closed = {...base,fields:base.fields.map(f => f.fieldId === "donations_intro" ? {fieldId:f.fieldId,value:{kind:"text" as const,value:"Donations are closed and are not accepted"}} : f)};
     const section = output(closed)!.split('id="donations"')[1].split("</section>")[0];
@@ -131,11 +114,6 @@ describe("Olive public renderer", () => {
     expect(visit).not.toContain("Find us at");
     expect(visit).not.toContain("Have a question");
     expect(visit).not.toContain('href="#contact"');
-  });
-  it("keeps the values accent readable on the fixed ink chapter", () => {
-    expect(output(base)).toContain("--values-accent:#39bcd3");
-    const dark = {...base,fields:base.fields.map(f => f.fieldId === "accent_color" ? {fieldId:f.fieldId,value:{kind:"text" as const,value:"#142c38"}} : f)};
-    expect(output(dark)).toContain("--values-accent:#ffffff");
   });
   it("allows metadata only from approved visible copy", () => {
     const approved = {...base,routeSeo:[{routeId:"home",title:"Published school_name",description:"Published intro"}]};

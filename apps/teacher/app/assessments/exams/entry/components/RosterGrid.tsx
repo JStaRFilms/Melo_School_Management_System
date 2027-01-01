@@ -1,5 +1,7 @@
 "use client";
 
+import { gradeBadgeColors } from "@school/shared/theme";
+import { GradeBadge } from "@school/ui";
 import Link from "next/link";
 import { ScoreNumberInput } from "@school/shared/drafts";
 import type { ExamInputMode } from "@school/shared";
@@ -15,7 +17,6 @@ import type {
 } from "@/lib/types";
 import { RosterGridRow } from "./RosterGridRow";
 import { ExamModeIndicator } from "./ExamModeIndicator";
-import { Calculator } from "lucide-react";
 import {
   getEffectiveValue,
   computeDerivedValues,
@@ -71,10 +72,8 @@ export function RosterGrid({
       weights.ca2Max !== sheetWeights.ca2Max || weights.ca3Max !== sheetWeights.ca3Max ||
       weights.examContributionMax !== sheetWeights.examContributionMax;
   });
-  const examLabel = mixedLegacy ? "Exam /row limit" : `Exam /${policy?.examRawMax ?? (examInputMode === "raw40" ? 40 : 60)}`;
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 md:space-y-6">
       {/* Header row - exact match from desktop mockup */}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div className="space-y-1">
@@ -90,8 +89,7 @@ export function RosterGrid({
         {!policy && !mixedLegacy && <ExamModeIndicator examInputMode={examInputMode} />}
       </div>
 
-      {/* ============ MOBILE: Card layout (exact match from mobile mockup) ============ */}
-      <div className="md:hidden space-y-4">
+      <div className="space-y-2 md:hidden">
         {roster.map((student) => {
           const rowPolicy = scoreRowPolicy(examInputMode, policy, student.assessmentRecord);
           const rowExamMax = rowPolicy.examRawMax;
@@ -121,8 +119,6 @@ export function RosterGrid({
           );
           const studentErrors =
             validationErrors.get(student.studentId) ?? {};
-          const isIncomplete =
-            ca1 === null && ca2 === null && ca3 === null && examRaw === null;
           const reportCardHref = buildReportCardHref({
             studentId: student.studentId,
             sessionId,
@@ -136,19 +132,28 @@ export function RosterGrid({
             classId,
           });
 
+          const nameId = `score-mobile-${student.studentId}-name`;
+          const fields = [
+            { field: "ca1", label: "CA 1", value: ca1, max: rowPolicy.ca1Max },
+            { field: "ca2", label: "CA 2", value: ca2, max: rowPolicy.ca2Max },
+            { field: "ca3", label: "CA 3", value: ca3, max: rowPolicy.ca3Max },
+            { field: "examRawScore", label: "Exam", value: examRaw, max: rowExamMax },
+          ] as const;
+
           return (
             <div
               key={student.studentId}
-              className={`student-card p-4 space-y-4 ${isIncomplete ? "opacity-60" : ""}`}
+              role="group"
+              aria-labelledby={nameId}
+              className="student-card space-y-2 p-2.5 focus-within:bg-ui-surface-subtle"
             >
-              {/* Student header - exact match from mobile mockup */}
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-ui-surface-subtle flex items-center justify-center font-black text-[10px] text-ui-fg-muted">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-ui-surface-subtle text-xs font-black text-ui-fg-muted">
                     {getInitials(student.studentName)}
                   </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-ui-fg leading-none">
+                  <div className="min-w-0">
+                    <h3 id={nameId} className="break-words text-sm font-bold leading-snug text-ui-fg">
                       {student.studentName}
                     </h3>
                     {reportCardHref ? (
@@ -171,117 +176,43 @@ export function RosterGrid({
                 </div>
               </div>
 
-              {/* Score inputs - exact 4-column grid from mobile mockup */}
-              <div className="grid grid-cols-4 gap-2">
-                <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-ca1`} className="text-[8px] font-black editorial-spacing text-center block text-ui-fg-muted">
-                    CA1 /{rowPolicy.ca1Max}
-                  </label>
-                  <ScoreNumberInput
-                    id={`mobile-${student.studentId}-ca1`}
-                    value={ca1}
-                    min={0}
-                    max={rowPolicy.ca1Max}
-                    step="0.01"
-                    disabled={!isEditable}
-                    onScoreChange={(next) => onScoreChange(student.studentId, "ca1", next)}
-                    placeholder="--"
-                    className={`score-input-mobile ${studentErrors.ca1 ? "error" : ""}`}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-ca2`} className="text-[8px] font-black editorial-spacing text-center block text-ui-fg-muted">
-                    CA2 /{rowPolicy.ca2Max}
-                  </label>
-                  <ScoreNumberInput
-                    id={`mobile-${student.studentId}-ca2`}
-                    value={ca2}
-                    min={0}
-                    max={rowPolicy.ca2Max}
-                    step="0.01"
-                    disabled={!isEditable}
-                    onScoreChange={(next) => onScoreChange(student.studentId, "ca2", next)}
-                    placeholder="--"
-                    className={`score-input-mobile ${studentErrors.ca2 ? "error" : ""}`}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-ca3`} className="text-[8px] font-black editorial-spacing text-center block text-ui-fg-muted">
-                    CA3 /{rowPolicy.ca3Max}
-                  </label>
-                  <ScoreNumberInput
-                    id={`mobile-${student.studentId}-ca3`}
-                    value={ca3}
-                    min={0}
-                    max={rowPolicy.ca3Max}
-                    step="0.01"
-                    disabled={!isEditable}
-                    onScoreChange={(next) => onScoreChange(student.studentId, "ca3", next)}
-                    placeholder="--"
-                    className={`score-input-mobile ${studentErrors.ca3 ? "error" : ""}`}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-exam`} className="text-[8px] font-black editorial-spacing text-center block text-status-warning-fg">
-                    {mixedLegacy ? `Exam /${rowExamMax}` : examLabel}
-                  </label>
-                  <ScoreNumberInput
-                    id={`mobile-${student.studentId}-exam`}
-                    value={examRaw}
-                    min={0}
-                    max={rowExamMax}
-                    step="0.01"
-                    disabled={!isEditable}
-                    onScoreChange={(next) => onScoreChange(student.studentId, "examRawScore", next)}
-                    placeholder="--"
-                    className={`score-input-mobile bg-status-warning-bg border-status-warning-border ${studentErrors.examRawScore ? "error" : ""}`}
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                {fields.map(({ field, label, value, max }) => {
+                  const isExam = field === "examRawScore";
+                  const id = `mobile-${student.studentId}-${isExam ? "exam" : field}`;
+                  const error = studentErrors[field];
+                  return (
+                    <div key={field} className="min-w-0">
+                      <label htmlFor={id} className={`mb-1 block text-xs font-bold ${isExam ? "text-status-warning-fg" : "text-ui-fg-muted"}`}>
+                        {label} /{max}
+                      </label>
+                      <ScoreNumberInput
+                        id={id}
+                        value={value}
+                        min={0}
+                        max={max}
+                        step="0.01"
+                        disabled={!isEditable}
+                        onScoreChange={(next) => onScoreChange(student.studentId, field, next)}
+                        placeholder="--"
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? `${id}-error` : undefined}
+                        title={error}
+                        className={`score-input-mobile ${isExam ? "bg-status-warning-bg border-status-warning-border" : ""} ${error ? "error" : ""}`}
+                      />
+                      {error && <span id={`${id}-error`} className="sr-only">{error}</span>}
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Read-only calculation bar - exact match from mobile mockup */}
-              <div className="bg-ui-surface-subtle rounded-lg py-2 px-3 space-y-1.5">
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-ui-fg-muted">
+                <span>Total /100: <strong className="text-ui-fg tabular-nums">{derived.total?.toFixed(2) ?? "--"}</strong></span>
+                <span>Grade: <GradeBadge letter={derived.gradeLetter} colors={gradeBadgeColors(derived.gradeColor)} /></span>
                 {rowPolicy.examRawMax !== rowPolicy.examContributionMax && (
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Calculator className="w-3 h-3 text-ui-fg-muted" />
-                      <span className="text-xs font-bold text-ui-fg-muted uppercase tracking-tighter">
-                        Scaled Score (/{rowPolicy.examContributionMax})
-                      </span>
-                    </div>
-                    <span className="text-sm font-black text-ui-accent-fg">
-                      {derived.examScaledScore !== null
-                        ? derived.examScaledScore.toFixed(2)
-                        : "--"}
-                    </span>
-                  </div>
+                  <span>Scaled exam /{rowPolicy.examContributionMax}: <strong className="text-ui-accent-fg tabular-nums">{derived.examScaledScore?.toFixed(2) ?? "--"}</strong></span>
                 )}
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-ui-fg-muted editorial-spacing">
-                    Total /100
-                  </span>
-                  <span className="text-sm font-black text-ui-fg">
-                    {derived.total !== null ? derived.total.toFixed(2) : "--"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-ui-fg-muted editorial-spacing">
-                    Grade
-                  </span>
-                  <span
-                    className="text-sm font-black" style={{color: derived.gradeColor}}
-                  >
-                    {derived.gradeLetter ?? "--"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-ui-fg-muted editorial-spacing">
-                    Remark
-                  </span>
-                  <span className="text-[9px] font-bold text-ui-fg-muted editorial-spacing">
-                    {derived.remark ?? "--"}
-                  </span>
-                </div>
+                {derived.remark && <span>{derived.remark}</span>}
               </div>
             </div>
           );

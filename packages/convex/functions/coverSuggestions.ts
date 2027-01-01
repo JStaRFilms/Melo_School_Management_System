@@ -62,7 +62,7 @@ async function isActiveOffering(ctx: ReadCtx, slot: Slot) {
     ctx.db.query("classSubjects").withIndex("by_class_and_subject", (q) => q.eq("classId", slot.classId).eq("subjectId", slot.subjectId)).first(),
   ]);
   return classRow?.schoolId === slot.schoolId && !classRow.isArchived && subject?.schoolId === slot.schoolId &&
-    !subject.isArchived && link?.schoolId === slot.schoolId;
+    !subject.isArchived && link?.schoolId === slot.schoolId && !link.inactive;
 }
 
 async function isEligibleTeacher(ctx: ReadCtx, schoolId: Id<"schools">, user: Doc<"users"> | null) {

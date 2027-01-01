@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import ServicesLayout from "../app/services/layout";
 import { PersistentPlatformShell } from "../lib/PersistentPlatformShell";
 
 const mocks = vi.hoisted(() => ({ replace: vi.fn(), auth: vi.fn(), pathname: "/services" }));
+vi.mock("next/link", () => ({ default: ({ children, ...props }: { children: ReactNode; href: string }) => <a {...props}>{children}</a> }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock("@/AuthProvider", () => ({ useAuth: mocks.auth }));
 vi.mock("@/auth-client", () => ({ authClient: {} }));
@@ -16,28 +18,6 @@ vi.mock("@school/shared", async () => ({
 
 afterEach(() => { cleanup(); localStorage.clear(); mocks.pathname = "/services"; vi.clearAllMocks(); vi.restoreAllMocks(); });
 
-it("wraps Services in the Platform menu and exposes labeled destinations and account actions", () => {
-  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  mocks.auth.mockReturnValue({ isAuthenticated: true, isLoading: false, isPlatformAdmin: true });
-  render(<PersistentPlatformShell><ServicesLayout><main>Existing Services workspace</main></ServicesLayout></PersistentPlatformShell>);
-  expect(screen.getAllByRole("main")).toHaveLength(1);
-  expect(screen.getByRole("banner")).toHaveClass("bg-ui-surface", "text-ui-fg");
-  const menu = screen.getByRole("button", { name: "Platform menu" });
-  fireEvent.click(menu);
-  const dialog = within(screen.getByRole("dialog", { name: "Platform menu" }));
-  expect(dialog.getByRole("link", { name: "Services" })).toHaveAttribute("aria-current", "page");
-  expect(dialog.getByRole("link", { name: "Commercial" })).toHaveAttribute("href", "/commercial");
-  expect(dialog.getByRole("button", { name: "Sign out" })).toBeVisible();
-  const theme = dialog.getByRole("button", { name: "Color theme" });
-  expect(theme).toHaveAccessibleDescription("Light");
-  fireEvent.click(theme);
-  fireEvent.click(dialog.getByRole("button", { name: "Dark" }));
-  expect(document.documentElement).toHaveClass("dark");
-  expect(screen.getByRole("main").parentElement).toHaveClass("bg-ui-bg", "text-ui-fg");
-  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
-  expect(menu).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByRole("button", { name: "Color theme" })).toHaveAccessibleDescription("Dark");
-});
 
 it("keeps the Platform header mounted across sibling routes and bypasses auth routes", () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -56,6 +36,25 @@ it("keeps the Platform header mounted across sibling routes and bypasses auth ro
   view.rerender(<PersistentPlatformShell><p>Platform sign in</p></PersistentPlatformShell>);
   expect(screen.queryByRole("banner")).not.toBeInTheDocument();
   expect(screen.getByText("Platform sign in")).toBeInTheDocument();
+});
+
+it("keeps all five links and the active destination in the mobile menu on nested routes", () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const signOut = vi.fn();
+  mocks.auth.mockReturnValue({ isAuthenticated: true, isLoading: false, isPlatformAdmin: true, signOut });
+  mocks.pathname = "/schools/create";
+  render(<PersistentPlatformShell><p>Create school form</p></PersistentPlatformShell>);
+  fireEvent.click(screen.getByRole("button", { name: "Platform menu" }));
+  const menu = within(screen.getByRole("dialog", { name: "Platform menu" }));
+  const nav = within(menu.getByRole("navigation", { name: "Platform navigation" }));
+  expect(nav.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/schools", "/groups", "/audit", "/commercial", "/services"]);
+  expect(nav.getByRole("link", { name: "Schools" })).toHaveAttribute("aria-current", "page");
+  expect(nav.getByRole("link", { name: "School groups" })).not.toHaveAttribute("aria-current");
+
+  fireEvent.click(menu.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Sign out" })).getByRole("button", { name: "Back" }));
+  expect(screen.getByRole("dialog", { name: "Platform menu" })).toBeVisible();
+  expect(signOut).not.toHaveBeenCalled();
 });
 
 it("uses the saved dark theme while checking Platform access and mounts content when ready", () => {

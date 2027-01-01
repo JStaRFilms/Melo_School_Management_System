@@ -1,11 +1,14 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { AlertTriangle, CheckCircle2, HardDrive, Loader2 } from "lucide-react";
 import { getErrorMessage } from "@school/shared/toast";
+import { workspaceInputClass } from "@school/ui";
 import {
   PlatformSheet,
   SheetFooterButtons,
@@ -119,7 +122,7 @@ export function FreeTrialStorageModal({
     <PlatformSheet
       labelledBy="free-trial-storage-title"
       title="Free-trial storage"
-      subtitle={school.name}
+      subtitle={<PlatformRedactable id={`${school._id}:storage-dialog`} kind="name" value={school.name} />}
       closeLabel="Close storage provisioning"
       dismissDisabled={isSubmitting}
       onClose={onClose}
@@ -252,7 +255,7 @@ export function FreeTrialStorageModal({
                   setConfirmedInventoryKey(inventoryKey);
                 }}
                 autoComplete="off"
-                className="mt-2 w-full rounded-xl border border-ui-border px-3 py-2 font-mono text-xs text-ui-fg focus:border-ui-accent-fg focus:outline-none"
+                className={`${workspaceInputClass} mt-2`}
               />
             </div>
 
