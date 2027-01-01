@@ -650,6 +650,7 @@ describe("default-school shell", () => {
     ["/academic/sessions", "academic.classes.manage"], ["/academic/classes", "academic.classes.manage"],
     ["/academic/subjects", "academic.subjects.manage"], ["/academic/events", "academic.classes.manage"],
     ["/assessments/results/entry", "academic.assessments.enter"], ["/assessments/report-cards", "academic.report_cards.preview"],
+    ["/assessments/report-cards/release", "academic.report_cards.preview"],
     ["/admin", "staff.list.view"], ["/admin/group", "audit.group.view"],
     ["/admin/records/student", "enrollment.intakes.manage"], ["/admin/records/class", "academic.classes.manage"],
   ])("mounts the exact route %s with selected-branch authority", (route, capability) => {
@@ -672,7 +673,7 @@ describe("default-school shell", () => {
 
   it.each([
     "/assessments/report-cards/manual-adjustments", "/assessments/report-cards/backfill",
-    "/assessments/report-cards/release", "/assessments/report-card-extras", "/admin/unreviewed",
+    "/assessments/report-card-extras", "/admin/unreviewed",
   ])("does not mount an unaudited page after a branch switch: %s", route => {
     path = route;
     selectedSchoolId = "branch-two";
