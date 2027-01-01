@@ -44,6 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   path = "/assessments/exams/entry";
+  window.history.replaceState(null, "", path);
   access = defaultAccess;
   selectedSchoolId = null;
   sessionRole = "teacher";
@@ -115,6 +116,8 @@ describe("teacher selected-branch shell", () => {
 
   it("awaits the dirty departure guard and clears route entity parameters only after approval", async () => {
     mocks.departure.mockResolvedValueOnce(false);
+    const oldSearch = "?classId=default-class&sourceIds=default-source&futureRecord=default-record&releaseKind=midterm_ca";
+    window.history.replaceState(null, "", `${path}${oldSearch}#old-selection`);
     render(<StaffWorkspace><p>Exam records</p></StaffWorkspace>);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "default" });
     const switcher = screen.getByRole("button", { name: /Active branch:/ });
@@ -123,13 +126,19 @@ describe("teacher selected-branch shell", () => {
     await waitFor(() => expect(switcher).toHaveAttribute("aria-disabled", "false"));
     expect(mocks.departure).toHaveBeenCalledWith({ kind: "branch", schoolId: "branch-two" });
     expect(mocks.select).not.toHaveBeenCalled();
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(oldSearch);
+    expect(window.location.hash).toBe("#old-selection");
 
     mocks.departure.mockResolvedValueOnce(true);
+    mocks.select.mockImplementationOnce(() => {
+      expect(window.location.pathname).toBe(path);
+      expect(window.location.search).toBe("?releaseKind=midterm_ca");
+      expect(window.location.hash).toBe("");
+    });
     fireEvent.click(switcher);
     fireEvent.click(screen.getByRole("option", { name: "Branch Two" }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("branch-two"));
-    expect(mocks.replace).toHaveBeenCalledWith("/assessments/exams/entry");
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it("shows connection issues in the header and stays quiet while connected", () => {
@@ -159,7 +168,7 @@ describe("teacher selected-branch shell", () => {
   });
 
   it("denies a selected direct URL whose caller chain is still unscoped", () => {
-    path = "/planning/videos";
+    path = "/planning/videos/unreviewed-child";
     selectedSchoolId = "branch-two";
     access = branchAccess;
     render(<StaffWorkspace><p>Legacy planning data</p></StaffWorkspace>);
@@ -295,7 +304,8 @@ describe("teacher selected-branch shell", () => {
 
     const tools = within(screen.getByRole("region", { name: "Teacher tools" }));
     expect(tools.getByRole("link", { name: "Open report cards" })).toHaveAttribute("href", "/assessments/report-cards");
-    expect(tools.getAllByRole("link")).toHaveLength(1);
+    expect(tools.getByRole("link", { name: "Open workbench" })).toHaveAttribute("href", "/assessments/report-card-workbench");
+    expect(tools.getAllByRole("link")).toHaveLength(2);
   });
 
   it("does not require a teacher assignment from an authorized school administrator", () => {

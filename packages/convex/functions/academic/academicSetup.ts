@@ -1515,12 +1515,13 @@ export const promoteParentToTeacher = mutation({
 });
 
 export const restoreTeacher = mutation({
-  args: { teacherId: v.id("users") },
+  args: { schoolId: v.optional(v.id("schools")), teacherId: v.id("users") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "staff.account.suspend" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "staff.account.suspend" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.account.suspend");
 
     const teacher = await ctx.db.get(args.teacherId);
     if (
@@ -2064,12 +2065,13 @@ export const archiveSession = mutation({
 });
 
 export const restoreSession = mutation({
-  args: { sessionId: v.id("academicSessions") },
+  args: { schoolId: v.optional(v.id("schools")), sessionId: v.id("academicSessions") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const session = await ctx.db.get(args.sessionId);
     assertBranchDoc(session, schoolId);
@@ -2620,12 +2622,13 @@ export const archiveSubject = mutation({
 });
 
 export const restoreSubject = mutation({
-  args: { subjectId: v.id("subjects") },
+  args: { schoolId: v.optional(v.id("schools")), subjectId: v.id("subjects") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.subjects.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.subjects.manage" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.subjects.manage");
 
     const subject = await ctx.db.get(args.subjectId);
     assertBranchDoc(subject, schoolId);
@@ -3225,12 +3228,13 @@ export const archiveClass = mutation({
 });
 
 export const restoreClass = mutation({
-  args: { classId: v.id("classes") },
+  args: { schoolId: v.optional(v.id("schools")), classId: v.id("classes") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const classDoc = await ctx.db.get(args.classId);
     assertBranchDoc(classDoc, schoolId);

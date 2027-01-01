@@ -1,16 +1,24 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as renderPage, screen, waitFor } from "@testing-library/react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
+const render = (page: React.ReactElement) => renderPage(page, { wrapper: DepartureGuardProvider });
 import { getFunctionName } from "convex/server";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
 import GroupBranding, { BranchBrandingEditor } from "../app/admin/group/GroupBranding";
 import GroupDomainDefaults from "../app/admin/group/GroupDomainDefaults";
+import BranchGroupDefaultsPage from "../app/admin/settings/group-defaults/page";
 import OperationalOverview from "../app/admin/group/OperationalOverview";
 
 const mocks = vi.hoisted(() => ({
+  school: "annex",
   query: vi.fn(),
   preview: vi.fn(),
   save: vi.fn(),
 }));
+vi.mock("@/AuthProvider", () => ({
+  useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: mocks.school } } }),
+}));
+vi.mock("../app/admin/settings/components/SettingsNavigationTabs", () => ({ SettingsNavigationTabs: () => null }));
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
   useConvex: () => ({ query: mocks.preview }),
@@ -23,6 +31,19 @@ const defaults = { groupId, slug: "group", version: 0, defaults: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it("pins branch defaults to the active school, never the first linked membership", () => {
+  mocks.query.mockImplementation(ref => getFunctionName(ref).endsWith(":listUserBranches")
+    ? [{ ...branches[0], groupId }, { schoolId: "annex", name: "Annex", slug: "annex", groupId }]
+    : undefined);
+  const view = render(<BranchGroupDefaultsPage />);
+  const reads = () => mocks.query.mock.calls.filter(([ref]) => getFunctionName(ref).endsWith(":getBranchDomainSetting"));
+  expect(reads().map(([, args]) => args.schoolId)).toEqual(["annex"]);
+  mocks.school = "unlinked";
+  view.rerender(<BranchGroupDefaultsPage />);
+  expect(screen.getByText(/need an active membership/)).toBeVisible();
+  expect(reads()).toHaveLength(1);
 });
 
 it("branding distinguishes loading/empty, previews without mutation and confirms exact slug", async () => {

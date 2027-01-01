@@ -205,7 +205,7 @@ function TeacherReportCardPageContent() {
         termName={reportCard.termName}
         isLoading={Boolean(resolvedClassId) && batchStudents === undefined}
         isPrintingFullClass={isPrintClassMode}
-        extrasHref={selectedSchoolId ? undefined : extrasHref}
+        extrasHref={extrasHref}
         onSelectStudent={handleSelectStudent}
         onPrintFullClass={handlePrintFullClass}
       />

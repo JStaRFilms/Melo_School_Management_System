@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import schema from "../../../schema";
 import { api } from "../../../_generated/api";
 import type { Doc, Id } from "../../../_generated/dataModel";
+import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 
 declare global {
   interface ImportMeta {
@@ -1300,6 +1301,29 @@ describe("U6 routed workflow contracts", () => {
       guardianConsentRecorded: true,
       guardianConsentMethod: "Written consent",
     })).resolves.toMatchObject({ status: "initiated" });
+  });
+
+  it("scopes dual-authorized operators to the selected transfer party", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const tokenIdentifier = "https://transfer.test|regional";
+    await t.run(ctx => seedReviewedTenantOperatorWithCapabilities(ctx, [h.schoolA, h.schoolB, h.schoolC], tokenIdentifier, ["enrollment.intakes.manage"]));
+    const operator = t.withIdentity({ subject: "regional", tokenIdentifier });
+    const { transferId } = await operator.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA, destinationSchoolId: h.schoolB, studentId: h.studentId,
+      guardianConsentRecorded: true, guardianConsentMethod: "Signed form",
+    });
+    await expect(operator.query(getTransferRef, { schoolId: h.schoolC, transferId })).resolves.toBeNull();
+    await expect(operator.query(getStudentTransferHistoryRef, { schoolId: h.schoolB, studentId: h.studentId })).resolves.toEqual([]);
+    await expect(t.withIdentity(h.adminAIdentity).query(getTransferRef, { schoolId: h.schoolB, transferId })).rejects.toThrow();
+    await expect(operator.mutation(authorizeSourceReleaseRef, { schoolId: h.schoolB, transferId })).rejects.toThrow("Transfer record not found");
+    await expect(operator.mutation(rejectOrCancelTransferRef, { schoolId: h.schoolB, transferId, action: "cancelled", reason: "Wrong side" })).rejects.toThrow("not available in this branch");
+    await expect(operator.mutation(acceptDestinationTransferRef, { schoolId: h.schoolA, transferId, destinationClassId: h.classBId })).rejects.toThrow("Transfer record not found");
+    await operator.mutation(authorizeSourceReleaseRef, { schoolId: h.schoolA, transferId, sourceReleaseNote: "Private source evidence" });
+    const destinationView = await operator.query(getTransferRef, { schoolId: h.schoolB, transferId });
+    expect(destinationView).toMatchObject({ status: "source_released", sourceReleaseRecorded: true });
+    expect(destinationView).not.toHaveProperty("sourceReleaseNote");
+    await expect(operator.query(getTransferRef, { transferId })).resolves.toMatchObject({ sourceReleaseNote: "Private source evidence" });
   });
 
   it("replays transfer idempotently, rejects altered or stale intent, and keeps numbering claims", async () => {

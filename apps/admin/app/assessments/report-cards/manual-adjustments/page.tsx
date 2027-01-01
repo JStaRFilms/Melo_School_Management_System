@@ -1,8 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useDirtyForm } from "@school/shared/drafts";
+import { useActiveBranch } from "@/useActiveBranch";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getUserFacingErrorMessage, type ReportCardSheetData } from "@school/shared";
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
@@ -103,14 +106,15 @@ function extractPastedScores(text: string) {
 }
 
 export default function ManualAdjustmentsPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
   return (
     <Suspense fallback={<PageFallback />}>
-      <ManualAdjustmentsPageContent />
+      {schoolId ? <ManualAdjustmentsPageContent key={schoolId} schoolId={schoolId} /> : <PageFallback />}
     </Suspense>
   );
 }
 
-function ManualAdjustmentsPageContent() {
+function ManualAdjustmentsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -124,22 +128,27 @@ function ManualAdjustmentsPageContent() {
     [searchParams]
   );
 
+  const wrongBranch = searchParams.has("schoolId") && searchParams.get("schoolId") !== schoolId;
   const sessions = useQuery(
-    "functions/academic/adminSelectors:getAdminSessions" as never
+    "functions/academic/adminSelectors:getAdminSessions" as never, { schoolId } as never
   ) as SelectorOption[] | undefined;
+  const sessionIsValid = sessions?.some((option) => option.id === selection.sessionId);
   const terms = useQuery(
     "functions/academic/adminSelectors:getTermsBySession" as never,
-    selection.sessionId
-      ? ({ sessionId: selection.sessionId } as never)
+    !wrongBranch && sessionIsValid
+      ? ({ schoolId, sessionId: selection.sessionId } as never)
       : ("skip" as never)
   ) as SelectorOption[] | undefined;
+  const termIsValid = terms?.some((option) => option.id === selection.termId);
   const classes = useQuery(
-    "functions/academic/adminSelectors:getAllClasses" as never
+    "functions/academic/adminSelectors:getAllClasses" as never, { schoolId } as never
   ) as SelectorOption[] | undefined;
+  const classIsValid = classes?.some((option) => option.id === selection.classId);
   const students = useQuery(
     "functions/academic/reportCards:getStudentsForReportCardBatch" as never,
-    selection.sessionId && selection.termId && selection.classId
+    !wrongBranch && sessionIsValid && termIsValid && classIsValid
       ? ({
+          schoolId,
           sessionId: selection.sessionId,
           termId: selection.termId,
           classId: selection.classId,
@@ -152,10 +161,16 @@ function ManualAdjustmentsPageContent() {
       selection.classId &&
       selection.studentId
   );
+  const studentIsValid = students?.some((student) => student.studentId === selection.studentId);
+  const selectionUnavailable = wrongBranch || Boolean(
+    (selection.sessionId && sessions && !sessionIsValid) || (selection.termId && terms && !termIsValid) ||
+    (selection.classId && classes && !classIsValid) || (selection.studentId && students && !studentIsValid)
+  );
   const certificationState = useQuery(
     "functions/academic/reportCards:getStudentReportCardCertificationState" as never,
-    hasStudentTuple
+    hasStudentTuple && studentIsValid
       ? ({
+          schoolId,
           sessionId: selection.sessionId,
           termId: selection.termId,
           classId: selection.classId,
@@ -170,11 +185,12 @@ function ManualAdjustmentsPageContent() {
       }
     | undefined;
   const shouldLoadUncertifiedReport =
-    hasStudentTuple && certificationState?.drift === "not_certified";
+    hasStudentTuple && studentIsValid && certificationState?.drift === "not_certified";
   const reportCard = useQuery(
     "functions/academic/reportCards:getStudentReportCard" as never,
     shouldLoadUncertifiedReport
       ? ({
+          schoolId,
           sessionId: selection.sessionId,
           termId: selection.termId,
           classId: selection.classId,
@@ -195,11 +211,9 @@ function ManualAdjustmentsPageContent() {
         : certificationState.livePreview ?? null;
   const manualAdjustments = useQuery(
     "functions/academic/reportCardManualAdjustments:listManualAdjustmentsForStudent" as never,
-    selection.sessionId &&
-      selection.termId &&
-      selection.classId &&
-      selection.studentId
+    hasStudentTuple && studentIsValid && effectiveReportCard?.resultCalculationMode === "cumulative_annual"
       ? ({
+          schoolId,
           sessionId: selection.sessionId,
           termId: selection.termId,
           classId: selection.classId,
@@ -266,31 +280,31 @@ function ManualAdjustmentsPageContent() {
     setReasonRequiredError(false);
   }, [seedPayload]);
 
-  const replaceSelection = useCallback(
-    (next: Partial<typeof selection>) => {
-      appToast.dismiss(SAVE_TOAST_ID);
-      setReasonRequiredError(false);
-      const params = new URLSearchParams(searchParams.toString());
-      for (const key of ["sessionId", "termId", "classId", "studentId"] as const) {
-        if (next[key] === undefined) continue;
-        if (next[key]) params.set(key, next[key]!);
-        else params.delete(key);
-      }
-      if (next.sessionId !== undefined) {
-        params.delete("termId");
-        params.delete("classId");
-        params.delete("studentId");
-      } else if (next.termId !== undefined) {
-        params.delete("classId");
-        params.delete("studentId");
-      } else if (next.classId !== undefined) {
-        params.delete("studentId");
-      }
-      const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-    },
-    [pathname, router, searchParams]
-  );
+  async function replaceSelection(next: Partial<typeof selection>) {
+    if (!await requestDeparture({ kind: "close" })) return;
+    appToast.dismiss(SAVE_TOAST_ID);
+    setReasonRequiredError(false);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("schoolId", schoolId);
+    if (wrongBranch) for (const key of ["sessionId", "termId", "classId", "studentId", "returnTo"]) params.delete(key);
+    for (const key of ["sessionId", "termId", "classId", "studentId"] as const) {
+      if (next[key] === undefined) continue;
+      if (next[key]) params.set(key, next[key]!);
+      else params.delete(key);
+    }
+    if (next.sessionId !== undefined) {
+      params.delete("termId");
+      params.delete("classId");
+      params.delete("studentId");
+    } else if (next.termId !== undefined) {
+      params.delete("classId");
+      params.delete("studentId");
+    } else if (next.classId !== undefined) {
+      params.delete("studentId");
+    }
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }
 
   const changedRows = useMemo(
     () =>
@@ -300,6 +314,15 @@ function ManualAdjustmentsPageContent() {
       }),
     [cumulativeRows, drafts]
   );
+
+  const requestDeparture = useDirtyForm({
+    name: "Manual annual adjustments", isDirty: changedRows.length > 0 || !!reason || isSaving,
+    discard: () => {
+      if (isSaving) throw new Error("Wait for the adjustments to finish saving.");
+      setDrafts(Object.fromEntries(cumulativeRows.map((row) => [row.subjectId, seedDraft(row)])));
+      setReason("");
+    },
+  });
 
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
@@ -411,6 +434,7 @@ function ManualAdjustmentsPageContent() {
     setIsSaving(true);
     try {
       const result = (await saveAdjustments({
+        schoolId,
         sessionId: selection.sessionId,
         termId: selection.termId,
         classId: selection.classId,
@@ -463,7 +487,7 @@ function ManualAdjustmentsPageContent() {
           value={selection.sessionId}
           options={sessions}
           placeholder={sessions ? "Select a session" : "Loading sessions…"}
-          onChange={(value) => replaceSelection({ sessionId: value || null })}
+          onChange={(value) => void replaceSelection({ sessionId: value || null })}
         />
         <Selector
           label="Annual term"
@@ -471,7 +495,7 @@ function ManualAdjustmentsPageContent() {
           options={terms}
           placeholder={!selection.sessionId ? "Choose a session first" : terms ? "Select third term" : "Loading terms…"}
           disabled={!selection.sessionId}
-          onChange={(value) => replaceSelection({ termId: value || null })}
+          onChange={(value) => void replaceSelection({ termId: value || null })}
         />
         <Selector
           label="Class"
@@ -479,7 +503,7 @@ function ManualAdjustmentsPageContent() {
           options={classes}
           placeholder={!selection.termId ? "Choose a term first" : classes ? "Select a class" : "Loading classes…"}
           disabled={!selection.termId}
-          onChange={(value) => replaceSelection({ classId: value || null })}
+          onChange={(value) => void replaceSelection({ classId: value || null })}
         />
         <Selector
           label="Student"
@@ -490,13 +514,15 @@ function ManualAdjustmentsPageContent() {
           }))}
           placeholder={!selection.classId ? "Choose a class first" : students ? "Select a student" : "Loading students…"}
           disabled={!selection.classId}
-          onChange={(value) => replaceSelection({ studentId: value || null })}
+          onChange={(value) => void replaceSelection({ studentId: value || null })}
         />
       </fieldset>
 
-      {!hasStudentTuple ? (
+      {selectionUnavailable ? (
+        <p role="status" className="text-sm text-ui-fg-muted">This selection is not available in the active branch. Choose another session, class, or student.</p>
+      ) : !hasStudentTuple ? (
         <p className="text-sm text-ui-fg-muted">Choose a session, annual term, class, and student to see the recorded scores.</p>
-      ) : effectiveReportCard === undefined || (effectiveReportCard && manualAdjustments === undefined) ? (
+      ) : effectiveReportCard === undefined || (effectiveReportCard?.resultCalculationMode === "cumulative_annual" && manualAdjustments === undefined) ? (
         <PageFallback />
       ) : certifiedLiveUnavailable || effectiveReportCard === null ? (
         <WorkspacePanel title="Live scores unavailable for manual adjustment">

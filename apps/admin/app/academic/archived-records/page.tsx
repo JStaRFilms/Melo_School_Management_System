@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
+import { useDirtyForm } from "@school/shared/drafts";
 import { useMutation,useQuery } from "convex/react";
 import { Filter, Search } from "lucide-react";
 import { useDeferredValue,useEffect,useMemo,useState } from "react";
@@ -13,15 +14,10 @@ import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { ArchivedRecordDetail } from "./components/ArchivedRecordDetail";
 import { ArchivedRecordsFilters } from "./components/ArchivedRecordsFilters";
 import { ArchivedRecordsList } from "./components/ArchivedRecordsList";
-import type { ArchivedRecordItem,ArchivedRecordsSummary,ArchiveFilterType } from "./components/types";
+import type { ArchivedRecordItem,ArchiveFilterType } from "./components/types";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
-
-interface ArchivedRecordsQueryResult {
-  summary: ArchivedRecordsSummary;
-  records: ArchivedRecordItem[];
-}
 
 function LoadingShell() {
   return (
@@ -33,25 +29,29 @@ function LoadingShell() {
 }
 
 export default function ArchivedRecordsPage() {
-  const { workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready"
-    ? workspaceAccess.branch.schoolId as Id<"schools">
-    : undefined;
-  const canManageAssetArchive = workspaceAccess?.state === "ready"
-    ? hasEffectiveCapability(workspaceAccess, "assets.archive.manage")
-    : undefined;
-  const archiveData = useQuery(
-    "functions/academic/archiveRecords:listArchivedRecords" as never
-  ) as ArchivedRecordsQueryResult | undefined;
-  
-  const restoreSchoolAdmin = useMutation("functions/academic/adminLeadership:restoreSchoolAdmin" as never);
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  if (workspaceAccess?.state !== "ready") return <LoadingShell />;
+  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  return <BranchArchive key={`${schoolId}:${workspaceAccess.compatibility.legacyUserId}:${Boolean(selectedSchoolId)}`}
+    schoolId={schoolId} explicitSelection={Boolean(selectedSchoolId)}
+    canManageAssetArchive={hasEffectiveCapability(workspaceAccess, "assets.archive.manage")} />;
+}
+
+function BranchArchive({ schoolId, explicitSelection, canManageAssetArchive }: {
+  schoolId: Id<"schools">;
+  explicitSelection: boolean;
+  canManageAssetArchive: boolean;
+}) {
+  // The unselected archive retains legacy admin access; selected branches also require audit permission.
+  const archiveData = useQuery(api.functions.academic.archiveRecords.listArchivedRecords, explicitSelection ? { schoolId } : {});
+  const restoreSchoolAdmin = useMutation(api.functions.academic.adminLeadership.restoreSchoolAdmin);
   const setStaffAccountArchive = useMutation(api.functions.academic.academicSetup.setStaffAccountArchive);
-  const restoreTeacher = useMutation("functions/academic/academicSetup:restoreTeacher" as never);
-  const restoreSession = useMutation("functions/academic/academicSetup:restoreSession" as never);
-  const restoreClass = useMutation("functions/academic/academicSetup:restoreClass" as never);
-  const restoreSubject = useMutation("functions/academic/academicSetup:restoreSubject" as never);
-  const restoreStudent = useMutation("functions/academic/studentEnrollment:restoreStudent" as never);
-  const restoreEvent = useMutation("functions/academic/events:restoreEvent" as never);
+  const restoreTeacher = useMutation(api.functions.academic.academicSetup.restoreTeacher);
+  const restoreSession = useMutation(api.functions.academic.academicSetup.restoreSession);
+  const restoreClass = useMutation(api.functions.academic.academicSetup.restoreClass);
+  const restoreSubject = useMutation(api.functions.academic.academicSetup.restoreSubject);
+  const restoreStudent = useMutation(api.functions.academic.studentEnrollment.restoreStudent);
+  const restoreEvent = useMutation(api.functions.academic.events.restoreEvent);
 
   const [activeType, setActiveType] = useState<ArchiveFilterType>("all");
   const [searchValue, setSearchValue] = useState("");
@@ -64,6 +64,9 @@ export default function ArchivedRecordsPage() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreError, setRestoreError] = useState("");
   const [isMobile, setIsMobile] = useState(false);
+  useDirtyForm({ name: "Archived record restore", isDirty: isRestoring, discard: () => {
+    if (isRestoring) throw new Error("Wait for the record restore to finish.");
+  } });
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 1024);
@@ -108,21 +111,20 @@ export default function ArchivedRecordsPage() {
 
     try {
       switch (selectedRecord.type) {
-        case "admin": await restoreSchoolAdmin({ adminId: selectedRecord.recordId as never }); break;
+        case "admin": await restoreSchoolAdmin({ schoolId, adminId: selectedRecord.recordId as Id<"users"> }); break;
         case "staff":
-          if (!schoolId) throw new Error("Select the school first.");
           await setStaffAccountArchive({
             schoolId,
             userId: selectedRecord.recordId as Id<"users">,
             archived: false,
           });
           break;
-        case "teacher": await restoreTeacher({ teacherId: selectedRecord.recordId as never }); break;
-        case "session": await restoreSession({ sessionId: selectedRecord.recordId as never }); break;
-        case "class": await restoreClass({ classId: selectedRecord.recordId as never }); break;
-        case "subject": await restoreSubject({ subjectId: selectedRecord.recordId as never }); break;
-        case "student": await restoreStudent({ studentId: selectedRecord.recordId as never }); break;
-        case "event": await restoreEvent({ eventId: selectedRecord.recordId as never }); break;
+        case "teacher": await restoreTeacher({ schoolId, teacherId: selectedRecord.recordId as Id<"users"> }); break;
+        case "session": await restoreSession({ schoolId, sessionId: selectedRecord.recordId as Id<"academicSessions"> }); break;
+        case "class": await restoreClass({ schoolId, classId: selectedRecord.recordId as Id<"classes"> }); break;
+        case "subject": await restoreSubject({ schoolId, subjectId: selectedRecord.recordId as Id<"subjects"> }); break;
+        case "student": await restoreStudent({ schoolId, studentId: selectedRecord.recordId as Id<"students"> }); break;
+        case "event": await restoreEvent({ schoolId, eventId: selectedRecord.recordId as Id<"schoolEvents"> }); break;
         case "knowledgeMaterial": throw new Error("Restore knowledge materials from the Knowledge Library for now.");
         default: throw new Error("Unsupported record type");
       }
@@ -200,6 +202,7 @@ export default function ArchivedRecordsPage() {
         {activeRecord && (
           <ArchivedRecordDetail
             record={activeRecord}
+            schoolId={schoolId}
             onRestore={handleRestoreRecord}
             onClose={() => setSelectedRecord(null)}
             isRestoring={isRestoring}
@@ -231,6 +234,7 @@ export default function ArchivedRecordsPage() {
               {selectedRecord ? (
                 <ArchivedRecordDetail
                   record={selectedRecord}
+                  schoolId={schoolId}
                   onRestore={handleRestoreRecord}
                   onClose={() => setSelectedRecord(null)}
                   isRestoring={isRestoring}
@@ -308,15 +312,11 @@ export default function ArchivedRecordsPage() {
                 </div>
               </div>
               <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="People / Archived records" title="Archived records" description="Find archived records and review their history." />
-              {canManageAssetArchive === undefined ? (
-                <span className="text-ui-fg-muted">Loading asset access…</span>
-              ) : (
-                <Link href={canManageAssetArchive ? "/admin/assets/archive" : "/admin/assets"}>
-                  {canManageAssetArchive
-                    ? "School Asset Archive and Trash (separate from academic records)"
-                    : "School Asset Library (separate from academic records)"}
-                </Link>
-              )}
+              <Link href={canManageAssetArchive ? "/admin/assets/archive" : "/admin/assets"}>
+                {canManageAssetArchive
+                  ? "School Asset Archive and Trash (separate from academic records)"
+                  : "School Asset Library (separate from academic records)"}
+              </Link>
             </div>
 
 

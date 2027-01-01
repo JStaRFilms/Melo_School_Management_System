@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderPage, screen, within } from "@testing-library/react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
+const render = (page: React.ReactElement) => renderPage(page, { wrapper: DepartureGuardProvider });
 import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import Subscription from "../app/billing/subscription/page";

@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
@@ -9,6 +10,7 @@ import {
 } from "@school/shared/planning-context";
 import { normalizeHumanName } from "@school/shared/name-format";
 import { getAuthenticatedSchoolMembership } from "./auth";
+import { getTeacherAssignableSubjectIds } from "./teacherAccess";
 import { TEACHER_PLANNING_CAPABILITIES } from "./rbac";
 import {
   canUseKnowledgeMaterialAsLessonSource,
@@ -785,7 +787,8 @@ async function fetchSubjectsById(ctx: QueryCtx, subjectIds: Array<Id<"subjects">
 async function loadSources(
   ctx: QueryCtx,
   actor: KnowledgeActorContext,
-  sourceIds: Array<Id<"knowledgeMaterials">>
+  sourceIds: Array<Id<"knowledgeMaterials">>,
+  scoped: boolean,
 ) {
   const requestedRows = await Promise.all(sourceIds.map((sourceId) => ctx.db.get(sourceId)));
   const accessibleRows: Array<{
@@ -811,7 +814,7 @@ async function loadSources(
   for (let index = 0; index < requestedRows.length; index += 1) {
     const row = requestedRows[index];
     const requestedId = sourceIds[index];
-    if (!row) {
+    if (!row || (scoped && row.schoolId !== actor.schoolId)) {
       missingSourceIds.push(String(requestedId));
       continue;
     }
@@ -856,13 +859,17 @@ async function loadSources(
 
   const subjectMap = await fetchSubjectsById(ctx, [...subjectIds].map((id) => id as Id<"subjects">));
 
-  const selectedSources: WorkspaceSource[] = accessibleRows.map((row) => {
+  const selectedSources: WorkspaceSource[] = accessibleRows.flatMap((row) => {
     const subject = row.subjectId ? subjectMap.get(String(row.subjectId)) : null;
-    return {
+    if (subject && subject.schoolId !== actor.schoolId) {
+      inaccessibleSourceIds.push(String(row._id));
+      return [];
+    }
+    return [{
       ...row,
       subjectName: subject ? normalizeHumanName(subject.name) : "General material",
       subjectCode: subject?.code ?? "",
-    };
+    }];
   });
 
   const contextSource =
@@ -1199,13 +1206,15 @@ function outputTypeFromDraftMode(
 
 export const getTeacherAssessmentBankWorkspace = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     draftMode: draftModeValidator,
     sourceIds: v.array(v.id("knowledgeMaterials")),
     planningContext: v.optional(v.union(topicPlanningContextValidator, examPlanningContextValidator)),
   },
   returns: workspaceValidator,
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({ userId, schoolId, role, isSchoolAdmin });
     assertTeacherWorkspaceAccess(actor);
 
@@ -1219,7 +1228,12 @@ export const getTeacherAssessmentBankWorkspace = query({
         : await resolveExamPlanningContext(ctx, schoolId, args.planningContext, outputType)
       : null;
 
-    const provisionalSourceBundle = await loadSources(ctx, actor, requestedSourceIds);
+    if (args.schoolId && planningContext && !isSchoolAdmin && role === "teacher" &&
+      !(await getTeacherAssignableSubjectIds(ctx, userId, schoolId, planningContext.classId)).includes(planningContext.subjectId)) {
+      throw new ConvexError("You cannot use this class and subject for planning");
+    }
+
+    const provisionalSourceBundle = await loadSources(ctx, actor, requestedSourceIds, Boolean(args.schoolId));
     const currentSourceContext = provisionalSourceBundle.sourceContext ?? null;
     const sourceSelectionSnapshot = buildSourceSelectionSnapshot({
       draftMode: args.draftMode,
@@ -1250,14 +1264,15 @@ export const getTeacherAssessmentBankWorkspace = query({
       requestedSourceIds.length > 0
         ? requestedSourceIds
         : sourceSelectionSourceIds.map((sourceId) => sourceId as Id<"knowledgeMaterials">);
-    const sourceBundle = await loadSources(ctx, actor, effectiveSourceIds);
+    const sourceBundle = await loadSources(ctx, actor, effectiveSourceIds, Boolean(args.schoolId));
 
     const school = await ctx.db.get(schoolId);
     const schoolName = school ? normalizeHumanName(school.name) : null;
     const matchingSnapshot = parseSourceSelectionSnapshot(
       matchingBank?.sourceSelectionSnapshot ?? null
     );
-    const matchingSubject = matchingBank?.subjectId ? await ctx.db.get(matchingBank.subjectId) : null;
+    const bankSubject = matchingBank?.subjectId ? await ctx.db.get(matchingBank.subjectId) : null;
+    const matchingSubject = bankSubject?.schoolId === schoolId ? bankSubject : null;
     const sourceContext = planningContext
       ? {
           subjectId: planningContext.subjectId,
@@ -1413,6 +1428,7 @@ export const getTeacherAssessmentBankWorkspace = query({
 });
 
 const aiDraftSaveArgs = v.object({
+    schoolId: v.optional(v.id("schools")),
     bankId: v.optional(v.union(v.id("assessmentBanks"), v.null())),
     draftMode: draftModeValidator,
     title: v.string(),
@@ -1451,7 +1467,8 @@ export const saveGeneratedAssessmentBankDraft = internalMutation({
 });
 
 async function saveDraftHelper(ctx: MutationCtx, args: typeof aiDraftSaveArgs.type & { attemptId?: Id<"usageOperationAttempts">; expectedBankRevision?: number | null }) {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: TEACHER_PLANNING_CAPABILITIES });
+    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({ userId, schoolId, role, isSchoolAdmin });
     assertTeacherWorkspaceAccess(actor);
     if (args.attemptId) await assertSaveAttempt(ctx, args.attemptId, schoolId, args.draftMode === "exam_draft" ? "cbt_draft" : "question_bank_draft", args.sourceIds);
@@ -1509,6 +1526,15 @@ async function saveDraftHelper(ctx: MutationCtx, args: typeof aiDraftSaveArgs.ty
         ? await resolveTopicPlanningContext(ctx, schoolId, args.planningContext, args.draftMode, outputType)
         : await resolveExamPlanningContext(ctx, schoolId, args.planningContext, outputType)
       : null;
+    if (args.schoolId && planningContext) {
+      if (planningContext.subjectId !== args.subjectId || planningContext.level.toLowerCase() !== normalizedLevel.toLowerCase()) {
+        throw new ConvexError("Draft subject and level must match the planning context");
+      }
+      if (!isSchoolAdmin && role === "teacher" &&
+        !(await getTeacherAssignableSubjectIds(ctx, userId, schoolId, planningContext.classId)).includes(planningContext.subjectId)) {
+        throw new ConvexError("You cannot use this class and subject for planning");
+      }
+    }
     const effectiveGenerationSettings = await resolveValidatedGenerationSettings(ctx, {
       schoolId,
       outputType,
@@ -1557,6 +1583,9 @@ async function saveDraftHelper(ctx: MutationCtx, args: typeof aiDraftSaveArgs.ty
           planningContext,
         });
 
+    if (args.schoolId && args.bankId && !existingBank) throw new ConvexError("Assessment draft not found");
+    if (existingBank) assertBranchDoc(existingBank, schoolId);
+
     // The generated result must match the bank at quote time. A teacher may
     // continue editing, but a slow call or later recovery cannot replace it.
     const baseline = existingBank ? existingBank.draftRevision ?? 0 : null;
@@ -1570,7 +1599,6 @@ async function saveDraftHelper(ctx: MutationCtx, args: typeof aiDraftSaveArgs.ty
     const now = Date.now();
 
     if (existingBank) {
-      assertBranchDoc(existingBank, schoolId);
       if (existingBank.ownerUserId !== userId && !isSchoolAdmin && role !== "admin") {
         throw new ConvexError("You cannot edit this draft");
       }

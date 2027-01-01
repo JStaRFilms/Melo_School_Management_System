@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { FunctionReturnType } from "convex/server";
@@ -8,6 +10,7 @@ import { StaffLifecycleActionModal, type StaffProfile } from "../app/admin/compo
 import { StaffLifecyclePanel } from "../app/admin/components/StaffLifecyclePanel";
 import { StaffServiceDirectory } from "../app/admin/components/StaffServiceDirectory";
 
+const render = (ui: ReactElement) => renderWithTestingLibrary(ui, { wrapper: DepartureGuardProvider });
 const mocks = vi.hoisted(() => ({ query: vi.fn(), transition: vi.fn(), review: vi.fn(), profile: vi.fn(), loadMore: vi.fn(), paginated: vi.fn(), capabilities: ["staff.list.view", "staff.onboard", "staff.account.suspend"], success: vi.fn(), error: vi.fn() }));
 vi.mock("convex/react", () => {
   const client = { query: (ref: FunctionReference<"query">, args: unknown) => mocks.query(getFunctionName(ref), args) };

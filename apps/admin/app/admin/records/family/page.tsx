@@ -12,7 +12,6 @@ import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClas
 import { useAuth } from "@/AuthProvider";
 import { recordProfileHref } from "@/admin-record-links";
 import { useAdminSections } from "@/AdminWorkspaceFrame";
-import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
 import { QueryErrorBoundary } from "../../../academic/students/components/QueryErrorBoundary";
 import { studentWorkspaceHref } from "../../../academic/students/student-workspace-links";
 import { CollectionsReadBoundary } from "../../../billing/collections/collections-data";
@@ -55,7 +54,7 @@ function FamilyRoute() {
     return <p>This family record isn’t available to your account.</p>;
   }
   const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
-  if (isDifferentClassBranch(params, schoolId)) return <p>This family record isn’t in your selected branch.</p>;
+  if (params.getAll("schoolId").some(id => id !== schoolId)) return <p>This family record isn’t in your selected branch.</p>;
   const studentId = params.get("studentId") as Id<"students"> | null;
   if (!studentId) return <p>Open a family from a student’s Parents & contacts section.</p>;
   const termId = params.get("termId") ?? undefined;
@@ -80,7 +79,7 @@ function FamilyRoute() {
       back = { href, label };
     }
   }
-  return <QueryErrorBoundary key={`${schoolId}:${studentId}`} message="Couldn’t load this family record.">
+  return <QueryErrorBoundary key={`${schoolId}:${workspaceAccess.compatibility.legacyUserId}:${studentId}`} message="Couldn’t load this family record.">
     <FamilyRecord studentId={studentId} back={back} canViewFees={canViewFees} links={{
       schoolId, sessionId: sessionId ?? undefined, termId,
       canOpenStudent: canOpen("/admin/records/student"), canOpenClass: canOpen("/academic/students"),

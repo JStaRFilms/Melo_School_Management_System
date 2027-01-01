@@ -174,6 +174,7 @@ export const getWorkspaceRecords = query({
             .eq("workspaceId", args.workspaceId)
             .eq("validationStatus", args.validationStatus!),
         )
+        .filter(q => q.eq(q.field("schoolId"), args.schoolId))
         .take(maxItems);
       return records;
     }
@@ -186,6 +187,7 @@ export const getWorkspaceRecords = query({
             .eq("workspaceId", args.workspaceId)
             .eq("entityType", args.entityType!),
         )
+        .filter(q => q.eq(q.field("schoolId"), args.schoolId))
         .take(maxItems);
       return records;
     }
@@ -195,6 +197,7 @@ export const getWorkspaceRecords = query({
       .withIndex("by_workspaceId_and_rowNumber", (q) =>
         q.eq("workspaceId", args.workspaceId),
       )
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .take(maxItems);
 
     return records;
@@ -215,6 +218,7 @@ export const getWorkspaceRecordsPage = query({
       .withIndex("by_workspaceId_and_rowNumber", (q) =>
         q.eq("workspaceId", args.workspaceId),
       )
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .paginate(args.paginationOpts);
   },
 });
@@ -236,7 +240,8 @@ export const getMigrationPromptContext = query({
     const subjects = [...new Map([...legacySubjects, ...currentSubjects].map((item) => [String(item._id), item])).values()];
     const sessionOptions = [];
     for (const session of sessions) {
-      const terms = await ctx.db.query("academicTerms").withIndex("by_session", (q) => q.eq("sessionId", session._id)).take(20);
+      const terms = await ctx.db.query("academicTerms").withIndex("by_session", (q) => q.eq("sessionId", session._id))
+        .filter(q => q.eq(q.field("schoolId"), args.schoolId)).take(20);
       sessionOptions.push({ name: session.name, terms: terms.map((term) => term.name) });
     }
     return {
@@ -252,13 +257,14 @@ export const getWorkspaceCounterRecommendations = query({
   args: { schoolId: v.id("schools"), workspaceId: v.id("importWorkspaces") },
   handler: async (ctx, args) => {
     await getPrivateMigrationWorkspace(ctx, args.schoolId, args.workspaceId);
-    const records = await ctx.db.query("stagedImportRecords").withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId)).take(1000);
+    const records = await ctx.db.query("stagedImportRecords").withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId)).take(1000);
     const recommendations = new Map<string, { counterKey: string; currentNextSequence: number; recommendedNextSequence: number; compatibleRows: number }>();
     for (const record of records) {
       if (record.entityType !== "student" || record.reviewStatus !== "approved" || record.resolutionAction !== "create_new" || record.admissionNumberMode !== "supplied" || !record.selectedClassId) continue;
       const selectedClass = await ctx.db.get(record.selectedClassId);
       const number = record.parsedData.admissionNumber?.trim();
-      if (!selectedClass || !number) continue;
+      if (selectedClass?.schoolId !== args.schoolId || !number) continue;
       const inferred = await inferAdmissionNumberSequenceHelper(ctx, { schoolId: args.schoolId, number, level: selectedClass.level });
       if (!inferred || inferred.recommendedNextSequence <= inferred.currentNextSequence) continue;
       const prior = recommendations.get(inferred.counterKey);
@@ -348,6 +354,7 @@ export const getWorkspaceReviewOptions = query({
       const terms = await ctx.db
         .query("academicTerms")
         .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+        .filter(q => q.eq(q.field("schoolId"), args.schoolId))
         .take(20);
       sessionOptions.push({
         id: session._id,
@@ -468,6 +475,7 @@ export const getWorkspaceFeatureSignals = query({
     const signals = await ctx.db
       .query("migrationFeatureSignals")
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .take(100);
 
     return signals.map(({ sampleValue: _sampleValue, ...signal }) => signal);
@@ -556,6 +564,7 @@ export const deleteWorkspace = mutation({
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
       .take(100);
     if (records.length) {
+      if (records.some(record => record.schoolId !== args.schoolId)) throw new ConvexError("Import row belongs to another school");
       await Promise.all(
         records.map((record) =>
           ctx.db.delete("stagedImportRecords", record._id),
@@ -569,6 +578,7 @@ export const deleteWorkspace = mutation({
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
       .take(100);
     if (signals.length) {
+      if (signals.some(signal => signal.schoolId !== args.schoolId)) throw new ConvexError("Import column belongs to another school");
       await Promise.all(
         signals.map((signal) =>
           ctx.db.delete("migrationFeatureSignals", signal._id),

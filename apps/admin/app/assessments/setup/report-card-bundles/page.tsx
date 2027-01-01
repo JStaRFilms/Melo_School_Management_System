@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
+import { useActiveBranch } from "@/useActiveBranch";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { mockClasses } from "@/mock-data";
 import {
   LiveClassAssignmentPanel,
@@ -77,21 +79,27 @@ export default function ReportCardBundlesPage() {
     return <MockReportCardBundlesPage />;
   }
 
-  return <><div className="p-4"><Link className="underline" href="/assessments/setup/reporting-modes">Configure reporting modes by session</Link></div><LiveReportCardBundlesPage /></>;
+  return <><div className="p-4"><Link className="underline" href="/assessments/setup/reporting-modes">Configure reporting modes by session</Link></div><SelectedBranchBundles /></>;
 }
 
-function LiveReportCardBundlesPage() {
+function SelectedBranchBundles() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <LiveReportCardBundlesPage key={schoolId} schoolId={schoolId} />
+    : <p role="status" className="p-4 text-sm text-ui-fg-muted">Loading report add-ons…</p>;
+}
+
+function LiveReportCardBundlesPage({ schoolId }: { schoolId: Id<"schools"> }) {
   const scaleTemplateQuery = useQuery(
-    "functions/academic/reportCardExtras:listReportCardExtraScaleTemplates" as never
+    "functions/academic/reportCardExtras:listReportCardExtraScaleTemplates" as never, { schoolId } as never
   ) as ScaleTemplateRecord[] | undefined;
   const bundleQuery = useQuery(
-    "functions/academic/reportCardExtras:listReportCardExtraBundles" as never
+    "functions/academic/reportCardExtras:listReportCardExtraBundles" as never, { schoolId } as never
   ) as BundleRecord[] | undefined;
   const classQuery = useQuery(
-    "functions/academic/adminSelectors:getAllClasses" as never
+    "functions/academic/adminSelectors:getAllClasses" as never, { schoolId } as never
   ) as ClassSummary[] | undefined;
   const assignmentQuery = useQuery(
-    "functions/academic/reportCardExtras:listSchoolReportCardExtraBundleAssignments" as never
+    "functions/academic/reportCardExtras:listSchoolReportCardExtraBundleAssignments" as never, { schoolId } as never
   ) as ClassAssignmentRecord[] | undefined;
   const scaleTemplates = useMemo(() => scaleTemplateQuery ?? [], [scaleTemplateQuery]);
   const bundles = useMemo(() => bundleQuery ?? [], [bundleQuery]);
@@ -112,6 +120,7 @@ function LiveReportCardBundlesPage() {
   const handleSaveBundle = useCallback(
     async (draft: BundleDraft) =>
       (await saveBundle({
+        schoolId,
         bundleId: draft.bundleId,
         expectedUpdatedAt: draft.sourceUpdatedAt ?? undefined,
         name: draft.name,
@@ -130,12 +139,13 @@ function LiveReportCardBundlesPage() {
           })),
         })),
       } as never)) as string,
-    [saveBundle]
+    [saveBundle, schoolId]
   );
 
   const handleSaveScaleTemplate = useCallback(
     async (draft: ScaleTemplateDraft) =>
       (await saveScaleTemplate({
+        schoolId,
         templateId: draft.templateId,
         expectedUpdatedAt: draft.sourceUpdatedAt ?? undefined,
         name: draft.name,
@@ -146,14 +156,14 @@ function LiveReportCardBundlesPage() {
           shortLabel: option.shortLabel || null,
         })),
       } as never)) as string,
-    [saveScaleTemplate]
+    [saveScaleTemplate, schoolId]
   );
 
   const handleSetClassBundles = useCallback(
     async (classId: string, bundleIds: string[]) => {
-      await setClassBundles({ classId, bundleIds } as never);
+      await setClassBundles({ schoolId, classId, bundleIds } as never);
     },
-    [setClassBundles]
+    [setClassBundles, schoolId]
   );
 
   const renderAssignmentPanel = useCallback(
@@ -168,6 +178,10 @@ function LiveReportCardBundlesPage() {
     ),
     [bundles, classes, handleSetClassBundles, initialAssignments]
   );
+
+  if (!scaleTemplateQuery || !bundleQuery || !classQuery || !assignmentQuery) {
+    return <p role="status" className="p-4 text-sm text-ui-fg-muted">Loading report add-ons…</p>;
+  }
 
   return (
     <ReportCardBundlesScreen

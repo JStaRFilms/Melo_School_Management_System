@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { appToast } from "@school/shared/toast";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as renderPage, screen, waitFor } from "@testing-library/react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
+const render = (page: React.ReactElement) => renderPage(page, { wrapper: DepartureGuardProvider });
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import SiteSettingsPage from "../app/admin/settings/site/page";

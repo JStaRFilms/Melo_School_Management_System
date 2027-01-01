@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useDirtyForm } from "@school/shared/drafts";
 
 import type { SubjectMatrix } from "./types";
 
@@ -20,6 +21,7 @@ export function SubjectSection({
     [matrix?.students, selectedStudentId]
   );
   const [draftIds, setDraftIds] = useState<string[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
   const [status, setStatus] = useState<
     | { type: "idle" }
@@ -29,9 +31,21 @@ export function SubjectSection({
   >({ type: "idle" });
 
   useEffect(() => {
-    setDraftIds(selectedStudent?.selectedSubjectIds ?? []);
+    const next = selectedStudent?.selectedSubjectIds ?? [];
+    setDraftIds(next);
+    setSavedIds(next);
     setStatus({ type: "idle" });
   }, [selectedStudent?.selectedSubjectIds, selectedStudentId]);
+
+  useDirtyForm({
+    name: "Subject choices",
+    isDirty: status.type === "saving" || draftIds.length !== savedIds.length || draftIds.some(id => !savedIds.includes(id)),
+    discard: () => {
+      if (status.type === "saving") throw new Error("Wait for the subject choices to finish saving.");
+      setDraftIds(savedIds);
+      setStatus({ type: "idle" });
+    },
+  });
 
   const toggle = (id: string) => {
     setDraftIds((cur) =>
@@ -47,6 +61,7 @@ export function SubjectSection({
     setStatus({ type: "saving" });
     try {
       await onSave(draftIds);
+      setSavedIds(draftIds);
       setStatus({
         type: "success",
         message: `Saved for ${selectedStudent.studentName}.`,

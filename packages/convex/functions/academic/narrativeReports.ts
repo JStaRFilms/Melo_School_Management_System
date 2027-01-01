@@ -198,29 +198,29 @@ async function hasIssuedInClass(ctx: Context, schoolId: Id<"schools">, classId: 
 }
 
 export const listClassModes = query({
-  args: { sessionId: v.id("academicSessions") },
+  args: { schoolId: v.optional(v.id("schools")), sessionId: v.id("academicSessions") },
   returns: v.array(v.object({ classId: v.id("classes"), mode: v.union(v.literal("graded"), v.literal("narrative")), locked: v.boolean() })),
-  handler: async (ctx, { sessionId }) => {
+  handler: async (ctx, { schoolId, sessionId }) => {
     const session = await ctx.db.get(sessionId);
-    if (!session || session.isArchived) throw new ConvexError("Session not found");
+    if (!session || session.isArchived || (schoolId && session.schoolId !== schoolId)) throw new ConvexError("Session not found");
     await assertAdmin(ctx, session.schoolId);
     await requireCapability(ctx, session.schoolId, "academic.classes.manage");
     const classes = await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", session.schoolId)).take(501);
     if (classes.length > 500) throw new ConvexError("Class list exceeds supported size");
     return Promise.all(classes.filter(c => !c.isArchived).map(async c => ({
       classId: c._id,
-      mode: (await modeFor(ctx, c._id, sessionId)) ? "narrative" as const : "graded" as const,
+      mode: (await modeFor(ctx, c._id, sessionId))?.schoolId === session.schoolId ? "narrative" as const : "graded" as const,
       locked: await hasIssuedInClass(ctx, session.schoolId, c._id, sessionId),
     })));
   },
 });
 
 export const setClassModes = mutation({
-  args: { sessionId: v.id("academicSessions"), classIds: v.array(v.id("classes")), mode: v.union(v.literal("graded"), v.literal("narrative")) },
+  args: { schoolId: v.optional(v.id("schools")), sessionId: v.id("academicSessions"), classIds: v.array(v.id("classes")), mode: v.union(v.literal("graded"), v.literal("narrative")) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
-    if (!session || session.isArchived) throw new ConvexError("Session not found");
+    if (!session || session.isArchived || (args.schoolId && session.schoolId !== args.schoolId)) throw new ConvexError("Session not found");
     const auth = await assertAdmin(ctx, session.schoolId);
     await requireCapability(ctx, session.schoolId, "academic.classes.manage");
     if (!args.classIds.length || args.classIds.length > 50 || new Set(args.classIds).size !== args.classIds.length)
@@ -231,6 +231,7 @@ export const setClassModes = mutation({
       if (!classDoc || classDoc.schoolId !== auth.schoolId || classDoc.isArchived)
         throw new ConvexError("Invalid class selection");
       const existing = await modeFor(ctx, id, args.sessionId);
+      if (existing && existing.schoolId !== auth.schoolId) throw new ConvexError("Conflicting reporting mode");
       if (Boolean(existing) === (args.mode === "narrative")) continue;
       if (await hasIssuedInClass(ctx, auth.schoolId, id, args.sessionId))
         throw new ConvexError("Mode locked after a report was issued in this class and session");

@@ -8,7 +8,7 @@ import StudentsLayout from "../app/academic/students/layout";
 const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), queries: vi.fn(), paginatedQuery: vi.fn(), mutate: vi.fn(),
   requestDeparture: vi.fn(), isMobile: false, schoolId: "school", selectedSchoolId: undefined as string | undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useSearchParams: () => mocks.params }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, effectiveCapabilities: ["enrollment.intakes.manage"] } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, compatibility: { legacyIsSchoolAdmin: true }, effectiveCapabilities: ["enrollment.intakes.manage"] } }) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminSections: () => [], useAdminNavigation: () => ({
   pathname: "/academic/students", sections: [], access: { state: "ready", branch: { schoolId: mocks.schoolId, name: "School" } },
 }) }));
@@ -66,6 +66,7 @@ beforeEach(() => {
       case "getClassRoster": return roster;
       case "getStudentRecordSummary": return { name: "Naya Kuro", admissionNumber: "123", classId: "p4", className: "Primary 4 A", photoUrl: null, status: "active" };
       case "getStudentProfile": return profile;
+      case "getTransferPilotAccess": return { allowed: true };
       default: return undefined;
     }
   });
@@ -135,7 +136,11 @@ it("loads the selected branch directory and only requests admission numbering wh
     && args.schoolId === "branch-two")).toBe(true);
   expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:listSessions$/), { schoolId: "branch-two" });
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
-  expect(screen.queryByRole("link", { name: "Student onboarding" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Student onboarding" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Profile corrections" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Student transfers" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Import students" })).not.toBeInTheDocument();
+  expect(mocks.query.mock.calls.some(([ref, args]) => typeof ref !== "string" && getFunctionName(ref).endsWith(":getTransferPilotAccess") && args.schoolId === "branch-two")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "New admission" }));
   await waitFor(() => expect(mocks.query.mock.calls.some(([ref, args]) => typeof ref === "string" && ref.endsWith(":getAdmissionNumberPolicy") && args?.schoolId === "branch-two")).toBe(true));
 });

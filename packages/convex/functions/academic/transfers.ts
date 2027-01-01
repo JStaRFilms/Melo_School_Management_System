@@ -7,7 +7,7 @@ import {
 import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { getAuthenticatedSchoolMembership, type ActiveMembershipContext } from "./auth";
+import type { ActiveMembershipContext } from "./auth";
 import { requireCapability } from "./rbac";
 import { getActiveSession } from "./sessionScope";
 import { recordAuditEventHelper } from "./audit";
@@ -28,6 +28,10 @@ async function assertTransferAuthority(
   schoolId: Id<"schools">,
 ): Promise<ActiveMembershipContext> {
   return requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+}
+
+function isTransferBranch(transfer: Doc<"studentTransfers">, schoolId: Id<"schools">) {
+  return transfer.sourceSchoolId === schoolId || transfer.destinationSchoolId === schoolId;
 }
 
 type TransferScope = "source" | "destination" | "both";
@@ -426,19 +430,17 @@ export const initiateStudentTransfer = mutation({
  */
 export const authorizeSourceRelease = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     transferId: v.id("studentTransfers"),
     sourceReleaseNote: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const selectedAuthority = args.schoolId ? await assertTransferAuthority(ctx, args.schoolId) : undefined;
     const transfer = await ctx.db.get(args.transferId);
-    if (!transfer) {
+    if (!transfer || (args.schoolId && args.schoolId !== transfer.sourceSchoolId)) {
       throw new ConvexError("Transfer record not found");
     }
-
-    const authContext = await assertTransferAuthority(
-      ctx,
-      transfer.sourceSchoolId,
-    );
+    const authContext = selectedAuthority ?? await assertTransferAuthority(ctx, transfer.sourceSchoolId);
     await assertActiveTransferGroup(
       ctx,
       transfer.sourceSchoolId,
@@ -515,6 +517,7 @@ export const authorizeSourceRelease = mutation({
  */
 export const acceptDestinationTransfer = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     transferId: v.id("studentTransfers"),
     destinationClassId: v.id("classes"),
     destinationSessionId: v.optional(v.id("academicSessions")),
@@ -534,15 +537,12 @@ export const acceptDestinationTransfer = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    const selectedAuthority = args.schoolId ? await assertTransferAuthority(ctx, args.schoolId) : undefined;
     const transfer = await ctx.db.get(args.transferId);
-    if (!transfer) {
+    if (!transfer || (args.schoolId && args.schoolId !== transfer.destinationSchoolId)) {
       throw new ConvexError("Transfer record not found");
     }
-
-    const authContext = await assertTransferAuthority(
-      ctx,
-      transfer.destinationSchoolId,
-    );
+    const authContext = selectedAuthority ?? await assertTransferAuthority(ctx, transfer.destinationSchoolId);
     await assertActiveTransferGroup(
       ctx,
       transfer.sourceSchoolId,
@@ -890,6 +890,7 @@ export const acceptDestinationTransfer = mutation({
 
 export const reverseCompletedTransfer = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     transferId: v.id("studentTransfers"),
     reason: v.string(),
     confirmation: v.string(),
@@ -900,12 +901,15 @@ export const reverseCompletedTransfer = mutation({
     const reason = args.reason.trim();
     if (reason.length < 12 || reason.length > 500)
       throw new ConvexError("A 12–500 character correction reason is required");
+    const selectedAuthority = args.schoolId ? await assertTransferAuthority(ctx, args.schoolId) : undefined;
     const transfer = await ctx.db.get(args.transferId);
-    if (!transfer || transfer.status !== "completed" || !transfer.destinationStudentId)
+    if (!transfer || (args.schoolId && !isTransferBranch(transfer, args.schoolId)))
+      throw new ConvexError(args.schoolId ? "Transfer record not found" : "Only a completed transfer can be reversed");
+    if (transfer.status !== "completed" || !transfer.destinationStudentId)
       throw new ConvexError("Only a completed transfer can be reversed");
     const [sourceAuthority, destinationAuthority] = await Promise.all([
-      assertTransferAuthority(ctx, transfer.sourceSchoolId),
-      assertTransferAuthority(ctx, transfer.destinationSchoolId),
+      (args.schoolId === transfer.sourceSchoolId ? selectedAuthority : undefined) ?? assertTransferAuthority(ctx, transfer.sourceSchoolId),
+      (args.schoolId === transfer.destinationSchoolId ? selectedAuthority : undefined) ?? assertTransferAuthority(ctx, transfer.destinationSchoolId),
     ]);
     await assertActiveTransferGroup(
       ctx,
@@ -1029,13 +1033,15 @@ export const reverseCompletedTransfer = mutation({
  */
 export const rejectOrCancelTransfer = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     transferId: v.id("studentTransfers"),
     reason: v.string(),
     action: v.optional(v.union(v.literal("cancelled"), v.literal("rejected"))),
   },
   handler: async (ctx, args) => {
+    const selectedAuthority = args.schoolId ? await assertTransferAuthority(ctx, args.schoolId) : undefined;
     const transfer = await ctx.db.get(args.transferId);
-    if (!transfer) {
+    if (!transfer || (args.schoolId && !isTransferBranch(transfer, args.schoolId))) {
       throw new ConvexError("Transfer record not found");
     }
     await assertActiveTransferGroup(
@@ -1046,34 +1052,35 @@ export const rejectOrCancelTransfer = mutation({
       false,
     );
 
-    // Resolve caller authority: check destination branch first, then source branch
     let actingSchoolId: Id<"schools">;
     let authContext: ActiveMembershipContext;
     let newStatus: "cancelled" | "rejected";
 
-    try {
-      if (args.action === "cancelled")
-        throw new ConvexError("Source action requested");
-      authContext = await assertTransferAuthority(
-        ctx,
-        transfer.destinationSchoolId,
-      );
-      actingSchoolId = transfer.destinationSchoolId;
-      newStatus = "rejected";
-    } catch {
-      if (args.action === "rejected")
-        throw new ConvexError("Not authorized to reject in destination branch");
+    if (args.schoolId && selectedAuthority) {
+      actingSchoolId = args.schoolId;
+      newStatus = actingSchoolId === transfer.sourceSchoolId ? "cancelled" : "rejected";
+      if (args.action && args.action !== newStatus) throw new ConvexError("Transfer action is not available in this branch");
+      authContext = selectedAuthority;
+    } else {
+      // Omitted-school callers retain the original direction and authorization rules.
       try {
-        authContext = await assertTransferAuthority(
-          ctx,
-          transfer.sourceSchoolId,
-        );
-        actingSchoolId = transfer.sourceSchoolId;
-        newStatus = "cancelled";
+        if (args.action === "cancelled")
+          throw new ConvexError("Source action requested");
+        authContext = await assertTransferAuthority(ctx, transfer.destinationSchoolId);
+        actingSchoolId = transfer.destinationSchoolId;
+        newStatus = "rejected";
       } catch {
-        throw new ConvexError(
-          "Not authorized: Must hold transfer authority in source or destination branch",
-        );
+        if (args.action === "rejected")
+          throw new ConvexError("Not authorized to reject in destination branch");
+        try {
+          authContext = await assertTransferAuthority(ctx, transfer.sourceSchoolId);
+          actingSchoolId = transfer.sourceSchoolId;
+          newStatus = "cancelled";
+        } catch {
+          throw new ConvexError(
+            "Not authorized: Must hold transfer authority in source or destination branch",
+          );
+        }
       }
     }
 
@@ -1131,14 +1138,16 @@ export const rejectOrCancelTransfer = mutation({
  */
 export const getTransfer = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     transferId: v.id("studentTransfers"),
   },
   handler: async (ctx, args) => {
+    if (args.schoolId) await assertTransferAuthority(ctx, args.schoolId);
     const transfer = await ctx.db.get(args.transferId);
-    if (!transfer) {
-      return null;
-    }
-    const scope = await getAuthorizedTransferScope(ctx, transfer);
+    if (!transfer || (args.schoolId && !isTransferBranch(transfer, args.schoolId))) return null;
+    const scope = args.schoolId
+      ? (transfer.sourceSchoolId === args.schoolId ? "source" : "destination")
+      : await getAuthorizedTransferScope(ctx, transfer);
     await assertActiveTransferGroup(
       ctx,
       transfer.sourceSchoolId,
@@ -1275,14 +1284,12 @@ export const getStudentTransferHistory = query({
     schoolId: v.optional(v.id("schools")),
   },
   handler: async (ctx, args) => {
-    if (args.schoolId) {
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
-    }
+    if (args.schoolId) await assertTransferAuthority(ctx, args.schoolId);
     const studentId = ctx.db.normalizeId("students", args.studentId);
     if (!studentId) return [];
     const student = await ctx.db.get(studentId);
     if (!student || (args.schoolId && student.schoolId !== args.schoolId)) return [];
-    await assertTransferAuthority(ctx, student.schoolId);
+    if (!args.schoolId) await assertTransferAuthority(ctx, student.schoolId);
     await assertTransferPilotForSchool(ctx, student.schoolId);
     const queue: Id<"students">[] = [student._id];
     const visited = new Set<string>();

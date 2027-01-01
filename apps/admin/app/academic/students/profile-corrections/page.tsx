@@ -5,6 +5,7 @@ import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspa
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { useDepartureGuard } from "@school/shared/drafts";
 import { CORRECTION_FIELD_LABELS } from "@school/shared/profile-corrections";
 import { useAuth } from "@/AuthProvider";
 import { QueryErrorBoundary } from "../components/QueryErrorBoundary";
@@ -16,11 +17,12 @@ const states = Object.keys(requestLabels) as State[];
 export default function ProfileCorrectionRequestsPage() {
   const { workspaceAccess } = useAuth();
   if (workspaceAccess?.state !== "ready") return <p role="status">Loading school access...</p>;
-  if (!workspaceAccess.effectiveCapabilities.includes("enrollment.intakes.manage")) return <p role="alert">School-admin profile correction access is required.</p>;
+  if (!workspaceAccess.compatibility.legacyIsSchoolAdmin || !workspaceAccess.effectiveCapabilities.includes("enrollment.intakes.manage")) return <p role="alert">School-admin profile correction access is required.</p>;
   const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
-  return <QueryErrorBoundary key={schoolId} message="Profile correction authority or current family links could not be verified."><CorrectionRequests schoolId={schoolId} /></QueryErrorBoundary>;
+  return <QueryErrorBoundary key={`${schoolId}:${workspaceAccess.compatibility.legacyUserId}`} message="Profile correction authority or current family links could not be verified."><CorrectionRequests schoolId={schoolId} /></QueryErrorBoundary>;
 }
 function CorrectionRequests({ schoolId }: { schoolId: Id<"schools"> }) {
+  const { requestDeparture } = useDepartureGuard();
   const [state, setState] = useState<State>("requested");
   const [requestId, setRequestId] = useState<Id<"profileCorrectionRequests">>();
   const { results, status, loadMore } = usePaginatedQuery(refs.listRequests, { schoolId, state }, { initialNumItems: 20 });
@@ -34,7 +36,7 @@ function CorrectionRequests({ schoolId }: { schoolId: Id<"schools"> }) {
         <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
           <label className="block space-y-1 text-sm font-semibold">
             <span>Request status</span>
-            <select className={workspaceInputClass} value={state} onChange={e => { const next = states.find(s => s === e.target.value); if (next) { setState(next); setRequestId(undefined); } }}>
+            <select className={workspaceInputClass} value={state} onChange={async e => { const next = states.find(s => s === e.target.value); if (next && await requestDeparture({ kind: "close" })) { setState(next); setRequestId(undefined); } }}>
               {states.map(s => <option key={s} value={s}>{requestLabels[s]}</option>)}
             </select>
           </label>
@@ -49,7 +51,7 @@ function CorrectionRequests({ schoolId }: { schoolId: Id<"schools"> }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge tone={r.currentAccess ? "neutral" : "warning"} label={r.currentAccess ? requestLabels[r.state] : "Access changed"} />
                     {r.currentAccess && <button type="button" className={workspaceControlClass} aria-pressed={requestId === r.requestId}
-                      aria-label={`Review request ${r.requestId.slice(-6)}`} onClick={() => setRequestId(r.requestId)}>{requestId === r.requestId ? "Selected" : "Review"}</button>}
+                      aria-label={`Review request ${r.requestId.slice(-6)}`} onClick={async () => { if (requestId !== r.requestId && await requestDeparture({ kind: "close" })) setRequestId(r.requestId); }}>{requestId === r.requestId ? "Selected" : "Review"}</button>}
                   </div>
                 </div>
                 {!r.currentAccess && (r.state === "requested" || r.state === "granted") && <InvalidCorrectionRequestAction schoolId={schoolId} request={r} />}

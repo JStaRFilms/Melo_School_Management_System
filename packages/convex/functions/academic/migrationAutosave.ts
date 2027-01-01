@@ -238,6 +238,7 @@ export async function validateReviewedRecord(
   record: Doc<"stagedImportRecords">,
   expectedPlanVersion?: number,
 ): Promise<void> {
+  if (record.schoolId !== schoolId) throw new ConvexError("Import row belongs to another school");
   if (
     record.reviewStatus !== "approved" ||
     record.reviewedRowRevision !== (record.rowRevision ?? 1) ||
@@ -549,13 +550,14 @@ export const applyWorkspaceCounterRecommendations = mutation({
     const { workspace } = await getPrivateMigrationWorkspace(ctx, args.schoolId, args.workspaceId);
     assertEditable(workspace);
     await requireCapability(ctx, args.schoolId, "enrollment.admissions.override_number");
-    const records = await ctx.db.query("stagedImportRecords").withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId)).take(1000);
+    const records = await ctx.db.query("stagedImportRecords").withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId)).take(1000);
     const selected = new Map<string, { record: Doc<"stagedImportRecords">; inferred: NonNullable<Awaited<ReturnType<typeof inferAdmissionNumberSequenceHelper>>> }>();
     for (const record of records) {
       if (record.entityType !== "student" || record.reviewStatus !== "approved" || record.resolutionAction !== "create_new" || record.admissionNumberMode !== "supplied" || !record.selectedClassId) continue;
       const selectedClass = await ctx.db.get(record.selectedClassId);
       const number = record.parsedData.admissionNumber?.trim();
-      if (!selectedClass || !number) continue;
+      if (selectedClass?.schoolId !== args.schoolId || !number) continue;
       const inferred = await inferAdmissionNumberSequenceHelper(ctx, { schoolId: args.schoolId, number, level: selectedClass.level });
       if (!inferred || inferred.recommendedNextSequence <= inferred.currentNextSequence) continue;
       const prior = selected.get(inferred.counterKey);
@@ -589,7 +591,8 @@ export const resolveStagedClassesBatch = mutation({
     assertEditable(workspace);
     const [classes, records] = await Promise.all([
       getActiveMigrationClasses(ctx, args.schoolId),
-      ctx.db.query("stagedImportRecords").withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId)).take(1000),
+      ctx.db.query("stagedImportRecords").withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+        .filter(q => q.eq(q.field("schoolId"), args.schoolId)).take(1000),
     ]);
     const unresolved = records.filter((record) => record.entityType === "student" && record.reviewStatus !== "approved" && !record.parsedData.matchedClassId);
     let resolved = 0;

@@ -39,7 +39,7 @@ function normalizeSelectorOptions(
 }
 
 export default function ExamEntryPage() {
-  const { workspaceAccess, session } = useAuth();
+  const { workspaceAccess, session, selectedSchoolId } = useAuth();
   const searchParams = useSearchParams();
   const selection = useMemo(
     () => ({
@@ -57,7 +57,7 @@ export default function ExamEntryPage() {
   }
 
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
-  if (!schoolId) return <p role="status">Checking branch context…</p>;
+  if (!schoolId || (selectedSchoolId && selectedSchoolId !== schoolId)) return <p role="status">Checking branch access…</p>;
   return <LiveExamEntryPage key={schoolId} schoolId={schoolId} actorId={session?.user.id ?? "anonymous"} selection={selection} />;
 }
 
@@ -66,12 +66,14 @@ function LiveExamEntryPage({ schoolId, actorId, selection }: { schoolId: Id<"sch
     "functions/academic/teacherSelectors:getTeacherSessions" as never,
     { schoolId } as never,
   ) as LegacySelectorOption[] | undefined;
+  const validSession = Boolean(selection.sessionId && sessions?.some(option => option._id === selection.sessionId));
   const terms = useQuery(
     "functions/academic/teacherSelectors:getTermsBySession" as never,
-    selection.sessionId
+    validSession
       ? ({ schoolId, sessionId: selection.sessionId } as never)
       : ("skip" as never)
   ) as SelectorOption[] | undefined;
+  const validTerm = Boolean(selection.termId && terms?.some(option => option.id === selection.termId));
   const classes = useQuery(
     "functions/academic/teacherSelectors:getTeacherAssignableClasses" as never,
     { schoolId } as never,
@@ -85,8 +87,9 @@ function LiveExamEntryPage({ schoolId, actorId, selection }: { schoolId: Id<"sch
       ? ({ schoolId, classId: selection.classId } as never)
       : ("skip" as never)
   ) as SelectorOption[] | undefined;
+  const canCheckMode = isSelectedClassAssigned && validSession;
   const entryMode = useQuery("functions/academic/narrativeReports:getEntryClassMode" as never,
-    selection.classId && selection.sessionId ? { schoolId, classId: selection.classId, sessionId: selection.sessionId } as never : "skip") as { mode: "graded" | "narrative"; canEnterNarrative: boolean } | undefined;
+    canCheckMode ? { schoolId, classId: selection.classId, sessionId: selection.sessionId } as never : "skip") as { mode: "graded" | "narrative"; canEnterNarrative: boolean } | undefined;
   const isSelectedSubjectAvailable = Boolean(
     selection.subjectId && subjects?.some((subject) => subject.id === selection.subjectId)
   );
@@ -98,7 +101,7 @@ function LiveExamEntryPage({ schoolId, actorId, selection }: { schoolId: Id<"sch
       selection.termId &&
       selection.classId &&
       selection.subjectId &&
-      isSelectedClassAssigned && isSelectedSubjectAvailable && entryMode?.mode === "graded"
+      validSession && validTerm && isSelectedClassAssigned && isSelectedSubjectAvailable && entryMode?.mode === "graded"
   );
   const sheetIdentity = isSheetReady
     ? `${schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${selection.subjectId}`
@@ -184,9 +187,9 @@ function LiveExamEntryPage({ schoolId, actorId, selection }: { schoolId: Id<"sch
     [classes]
   );
 
-  if (selection.classId && selection.sessionId && entryMode === undefined) return <p role="status">Checking reporting mode...</p>;
+  if (canCheckMode && entryMode === undefined) return <p role="status">Checking reporting mode...</p>;
   if (entryMode?.mode === "narrative") return entryMode.canEnterNarrative
-    ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} />
+    ? <LiveNarrativeEntry selection={validTerm ? selection : { ...selection, termId: null, subjectId: null }} schoolId={schoolId} />
     : <p role="alert" className="p-6">Subject comments are unavailable for your account or this class. Ask a school admin to check your report preview permission and class assignment.</p>;
   return (
     <ExamEntryWorkspace
@@ -199,7 +202,7 @@ function LiveExamEntryPage({ schoolId, actorId, selection }: { schoolId: Id<"sch
       sheetData={sheetData}
       isLoadingSheet={isSheetReady && sheetData === undefined}
       isLoadingSessions={sessions === undefined}
-      isLoadingTerms={Boolean(selection.sessionId) && terms === undefined}
+      isLoadingTerms={validSession && terms === undefined}
       isLoadingClasses={classes === undefined}
       isLoadingSubjects={isSelectedClassAssigned && subjects === undefined}
       subjectUnavailable={subjectUnavailable}

@@ -18,31 +18,12 @@ import { useAuth } from "@/lib/AuthProvider";
 
 import { LessonPlanWorkspaceScreen } from "./components/LessonPlanWorkspaceScreen";
 import { useAiSpendReview } from "../AiSpendReview";
+import { getPlanningSourceSyncKey } from "../source-sync";
 import type {
   LessonPlanSaveResult,
   LessonPlanWorkspaceData,
   LessonPlanWorkspaceOutputType,
 } from "./types";
-
-function getPlanningSourceSyncKey(planningContext: ReturnType<typeof parsePlanningContextFromSearchParams>) {
-  if (!planningContext) {
-    return null;
-  }
-
-  if (planningContext.kind === "topic") {
-    return [
-      "teacher-planning-sources",
-      "topic",
-      planningContext.classId,
-      planningContext.termId,
-      planningContext.subjectId,
-      planningContext.level,
-      planningContext.topicId,
-    ].join(":");
-  }
-
-  return null;
-}
 
 function LoadingShell() {
   return (
@@ -115,7 +96,8 @@ export default function LessonPlansPage() {
   const quoteDraft = useAction(api.functions.academic.documentGeneration.quoteTeacherLessonPlanDraft);
   const generateDraftAction = useAction(api.functions.academic.documentGeneration.generateTeacherLessonPlanDraft);
   const effectiveSourceIds = workspace?.sourceIds ?? selectedSourceIds;
-  const sourceSyncKey = useMemo(() => getPlanningSourceSyncKey(planningContext), [planningContext]);
+  const actorId = workspaceAccess?.state === "ready" ? workspaceAccess.compatibility?.legacyUserId : undefined;
+  const sourceSyncKey = getPlanningSourceSyncKey(schoolId, actorId ?? undefined, workspace?.planningContext ?? null);
 
   useEffect(() => {
     if (!sourceSyncKey || selectedSourceIds.length > 0) {
@@ -135,12 +117,9 @@ export default function LessonPlansPage() {
   }, [pathname, router, searchParams, selectedSourceIds.length, sourceSyncKey]);
 
   useEffect(() => {
-    if (!sourceSyncKey || effectiveSourceIds.length === 0) {
-      return;
-    }
-
-    window.localStorage.setItem(sourceSyncKey, effectiveSourceIds.join(","));
-  }, [effectiveSourceIds, sourceSyncKey]);
+    if (!sourceSyncKey || !workspace?.selectedSources.length) return;
+    window.localStorage.setItem(sourceSyncKey, workspace.selectedSources.map(source => source._id).join(","));
+  }, [workspace, sourceSyncKey]);
 
   const updateSelectedSourceIds = (nextIds: string[]) => {
     const params = new URLSearchParams(searchParams.toString());
