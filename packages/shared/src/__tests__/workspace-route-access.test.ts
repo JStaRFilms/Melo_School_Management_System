@@ -384,7 +384,7 @@ describe("selected branch route adapters", () => {
   it("admits only audited explicit-school callers and requires canonical target membership", () => {
     expect(isWorkspaceBranchScopedRoute("admin", "/admin/permissions")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("admin", "/admin/dashboard")).toBe(true);
-    for (const unaudited of ["/admin/dashboard/extra", "/billing/subscription", "/academic/students/onboarding", "/admin/settings/group-defaults", "/admin/group/extra"]) {
+    for (const unaudited of ["/admin/dashboard/extra", "/billing/subscription/extra", "/admin/settings/group-defaults/extra", "/admin/group/extra"]) {
       expect(isWorkspaceBranchScopedRoute("admin", unaudited)).toBe(false);
       expect(getBranchScopedWorkspaceAccess("admin", unaudited, selected).state).toBe("reconciliation_required");
     }
@@ -401,6 +401,10 @@ describe("selected branch route adapters", () => {
     ["/assessments/results/entry", "academic.assessments.enter"],
     ["/assessments/report-cards", "academic.report_cards.preview"],
     ["/assessments/report-cards/release", "academic.report_cards.preview"],
+    ["/billing/subscription", "finance.reports.view"],
+    ["/billing/usage", "finance.reports.view"],
+    ["/admin/settings/group-defaults", "settings.general.edit"],
+    ["/admin/settings/site", "settings.branding.manage"],
     ["/admin", "staff.list.view"],
     ["/admin/group", "audit.group.view"],
     ["/admin/records/student", "enrollment.intakes.manage"],

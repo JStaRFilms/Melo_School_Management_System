@@ -120,13 +120,18 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     availableBranches={availableBranches ?? []}
     onSelectBranch={branchScopedRoute ? async target => {
       if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
-      // URL record IDs belong to the branch that opened them, not the next branch.
+      // Only a presentation preference can follow the user. Record IDs, checkout
+      // references, search terms and return URLs all belong to the old branch.
       const current = new URL(window.location.href);
-      for (const key of ["schoolId", "classId", "sessionId", "termId", "subjectId", "studentId", "userId", "membershipId", "reportCardId", "groupId", "returnTo", "printClass", "view", "preview"]) {
-        current.searchParams.delete(key);
-      }
+      const releaseKind = current.searchParams.get("releaseKind");
+      current.search = "";
+      current.hash = "";
+      if (releaseKind) current.searchParams.set("releaseKind", releaseKind);
       if (current.href !== window.location.href) window.history.replaceState(null, "", current);
       selectSchool(target.schoolId);
+      if (findAdminWorkspacePage(pathname)?.id === "application-review") {
+        router.replace("/admin/admissions");
+      }
       return true;
     } : undefined}
     disabled={!branchScopedRoute}
