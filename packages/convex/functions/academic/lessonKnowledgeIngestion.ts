@@ -1412,6 +1412,7 @@ export const registerKnowledgeMaterialLink = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     assertKnowledgeMaterialIngestionAccess({
       userId,
       schoolId,

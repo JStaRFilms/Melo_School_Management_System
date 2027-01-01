@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import {
@@ -761,6 +762,7 @@ export const listTeacherKnowledgeLibraryMaterials = query({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({
       userId,
       schoolId,
@@ -781,6 +783,7 @@ export const listTeacherLibrarySubjects = query({
   returns: v.array(lessonLibrarySubjectValidator),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({
       userId,
       schoolId,
@@ -845,6 +848,7 @@ export const listTeacherPlanningTopicWork = query({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "curriculum");
     const actor = buildActorContext({ userId, schoolId, role, isSchoolAdmin });
     assertTeacherLibraryAccess(actor);
 
@@ -1064,6 +1068,7 @@ export const listTeacherYoutubeSubmissions = query({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({
       userId,
       schoolId,
@@ -1320,6 +1325,7 @@ export const createTeacherKnowledgeTopic = mutation({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "curriculum");
     const actor = buildActorContext({
       userId,
       schoolId,

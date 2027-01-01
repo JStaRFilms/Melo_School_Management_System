@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
@@ -1213,6 +1214,7 @@ export const getTeacherAssessmentBankWorkspace = query({
   returns: workspaceValidator,
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({ userId, schoolId, role, isSchoolAdmin });
     assertTeacherWorkspaceAccess(actor);
 
@@ -1466,6 +1468,7 @@ export const saveGeneratedAssessmentBankDraft = internalMutation({
 
 async function saveDraftHelper(ctx: MutationCtx, args: typeof aiDraftSaveArgs.type & { attemptId?: Id<"usageOperationAttempts">; expectedBankRevision?: number | null }) {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: TEACHER_PLANNING_CAPABILITIES });
+    if (args.schoolId) await requireSchoolModule(ctx, schoolId, "knowledgeLibrary");
     const actor = buildActorContext({ userId, schoolId, role, isSchoolAdmin });
     assertTeacherWorkspaceAccess(actor);
     if (args.attemptId) await assertSaveAttempt(ctx, args.attemptId, schoolId, args.draftMode === "exam_draft" ? "cbt_draft" : "question_bank_draft", args.sourceIds);

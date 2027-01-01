@@ -38,6 +38,19 @@ async function setup() {
   return { t, teacher: t.withIdentity({ subject: "branch-planner", tokenIdentifier: "test|branch-planner" }), main: rows[0], branch: rows[1], deniedSchoolId, foreignSchoolId };
 }
 
+it("checks the selected school's disabled modules before returning planning or library data", async () => {
+  const { t, teacher, branch } = await setup();
+  const { schoolId } = branch;
+  await t.run(ctx => ctx.db.patch(schoolId, {
+    features: { billing: false, admissions: false, curriculum: false, knowledgeLibrary: false },
+  }));
+  await expect(teacher.query(knowledge.listTeacherPlanningTopicWork, { schoolId })).rejects.toThrow(/not enabled/);
+  await expect(teacher.query(knowledge.listTeacherYoutubeSubmissions, { schoolId })).rejects.toThrow(/not enabled/);
+  await expect(teacher.query(assessment.getTeacherAssessmentBankWorkspace, {
+    schoolId, draftMode: "practice_quiz", sourceIds: [],
+  })).rejects.toThrow(/not enabled/);
+});
+
 it("reads selected planning, video and assessment data, with no default-school fallback", async () => {
   const { teacher, main, branch, deniedSchoolId, foreignSchoolId } = await setup();
   const { schoolId } = branch;
