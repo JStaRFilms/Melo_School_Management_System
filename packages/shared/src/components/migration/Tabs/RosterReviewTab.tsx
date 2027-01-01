@@ -52,7 +52,7 @@ export interface StagedStudentRow {
 
 export interface RosterReviewTabProps {
   records: StagedStudentRow[];
-  onPatchField: (recordId: string, patch: Record<string, unknown>) => Promise<void>;
+  onPatchField: (recordId: string, patch: Record<string, unknown>, input?: HTMLInputElement) => Promise<void>;
   onOpenClashModal: (record: StagedStudentRow) => void;
   onReview: (record: StagedStudentRow) => void;
   readyRecordIds?: string[];
@@ -217,7 +217,7 @@ export function RosterReviewTab({ records, onPatchField, onOpenClashModal, onRev
                       data-import-autosave defaultValue={rec.parsedData.className}
                       onBlur={(e) => {
                         if (e.target.value !== rec.parsedData.className) {
-                          onPatchField(rec._id, { className: e.target.value });
+                          onPatchField(rec._id, { className: e.target.value }, e.currentTarget);
                         }
                       }}
                       className="w-28 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-medium text-slate-700 hover:border-slate-300 focus:bg-white focus:border-indigo-500 focus:outline-hidden"
@@ -229,7 +229,7 @@ export function RosterReviewTab({ records, onPatchField, onOpenClashModal, onRev
                       data-import-autosave defaultValue={rec.parsedData.admissionNumber || ""}
                       onBlur={(e) => {
                         if (e.target.value !== (rec.parsedData.admissionNumber || "")) {
-                          onPatchField(rec._id, { admissionNumber: e.target.value });
+                          onPatchField(rec._id, { admissionNumber: e.target.value }, e.currentTarget);
                         }
                       }}
                       placeholder="Auto"
@@ -256,7 +256,7 @@ export function RosterReviewTab({ records, onPatchField, onOpenClashModal, onRev
                       data-import-autosave defaultValue={rec.parsedData.guardianPhone || ""}
                       onBlur={(e) => {
                         if (e.target.value !== (rec.parsedData.guardianPhone || "")) {
-                          onPatchField(rec._id, { guardianPhone: e.target.value });
+                          onPatchField(rec._id, { guardianPhone: e.target.value }, e.currentTarget);
                         }
                       }}
                       placeholder="+234..."

@@ -19,6 +19,8 @@ const render = (ui: ReactElement) => renderWithTestingLibrary(ui, { wrapper: Dep
 
 const mocks = vi.hoisted(() => ({
   school: "school", queries: vi.fn(),
+  patch: vi.fn(),
+  grades: false,
   create: vi.fn(),
   stage: vi.fn(),
   push: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock("convex/react", () => ({
     results: [
       {
         ...record,
+        ...(mocks.grades && { entityType: "grade_record", parsedData: { ...record.parsedData, ca1: 12 } }),
         reviewStatus: mocks.reviewed ? "approved" : "pending",
         validationStatus: mocks.reviewed ? "valid" : "warning",
         isResolved: mocks.reviewed,
@@ -62,6 +65,7 @@ vi.mock("convex/react", () => ({
     loadMore: vi.fn(),
   }),
   useMutation: (name: string) => {
+    if (name.endsWith(":patchStagedRecord")) return mocks.patch;
     if (name.endsWith(":createWorkspace")) return mocks.create;
     if (name.endsWith(":stageRecordsBatch")) return mocks.stage;
     if (name.endsWith(":commitImportWorkspace")) return mocks.commit;
@@ -115,6 +119,8 @@ vi.mock("convex/react", () => ({
 }));
 afterEach(() => {
   cleanup();
+  mocks.patch.mockReset();
+  mocks.grades = false;
   mocks.create.mockReset();
   mocks.stage.mockReset();
   mocks.push.mockReset();
@@ -125,6 +131,24 @@ afterEach(() => {
   mocks.reviewed = false;
   mocks.school = "school";
   mocks.queries.mockClear();
+});
+
+it.each(["blank", "rejected", "saved"])("guards import departure after a %s score edit", async outcome => {
+  mocks.grades = true;
+  if (outcome === "rejected") mocks.patch.mockRejectedValueOnce(new Error("Autosave failed"));
+  render(<StudentImportPage />);
+  fireEvent.click(await screen.findByText("Private import"));
+  fireEvent.click(await screen.findByText("Academic Results"));
+  const score = screen.getByDisplayValue("12");
+  fireEvent.change(score, { target: { value: outcome === "blank" ? "" : "14" } });
+  await act(async () => { fireEvent.blur(score); });
+  expect(mocks.patch).toHaveBeenCalledTimes(outcome === "blank" ? 0 : 1);
+  fireEvent.click(screen.getByRole("button", { name: "Back to imports" }));
+  if (outcome === "saved") {
+    expect(await screen.findByRole("heading", { name: "Upload Data Workspace" })).toBeVisible();
+  } else {
+    expect(await screen.findByRole("button", { name: /stay/i })).toBeVisible();
+  }
 });
 
 it.each([StudentImportPage, AcademicStudentImportPage])("resets the private import selection when the selected school changes", async ImportPage => {

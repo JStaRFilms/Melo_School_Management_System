@@ -66,7 +66,17 @@ export function DataMigrationWorkbench({
   const [activeTab, setActiveTab] = useState<"roster" | "household" | "results">("roster");
   const [isUploading, setIsUploading] = useState(false);
   const [patchesPending, setPatchesPending] = useState(0);
-  const [inlineEdit, setInlineEdit] = useState<HTMLInputElement>();
+  const [inlineEdits, setInlineEdits] = useState<Set<HTMLInputElement>>(() => new Set());
+  function trackEdit(input: HTMLInputElement) {
+    const dirty = input.value !== input.defaultValue || input.validity.badInput;
+    setInlineEdits(previous => {
+      if (previous.has(input) === dirty) return previous;
+      const next = new Set(previous);
+      if (dirty) next.add(input);
+      else next.delete(input);
+      return next;
+    });
+  }
   const [isApproving, setIsApproving] = useState(false);
   const [isReopening, setIsReopening] = useState(false);
   const [isMerging, setIsMerging] = useState(false);
@@ -97,10 +107,10 @@ export function DataMigrationWorkbench({
   } | null>(null);
 
   const busy = Boolean(patchesPending || isUploading || isApproving || isReopening || isMerging || isReviewing || isResolvingClash || isReviewingReadyRows || deletingWorkspaceId);
-  const requestDeparture = useDirtyForm({ name: "Import review", isDirty: busy || Boolean(reviewRecord || inlineEdit), discard: () => {
+  const requestDeparture = useDirtyForm({ name: "Import review", isDirty: busy || Boolean(reviewRecord || inlineEdits.size), discard: () => {
     if (busy) throw new Error("Wait for the import update to finish.");
-    if (inlineEdit) inlineEdit.value = inlineEdit.defaultValue;
-    setInlineEdit(undefined);
+    for (const input of inlineEdits) input.value = input.defaultValue;
+    setInlineEdits(new Set());
     setReviewRecord(null);
   } });
 
@@ -235,7 +245,8 @@ export function DataMigrationWorkbench({
     }
   };
 
-  const handlePatchField = async (recordId: string, patch: Record<string, unknown>) => {
+  const handlePatchField = async (recordId: string, patch: Record<string, unknown>, input?: HTMLInputElement) => {
+    const submitted = input?.value;
     setPatchesPending(count => count + 1);
     try {
       await patchStagedRecord({
@@ -243,6 +254,10 @@ export function DataMigrationWorkbench({
         recordId,
         parsedDataPatch: patch,
       } as never);
+      if (input && submitted !== undefined) {
+        input.defaultValue = submitted;
+        trackEdit(input);
+      }
       appToast.success("Saved", { duration: 1200 });
     } catch (err) {
       appToast.error(getErrorMessage(err, "Autosave failed"));
@@ -716,11 +731,7 @@ export function DataMigrationWorkbench({
     <div className="flex flex-col h-full min-h-0 min-w-0 w-full bg-slate-50/60 overflow-hidden"
       onChangeCapture={event => {
         if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-import-autosave"))
-          setInlineEdit(event.target.value === event.target.defaultValue ? undefined : event.target);
-      }}
-      onBlurCapture={event => {
-        // The field's blur handler starts autosave; patchesPending then holds the guard.
-        if (event.target === inlineEdit) setInlineEdit(undefined);
+          trackEdit(event.target);
       }}>
       {embedded && <ol aria-label="Import steps" className="mb-3 grid divide-y divide-ui-border overflow-hidden rounded-xl border border-ui-border bg-ui-surface text-sm font-bold sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {["Upload files", "Review and approve rows", "Confirm import"].map((step, index) => (
