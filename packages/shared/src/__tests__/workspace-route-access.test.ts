@@ -438,6 +438,12 @@ describe("selected branch route adapters", () => {
     }
   });
 
+  it("does not extend an audited page to an unregistered child", () => {
+    expect(isWorkspaceBranchScopedRoute("admin", "/admin/assets/unknown")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("admin", "/admin/admissions/example/unknown")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("teacher", "/planning/library/unknown")).toBe(false);
+  });
+
   it("projects only selected-school-safe navigation and enforces each route capability", () => {
     const sections = getAccessibleWorkspaceSections("admin", { access: selected, branchScopedOnly: true });
     expect(sections.map(section => section.href)).toEqual(expect.arrayContaining(["/admin/permissions", "/admin/audit"]));
