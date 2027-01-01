@@ -8,14 +8,10 @@ import { useMutation, useQuery } from "convex/react";
 import {
   ArrowUpDown,
   Calendar,
-  CalendarCheck,
-  CalendarDays,
   Clock,
   Plus,
-  ShieldCheck,
 } from "lucide-react";
-import { PageHeader } from "@school/ui";
-import { StatGroup } from "@/components/ui/StatGroup";
+import { MetricCard, PageHeader, WorkspacePanel, workspaceContentClass, workspacePrimaryClass } from "@school/ui";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { SessionTimelineCard } from "./components/SessionTimelineCard";
@@ -148,230 +144,161 @@ function SessionsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   if (sessions === undefined) {
     return (
-      <main className="min-h-full bg-ui-surface-subtle py-6">
-        <div className="space-y-6 animate-pulse">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2">
-            <div className="space-y-2">
-              <div className="h-3 w-28 rounded bg-ui-surface-subtle" />
-              <div className="h-6 w-48 rounded bg-ui-surface-subtle" />
-              <div className="h-3 w-72 rounded bg-ui-surface-subtle" />
-            </div>
-            <div className="h-10 w-64 rounded-xl bg-ui-surface-subtle" />
+      <main className={workspaceContentClass} aria-busy="true">
+        <span className="sr-only" role="status">Loading sessions and terms…</span>
+        <div aria-hidden="true" className="flex flex-col gap-3 motion-safe:animate-pulse sm:flex-row sm:justify-between">
+          <div className="w-full max-w-xs space-y-2">
+            <div className="h-3 w-20 rounded bg-ui-border" />
+            <div className="h-8 w-48 max-w-full rounded bg-ui-border" />
+            <div className="h-3 w-full rounded bg-ui-border" />
           </div>
-
-          <div className="h-36 rounded-2xl bg-ui-surface border border-ui-border p-6" />
-          <div className="h-56 rounded-2xl bg-ui-surface border border-ui-border p-6" />
+          <div className="h-11 w-28 rounded-lg bg-ui-border" />
         </div>
+        <div aria-hidden="true" className="grid grid-cols-1 gap-2.5 motion-safe:animate-pulse sm:grid-cols-3">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div key={index} className="space-y-2 rounded-xl border border-ui-border bg-ui-surface p-3">
+              <div className="h-3 w-24 rounded bg-ui-border" />
+              <div className="h-6 w-12 rounded bg-ui-border" />
+            </div>
+          ))}
+        </div>
+        <div aria-hidden="true" className="h-52 rounded-2xl border border-ui-border bg-ui-surface" />
       </main>
     );
   }
 
   return (
-    <main className="min-h-full bg-ui-surface-subtle py-6">
-      <div className="space-y-6">
-        
-        {/* ═══ ADMIN HEADER ════════════════════════════════════ */}
-        <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
-          eyebrow="Academics / Sessions and terms"
-          title={activeSession?.name ?? "Sessions and terms"}
-          description="Manage term dates and report card rules for each school year."
-          actions={
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-              <div className="w-full sm:w-auto overflow-x-auto scrollbar-hide py-0.5">
-                <StatGroup
-                  variant="scroll"
-                  stats={[
-                    {
-                      label: "Sessions",
-                      value: String(sessions.length),
-                      icon: <CalendarDays />,
-                    },
-                    {
-                      label: "Current",
-                      value: activeSession ? activeSession.name.split(" ")[0] : "None",
-                      icon: <CalendarCheck />,
-                    },
-                    {
-                      label: "Audit Logs",
-                      value: String(auditEvents?.length ?? 0),
-                      icon: <ShieldCheck />,
-                    },
-                  ]}
-                />
-              </div>
+    <main className={workspaceContentClass}>
+      <PageHeader
+        tone="first-bell"
+        eyebrow="Academics"
+        title="Sessions and terms"
+        description="Manage term dates and report card rules for each school year."
+        actions={
+          <button type="button" className={workspacePrimaryClass} onClick={() => setIsNewSessionModalOpen(true)}>
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            New session
+          </button>
+        }
+      />
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <MetricCard compact label="Sessions" value={String(sessions.length)} />
+        <MetricCard compact label="Current session" value={activeSession?.name ?? "None"} />
+        <MetricCard compact label="Timeline changes" value={auditEvents ? String(auditEvents.length) : "—"} />
+      </div>
 
-              <button
-                type="button"
-                onClick={() => setIsNewSessionModalOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-bold text-ui-accent-contrast shadow-xs hover:opacity-90 active:scale-95 transition cursor-pointer shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                <span>New Session</span>
-              </button>
-            </div>
-          }
-        />
-
-        {/* ═══ EMPTY STATE (0 SESSIONS) ════════════════════════ */}
-        {sessions.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-ui-border bg-ui-surface p-8 sm:p-12 text-center space-y-4 shadow-2xs">
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-ui-surface-subtle text-ui-fg mx-auto shadow-xs">
-              <Calendar className="h-6 w-6 sm:h-7 sm:w-7" />
-            </div>
-            <div className="space-y-1 max-w-md mx-auto">
-              <h3 className="font-[family-name:var(--melo-font-ui)] text-sm sm:text-base font-bold text-ui-fg">
-                No Academic Sessions Created
-              </h3>
-              <p className="text-xs text-ui-fg-muted">
-                Setup your first school year to establish term calendar dates, student enrollment, and grading schedules.
-              </p>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setIsNewSessionModalOpen(true)}
-                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2.5 text-xs font-bold text-ui-accent-contrast shadow-sm hover:opacity-90 transition cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                Create First Academic Session
-              </button>
-            </div>
+      {sessions.length === 0 ? (
+        <section className="space-y-4 rounded-2xl border border-dashed border-ui-border bg-ui-surface px-6 py-10 text-center sm:py-12">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg">
+            <Calendar aria-hidden="true" className="h-5 w-5" />
           </div>
-        ) : (
-          <div className="space-y-6 sm:space-y-8">
-            
-            {/* ═══ ACTIVE SESSION (HERO TIMELINE) ══════════════ */}
-            {activeSession && (
+          <div className="mx-auto max-w-md space-y-1">
+            <h2 className="text-base font-bold text-ui-fg">No academic sessions yet</h2>
+            <p className="text-sm text-ui-fg-muted">
+              Set up your first school year to configure term dates, student enrollment, and grading schedules.
+            </p>
+          </div>
+          <button type="button" className={workspacePrimaryClass} onClick={() => setIsNewSessionModalOpen(true)}>
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            Create first session
+          </button>
+        </section>
+      ) : (
+        <>
+          {activeSession && (
+            <section
+              key={`hero-slot-${activeSession._id}`}
+              aria-labelledby="active-session-heading"
+              className={`space-y-2.5 transition-all duration-700 ease-out ${
+                justPromotedSessionId === activeSession._id
+                  ? "animate-in slide-in-from-bottom-8 fade-in-0 duration-700"
+                  : ""
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 px-1">
+                <h2 id="active-session-heading" className="text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
+                  Active school calendar
+                </h2>
+                {justPromotedSessionId === activeSession._id && (
+                  <span className="flex items-center gap-1 rounded-full bg-status-success-bg px-2 py-0.5 text-xs font-bold text-status-success-fg animate-in zoom-in-75 duration-300">
+                    <ArrowUpDown aria-hidden="true" className="h-3 w-3 animate-spin" /> Swapped to active
+                  </span>
+                )}
+              </div>
               <div
-                key={`hero-slot-${activeSession._id}`}
-                className={`space-y-2.5 sm:space-y-3 transition-all duration-700 ease-out ${
-                  justPromotedSessionId === activeSession._id
-                    ? "animate-in slide-in-from-bottom-8 fade-in-0 duration-700"
-                    : ""
+                className={`rounded-2xl transition-all duration-700 ${
+                  justPromotedSessionId === activeSession._id ? "ring-4 ring-status-success-border" : ""
                 }`}
               >
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="h-2 w-2 rounded-full bg-status-success-border animate-pulse shrink-0" />
-                    <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
-                      Active School Calendar
-                    </h4>
+                <SessionTimelineCard
+                  key={activeSession._id}
+                  session={activeSession}
+                  onMakeActive={handleMakeActive}
+                  onArchive={handleArchive}
+                  defaultExpanded={true}
+                />
+              </div>
+            </section>
+          )}
 
-                    {justPromotedSessionId === activeSession._id && (
-                      <span className="flex items-center gap-1 text-[10px] font-bold text-status-success-fg bg-status-success-bg px-2 py-0.5 rounded-full animate-in zoom-in-75 duration-300">
-                        <ArrowUpDown className="h-3 w-3 animate-spin" /> Swapped to Active
-                      </span>
-                    )}
-                  </div>
-                </div>
-
+          {otherSessions.length > 0 && (
+            <section aria-labelledby="session-history-heading" className="space-y-2.5">
+              <h2 id="session-history-heading" className="px-1 text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
+                Academic year history ({otherSessions.length})
+              </h2>
+              {otherSessions.map((session) => (
                 <div
-                  className={`rounded-2xl transition-all duration-700 ${
-                    justPromotedSessionId === activeSession._id
-                      ? "ring-4 ring-status-success-border shadow-2xl shadow-black/10"
-                      : ""
+                  key={session._id}
+                  className={`transition-all duration-500 ${
+                    swappingSessionId === session._id
+                      ? "opacity-60 scale-[0.99] ring-2 ring-status-info-border animate-pulse"
+                      : "animate-in slide-in-from-top-4 fade-in-0 duration-500"
                   }`}
                 >
                   <SessionTimelineCard
-                    key={activeSession._id}
-                    session={activeSession}
+                    session={session}
                     onMakeActive={handleMakeActive}
                     onArchive={handleArchive}
-                    defaultExpanded={true}
+                    defaultExpanded={false}
                   />
                 </div>
-              </div>
-            )}
+              ))}
+            </section>
+          )}
 
-            {/* ═══ PREVIOUS / HISTORICAL SESSIONS ══════════════ */}
-            {otherSessions.length > 0 && (
-              <div className="space-y-2.5 sm:space-y-3 pt-1">
-                <div className="flex items-center justify-between px-1">
-                  <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
-                    Academic Year History ({otherSessions.length})
-                  </h4>
-                </div>
-
-                <div className="space-y-3 sm:space-y-4">
-                  {otherSessions.map((session) => (
-                    <div
-                      key={session._id}
-                      className={`transition-all duration-500 ${
-                        swappingSessionId === session._id
-                          ? "opacity-60 scale-[0.99] ring-2 ring-status-info-border animate-pulse"
-                          : "animate-in slide-in-from-top-4 fade-in-0 duration-500"
-                      }`}
-                    >
-                      <SessionTimelineCard
-                        session={session}
-                        onMakeActive={handleMakeActive}
-                        onArchive={handleArchive}
-                        defaultExpanded={false}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* ═══ RECENT TIMELINE AUDIT ACTIVITY ══════════════ */}
-            {auditEvents && auditEvents.length > 0 && (
-              <div className="rounded-2xl border border-ui-border bg-ui-surface p-4 sm:p-6 shadow-2xs space-y-3 sm:space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-ui-border">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-ui-surface-subtle text-ui-fg border border-ui-border shrink-0">
-                      <ShieldCheck className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <h4 className="font-[family-name:var(--melo-font-ui)] text-xs font-bold text-ui-fg">
-                        Academic Timeline Audit Trail
-                      </h4>
-                      <p className="text-[10px] sm:text-[11px] text-ui-fg-muted">
-                        Immutable record of session/term date changes and activation events.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="divide-y divide-ui-border">
-                  {auditEvents.slice(0, 6).map((log) => (
-                    <div
-                      key={log._id}
-                      className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4 hover:bg-ui-surface-subtle rounded-lg px-1 transition-colors"
-                    >
-                      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                        <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-ui-fg-muted shrink-0 mt-0.5 sm:mt-0" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-ui-fg leading-snug">
-                            {timelineEventLabel(log.eventType)} ·{" "}
-                            <span className="font-bold text-ui-fg">{log.entityName}</span>
-                          </p>
-                          <p className="text-[10px] text-ui-fg-muted">
-                            By {log.actorName || "Administrator"}
-                          </p>
-                        </div>
+          {auditEvents && auditEvents.length > 0 && (
+            <WorkspacePanel compact title="Timeline activity" description="Recent changes to session dates, term dates, and active terms.">
+              <ul className="divide-y divide-ui-border border-t border-ui-border">
+                {auditEvents.slice(0, 6).map((log) => (
+                  <li
+                    key={log._id}
+                    className="flex flex-col gap-1 px-2.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 min-[721px]:px-[15px]"
+                  >
+                    <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+                      <Clock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ui-fg-muted sm:mt-0" />
+                      <div className="min-w-0">
+                        <p className="break-words text-xs font-semibold leading-snug text-ui-fg">
+                          {timelineEventLabel(log.eventType)} ·{" "}
+                          <span className="font-bold">{log.entityName}</span>
+                        </p>
+                        <p className="break-words text-xs text-ui-fg-muted">By {log.actorName || "Administrator"}</p>
                       </div>
-
-                      <time className="shrink-0 text-[10px] font-bold text-ui-fg-muted pl-6 sm:pl-0">
-                        {formatRelativeTime(log.createdAt)}
-                      </time>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
+                    <time dateTime={new Date(log.createdAt).toISOString()} className="shrink-0 pl-[26px] text-xs font-semibold text-ui-fg-muted sm:pl-0">
+                      {formatRelativeTime(log.createdAt)}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            </WorkspacePanel>
+          )}
+        </>
+      )}
 
-          </div>
-        )}
-
-        {/* ═══ CREATE SESSION MODAL ════════════════════════════ */}
-        <SessionCreationModal
-          isOpen={isNewSessionModalOpen}
-          onClose={() => setIsNewSessionModalOpen(false)}
-        />
-
-      </div>
+      <SessionCreationModal
+        isOpen={isNewSessionModalOpen}
+        onClose={() => setIsNewSessionModalOpen(false)}
+      />
     </main>
   );
 }

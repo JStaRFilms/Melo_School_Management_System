@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.success.mockReset();
   mocks.candidates.mockReset().mockReturnValue([
     { studentId: "billed", name: "Ada Cole", admissionNumber: "A-1", alreadyBilled: true, invoiceNumber: "INV-1" },
+    { studentId: "cancelled", name: "Chi Okafor", admissionNumber: "A-3", alreadyBilled: true, invoiceNumber: "INV-3", invoiceCancelled: true },
     { studentId: "new", name: "Bola Bello", admissionNumber: "A-2", alreadyBilled: false },
   ]);
   window.sessionStorage.clear();
@@ -79,18 +80,39 @@ it("opens a targeted plan, skips already-billed students and bills the chosen st
   expect(mocks.candidates).toHaveBeenLastCalledWith(scope);
 
   const issue = drawer.getByRole("button", { name: "Issue invoice" });
-  expect(drawer.getByRole("option", { name: /Ada Cole.*Already billed.*INV-1/ })).toBeDisabled();
-  fireEvent.change(drawer.getByLabelText("Student", { exact: true }), { target: { value: "billed" } });
+  const students = within(drawer.getByRole("radiogroup", { name: "Matching students" }));
+  const billed = students.getByRole("radio", { name: /Ada Cole.*Already billed.*INV-1/ });
+  expect(billed).toBeDisabled();
+  expect(students.getByRole("radio", { name: /Chi Okafor.*Already billed.*INV-3 \(cancelled\)/ })).toBeDisabled();
+  fireEvent.click(drawer.getByText("Ada Cole"));
+  expect(billed).not.toBeChecked();
   expect(issue).toBeDisabled();
   expect(mocks.invoice).not.toHaveBeenCalled();
 
-  fireEvent.change(drawer.getByRole("searchbox", { name: "Search students" }), { target: { value: "A-2" } });
-  expect(drawer.queryByRole("option", { name: /Ada Cole/ })).not.toBeInTheDocument();
-  fireEvent.change(drawer.getByLabelText("Student", { exact: true }), { target: { value: "new" } });
+  const search = drawer.getByRole("searchbox", { name: "Student" });
+  expect(drawer.queryByRole("combobox", { name: "Student" })).not.toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "missing" } });
+  expect(drawer.getByText("No students match this search.")).toHaveAttribute("role", "status");
+  fireEvent.click(drawer.getByRole("button", { name: "Clear student search" }));
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  fireEvent.change(search, { target: { value: "A-2" } });
+  const match = drawer.getByRole("radio", { name: /Bola Bello.*A-2/ });
+  expect(drawer.getAllByRole("radio")).toEqual([match]);
+  fireEvent.click(drawer.getByText("Bola Bello"));
+  expect(match).toBeChecked();
+  expect(drawer.getByText("Selected: Bola Bello · A-2")).toBeVisible();
+  expect(issue).toBeEnabled();
+  fireEvent.click(drawer.getByRole("button", { name: "Change" }));
+  expect(issue).toBeDisabled();
+  expect(search).toHaveFocus();
+  fireEvent.click(drawer.getByRole("radio", { name: /Bola Bello/ }));
   fireEvent.change(drawer.getByLabelText("Term"), { target: { value: "term-2" } });
   expect(issue).toBeDisabled();
   expect(mocks.candidates).toHaveBeenLastCalledWith({ ...scope, termId: "term-2" });
-  fireEvent.change(drawer.getByLabelText("Student", { exact: true }), { target: { value: "new" } });
+  fireEvent.change(search, { target: { value: "bello" } });
+  expect(drawer.getAllByRole("radio")).toHaveLength(1);
+  fireEvent.click(drawer.getByRole("radio", { name: /Bola Bello/ }));
   fireEvent.change(drawer.getByLabelText("Bank transfer account"), { target: { value: "bank" } });
   fireEvent.change(drawer.getByLabelText(/Due date/), { target: { value: "2026-12-19" } });
   fireEvent.change(drawer.getByLabelText("Notes (optional)"), { target: { value: "Mid-term enrolment" } });

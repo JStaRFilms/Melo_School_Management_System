@@ -5,7 +5,7 @@ import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api, internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import schema from "../../../schema";
-import { FACTORY_ROLE_DEFINITIONS, normalizeCapability } from "../../academic/rbac";
+import { ensureFactoryRoleTemplate, FACTORY_ROLE_DEFINITIONS, normalizeCapability } from "../../academic/rbac";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**/*.ts", "!../../../**/*.test.ts"]))
@@ -45,7 +45,7 @@ async function fixture(status: "pending" | "active" = "active") {
 
 describe("standalone school governance", () => {
   it.each([undefined, "primary_admin", "proprietor"] as const)("provisions managed access with starting authority %s", async startingAuthority => {
-    const { t, schoolId } = await fixture("pending");
+    const { t, schoolId, operator } = await fixture("pending");
     const adminIdentity = identity("new-admin");
     const displayTitle = startingAuthority === "proprietor" ? ` ${"x".repeat(101)} ` : "  Head of IT  ";
     await t.mutation(internal.functions.platform.index.assignSchoolAdminInternal, {
@@ -56,9 +56,12 @@ describe("standalone school governance", () => {
     const workspace = await admin.query(rbac.getPermissionWorkspace, { schoolId });
     const [member] = workspace.members;
     const proprietor = startingAuthority === "proprietor";
-    expect(member).toMatchObject({ isProprietor: proprietor, legacyBaseline: false,
-      displayTitle: proprietor ? "x".repeat(100) : "Head of IT",
-    });
+    const expectedTitle = proprietor ? "x".repeat(100) : "Head of IT";
+    expect(member).toMatchObject({ isProprietor: proprietor, legacyBaseline: false, displayTitle: expectedTitle });
+    expect((await operator.query(platform.getSchoolGovernanceStaff, { schoolId, cursor: null }))?.staff)
+      .toEqual([expect.objectContaining({
+        email: "admin@school.test", administrator: true, currentAuthority: startingAuthority ?? "primary_admin", displayTitle: expectedTitle,
+      })]);
     expect([...member.roleNames].sort()).toEqual(proprietor ? [FACTORY_ROLE_DEFINITIONS.proprietor.name] : [...primaryRoleNames].sort());
     const config = await admin.query(rbac.getMemberPermissionConfiguration, { schoolId, membershipId: member.membershipId });
     expect(config.effective).toContain("staff.permissions.manage");
@@ -79,13 +82,24 @@ describe("standalone school governance", () => {
     const successor = await addStaff("next-owner");
     const teacher = await addStaff("teacher", "teacher");
     await expect(t.withIdentity(identity("it-admin")).query(platform.getSchoolGovernanceStaff, { schoolId, cursor: null })).rejects.toThrow(/Unauthorized|Platform admin/);
-    expect((await operator.query(platform.getSchoolGovernanceStaff, { schoolId, cursor: null }))?.staff)
-      .toContainEqual(expect.objectContaining({ _id: teacher.userId, administrator: false }));
+    const roster = async () => (await operator.query(platform.getSchoolGovernanceStaff, { schoolId, cursor: null }))?.staff;
+    await t.run(ctx => ctx.db.patch(teacher.membershipId, { displayTitle: "Teacher" }));
+    expect(await roster()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ _id: itAdmin.userId, administrator: true, currentAuthority: null, displayTitle: null }),
+      expect.objectContaining({ _id: teacher.userId, administrator: false, currentAuthority: null, displayTitle: null }),
+    ]));
     async function reviewed(userId: Id<"users">, startingAuthority: "primary_admin" | "proprietor") {
       const selection = { schoolId, userId, startingAuthority, ...(startingAuthority === "primary_admin" ? { displayTitle: "Head of IT" } : {}) };
       const plan = await operator.query(platform.previewStandaloneSchoolGovernanceRole, selection);
       return { ...selection, review: plan.review, reason: "Verified school request", confirmation: "CONFIRM" as const, idempotencyKey: `review-${userId}` };
     }
+    // A pre-existing assignment need not carry a stored key when its template still exists.
+    await t.run(async ctx => {
+      const principal = await ensureFactoryRoleTemplate(ctx, "principal");
+      await ctx.db.insert("membershipRoleAssignments", {
+        membershipId: itAdmin.membershipId, roleTemplateId: principal._id, assignedAt: 1,
+      });
+    });
     const upgrade = await reviewed(itAdmin.userId, "primary_admin");
     const result = await operator.mutation(platform.assignStandaloneSchoolGovernanceRole, upgrade);
     expect(await operator.mutation(platform.assignStandaloneSchoolGovernanceRole, upgrade)).toEqual(result);
@@ -93,9 +107,18 @@ describe("standalone school governance", () => {
     const initialOwnership = await reviewed(departing.userId, "proprietor");
     const stale = await reviewed(successor.userId, "proprietor");
     await operator.mutation(platform.assignStandaloneSchoolGovernanceRole, initialOwnership);
+    expect(await roster()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ _id: itAdmin.userId, currentAuthority: "primary_admin", displayTitle: "Head of IT" }),
+      expect.objectContaining({ _id: departing.userId, currentAuthority: "proprietor", displayTitle: "Proprietor" }),
+      expect.objectContaining({ _id: successor.userId, currentAuthority: null, displayTitle: null }),
+    ]));
     await expect(operator.mutation(platform.assignStandaloneSchoolGovernanceRole, stale)).rejects.toThrow("access changed");
     const transfer = await reviewed(successor.userId, "proprietor");
     const audit = await operator.mutation(platform.assignStandaloneSchoolGovernanceRole, transfer);
+    expect(await roster()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ _id: departing.userId, currentAuthority: null, displayTitle: null }),
+      expect.objectContaining({ _id: successor.userId, currentAuthority: "proprietor", displayTitle: "Proprietor" }),
+    ]));
     const workspace = await t.withIdentity(identity("next-owner")).query(rbac.getPermissionWorkspace, { schoolId });
     expect(workspace.members.filter(member => member.isProprietor).map(member => member.membershipId)).toEqual([successor.membershipId]);
     expect(workspace.members.find(member => member.membershipId === itAdmin.membershipId)).toMatchObject({
@@ -116,6 +139,12 @@ describe("standalone school governance", () => {
       actorPlatformAdminId: operatorId, actorKind: "platform_admin", correlationId: transfer.idempotencyKey,
       beforeSummary: expect.stringContaining(departing.membershipId), safeSummary: expect.stringContaining(transfer.reason),
     });
+    await t.run(ctx => ctx.db.insert("membershipDirectRestrictions", {
+      membershipId: itAdmin.membershipId, capability: "staff.permissions.manage", restrictedAt: 1,
+    }));
+    expect(await roster()).toContainEqual(expect.objectContaining({
+      _id: itAdmin.userId, currentAuthority: null, displayTitle: "Head of IT",
+    }));
   });
 
   it("lets a promoted Primary Admin certify a report and issue a bill without bank or domain access", async () => {

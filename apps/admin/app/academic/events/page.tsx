@@ -16,6 +16,8 @@ import { EventEditForm } from "./components/EventEditForm";
 import { EventContributionReview } from "./components/EventContributionReview";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
+const calendarGridClass = "grid min-w-0 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]";
+
 type EventRecord = {
   _id: string;
   title: string;
@@ -238,145 +240,129 @@ function EventsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   if (events === undefined) {
     return (
-      <div className={workspaceContentClass}>
-        <div className="animate-pulse space-y-10">
-          <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
-          <div className="grid gap-10 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-10 h-96 rounded-xl bg-ui-surface-subtle" />
-            <div className="h-96 rounded-xl bg-ui-surface-subtle" />
+      <main className={workspaceContentClass} aria-busy="true">
+        <span className="sr-only" role="status">Loading events…</span>
+        <div aria-hidden="true" className={`${calendarGridClass} motion-safe:animate-pulse`}>
+          <div className="w-full max-w-xs space-y-2">
+            <div className="h-3 w-24 rounded bg-ui-border" />
+            <div className="h-8 w-56 max-w-full rounded bg-ui-border" />
+            <div className="h-3 w-full rounded bg-ui-border" />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            {[0, 1].map((index) => (
+              <div key={index} className="space-y-2 rounded-xl border border-ui-border bg-ui-surface p-3">
+                <div className="h-3 w-20 max-w-full rounded bg-ui-border" />
+                <div className="h-6 w-10 rounded bg-ui-border" />
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+        <div aria-hidden="true" className={`${calendarGridClass} motion-safe:animate-pulse`}>
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-3.5">
+            <div className="h-11 max-w-xs rounded-lg bg-ui-surface-subtle" />
+            <div className="mt-3 space-y-2">
+              <div className="h-20 rounded-lg bg-ui-surface-subtle" />
+              <div className="h-20 rounded-lg bg-ui-surface-subtle" />
+            </div>
+          </div>
+          <div className="h-64 rounded-xl border border-ui-border bg-ui-surface" />
+        </div>
+      </main>
     );
   }
 
+  const formContext = {
+    schoolId,
+    schoolName: commsSettings?.schoolName ?? "Your school",
+    timezone: commsSettings?.timezone ?? "Africa/Lagos",
+    defaultReleaseTime: commsSettings?.defaultReleaseTime ?? "08:00",
+    canSendParentEmails,
+  };
+  const editActions = {
+    onUpdate: handleUpdate,
+    onArchive: handleArchive,
+    onClose: () => setSelectedEventId(null),
+    isSaving: busyState === "update",
+    isArchiving: busyState === "archive",
+  };
+
   return (
-    <div className="min-h-full bg-ui-bg">
+    <main className={workspaceContentClass}>
+      <div className={calendarGridClass}>
+        <PageHeader tone="first-bell" eyebrow="Academics / Calendar" title="Events and calendar"
+          description="Add an event or select one from the calendar to edit it." />
+        <div className="grid grid-cols-2 gap-2.5">
+          <MetricCard compact label="Total events" value={String(stats.total)} />
+          <MetricCard compact label="Upcoming" value={String(stats.upcoming)} />
+        </div>
+      </div>
 
-      {canReviewContributions && contributionTarget && contributionTarget.schoolId === schoolId &&
+      <div className={calendarGridClass}>
+        <WorkspacePanel compact headingTone="hero" title="School calendar">
+          <div className="space-y-3 border-t border-ui-border p-3.5">
+            <div className="relative sm:max-w-xs">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ui-fg-muted" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                aria-label="Search events"
+                placeholder="Search events"
+                className={`${workspaceInputClass} pl-9`}
+              />
+            </div>
+
+            {filteredEvents.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-ui-border p-4 text-sm text-ui-fg-muted">
+                {search ? "No events match your search." : "No events on the calendar yet."}
+              </p>
+            ) : (
+              <ul className="grid gap-2">
+                {filteredEvents.map((event) => (
+                  <li key={event._id} className="min-w-0">
+                    <EventCard
+                      event={event}
+                      isSelected={selectedEventId === event._id}
+                      onSelect={() => setSelectedEventId(event._id)}
+                      onArchive={() => handleArchive(event._id)}
+                      onReviewContribution={canReviewContributions ? () => setContributionTarget({ schoolId, event }) : undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </WorkspacePanel>
+        {(!selectedEvent || !isMobile) && (
+          <aside className={`min-w-0 lg:sticky lg:top-4 ${selectedEvent ? "hidden lg:block" : ""}`}>
+            {selectedEvent ? (
+              <EventEditForm {...formContext} {...editActions} event={selectedEvent} />
+            ) : (
+              <EventCreationForm {...formContext} onProvision={handleCreate} isSubmitting={busyState === "create"} />
+            )}
+          </aside>
+        )}
+      </div>
+
+      {canReviewContributions && contributionTarget && contributionTarget.schoolId === schoolId && (
         <EventContributionReview key={`${schoolId}:${contributionTarget.event._id}`} schoolId={contributionTarget.schoolId}
-          event={contributionTarget.event} timezone={commsSettings?.timezone ?? "Africa/Lagos"} onClose={() => setContributionTarget(undefined)} />}
-
+          event={contributionTarget.event} timezone={formContext.timezone} onClose={() => setContributionTarget(undefined)} />
+      )}
       {selectedEvent && isMobile && (
-        <WorkspaceDialog title="Edit event" description={selectedEvent.title}
-          onClose={() => setSelectedEventId(null)} placement="right">
-          <EventEditForm
-            event={selectedEvent}
-            schoolId={schoolId}
-            schoolName={commsSettings?.schoolName ?? "Your school"}
-            timezone={commsSettings?.timezone ?? "Africa/Lagos"}
-            defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
-            canSendParentEmails={canSendParentEmails}
-            onUpdate={handleUpdate}
-            onArchive={handleArchive}
-            onClose={() => setSelectedEventId(null)}
-            isSaving={busyState === "update"}
-            isArchiving={busyState === "archive"}
-            variant="sheet"
-          />
+        <WorkspaceDialog title="Edit event" description={selectedEvent.title} onClose={editActions.onClose} placement="right">
+          <EventEditForm {...formContext} {...editActions} event={selectedEvent} variant="sheet" />
         </WorkspaceDialog>
       )}
-
       {archiveTarget && (
         <WorkspaceDialog title={`Archive ${archiveTarget.title}?`}
           description="The event will be removed from the calendar and kept in the audit history."
           onClose={() => archiveResolverRef.current?.(false)}>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={workspaceControlClass} onClick={() => archiveResolverRef.current?.(false)}>Keep event</button>
-            <button type="button" className="min-h-11 rounded-lg border border-status-error-border bg-status-error-bg px-3 text-xs font-extrabold text-status-error-fg hover:brightness-95"
+            <button type="button" className="min-h-11 rounded-lg border border-status-error-border bg-status-error-bg px-3 text-xs font-extrabold text-status-error-fg hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-status-error-fg"
               onClick={() => archiveResolverRef.current?.(true)}>Archive event</button>
           </div>
         </WorkspaceDialog>
       )}
-
-      <main className={workspaceContentClass}>
-        <PageHeader tone="first-bell" eyebrow="Academics / Calendar" title="Events and calendar"
-          description="Review the school calendar, add an event or select one to edit." />
-        <div className="grid max-w-md grid-cols-2 gap-2.5">
-          <MetricCard compact label="Total events" value={String(stats.total)} />
-          <MetricCard compact label="Upcoming" value={String(stats.upcoming)} />
-        </div>
-        <div className="grid min-w-0 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
-          <WorkspacePanel compact title="School calendar">
-            <div className="space-y-2.5 border-t border-ui-border p-3.5">
-            <div className="max-w-sm">
-              <div className="relative w-full sm:max-w-xs">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ui-fg-muted" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  aria-label="Search events"
-                  placeholder="Search events"
-                  className={`${workspaceInputClass} pl-9`}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-2">
-              {filteredEvents.map((event) => (
-                <EventCard
-                  key={event._id}
-                  event={event}
-                  isSelected={selectedEventId === event._id}
-                  onSelect={() => setSelectedEventId(event._id)}
-                  onArchive={() => handleArchive(event._id)}
-                  onReviewContribution={schoolId && canReviewContributions ? () => setContributionTarget({ schoolId, event }) : undefined}
-                />
-              ))}
-
-              {filteredEvents.length === 0 && (
-                <p className="rounded-lg border border-dashed border-ui-border p-6 text-sm text-ui-fg-muted">
-                  {search ? "No events match your search." : "No events on the calendar yet."}
-                </p>
-              )}
-            </div>
-            </div>
-          </WorkspacePanel>
-          <aside className="min-w-0 lg:sticky lg:top-4">
-            <div className="hidden lg:block">
-              {selectedEvent ? (
-                <EventEditForm
-                  event={selectedEvent}
-                  schoolId={schoolId}
-                  schoolName={commsSettings?.schoolName ?? "Your school"}
-                  timezone={commsSettings?.timezone ?? "Africa/Lagos"}
-                  defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
-                  canSendParentEmails={canSendParentEmails}
-                  onUpdate={handleUpdate}
-                  onArchive={handleArchive}
-                  onClose={() => setSelectedEventId(null)}
-                  isSaving={busyState === "update"}
-                  isArchiving={busyState === "archive"}
-                />
-              ) : (
-                <EventCreationForm
-                  schoolId={schoolId}
-                  schoolName={commsSettings?.schoolName ?? "Your school"}
-                  timezone={commsSettings?.timezone ?? "Africa/Lagos"}
-                  defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
-                  canSendParentEmails={canSendParentEmails}
-                  onProvision={handleCreate}
-                  isSubmitting={busyState === "create"}
-                />
-              )}
-            </div>
-
-            <div className="lg:hidden">
-              {!selectedEvent && (
-                <EventCreationForm
-                  schoolId={schoolId}
-                  schoolName={commsSettings?.schoolName ?? "Your school"}
-                  timezone={commsSettings?.timezone ?? "Africa/Lagos"}
-                  defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
-                  canSendParentEmails={canSendParentEmails}
-                  onProvision={handleCreate}
-                  isSubmitting={busyState === "create"}
-                />
-              )}
-            </div>
-          </aside>
-        </div>
-      </main>
-    </div>
+    </main>
   );
 }

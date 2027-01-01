@@ -258,6 +258,22 @@ In a multi-branch environment, a user (e.g., Proprietor or Traveling Teacher) po
 
 A group proprietor with an active group membership can set or clear the label for a linked, active branch from **Operations → School group**. Platform administrators can also edit it from **Schools**. Convex checks authority, trims the label, and records the change in `auditEvents`. Existing schools need no backfill.
 
+#### Creating a branch in an existing group
+
+The Platform Groups backend can create an active non-HQ branch without first creating or activating a standalone school. `groups.listGroupBranchCreationCandidates` pages reviewed, active staff on a selected source branch without a target school. `groups.createGroupBranch` takes a confirmed school slug and grants either just the reviewed HQ proprietor access or also projects a selected staff member. Staff can start with Primary Admin, a built-in operational role, or an operational global or published role template from the group. Selecting a published template grants that role only; it does not opt the branch into group role-template defaults. Existing identities keep their default branch and do not inherit their source branch's permissions.
+
+`groups.createGroupBranchWithNewAdmin` checks the group, school slug, and login availability before provisioning a fresh Better Auth account. The principal (default) or Primary Admin receives a new canonical identity and only the new branch as their default workspace. The same transaction records the new administrator as the branch's lead for Platform credential changes, without changing the proprietor's access. Title is not authority. If the follow-up mutation fails, provisioning uses the Platform rollback check rather than deleting an account already linked to an identity.
+
+Both creation endpoints accept an optional `idempotencyKey`. Keep it for retries of the same request; a receipt scoped to the group and Platform operator returns the already-created branch, and changed requests require a new key. The new-admin request uses a keyed credential proof rather than storing the temporary password; rotating the Better Auth secret invalidates replay of that password proof.
+
+The mutation commits the school, group link, zero enrollment count, user projections, managed memberships, service and critical audit events, and optional replay receipt together. The receipt table is additive and requires no existing data migration. New branches start with the same module defaults as new standalone schools, not HQ entitlements. This contract does not add a Platform form or deploy the backend.
+
+#### Unlinking a branch or archiving a group
+
+The Platform Groups backend exposes `groups.previewUnlinkBranchFromGroup` and `groups.unlinkBranchFromGroup`. A client displays the impact and blockers, then sends the reviewed token, exact branch slug, reason and a retry key. Confirmation repeats the dependency and ownership checks in the write transaction. Headquarters can only leave as the last branch; that operation archives the group. Dependency checks cover in-flight transfers, group email sharing and inherited addressing, asset grants, shared usage pools, branch role assignments, and a grading default sourced from the departing branch. School-owned contracts and billing records are not group entitlements and are not changed.
+
+The mutation removes the branch link (and its grading, admission numbering, and branding settings), but keeps school records and multi-branch staff identities intact. A single reviewed local proprietor keeps their role; if the school only had implicit group ownership, the group's proprietor must already have a reviewed active branch membership to retain ownership as a standalone role. Ambiguous or inactive ownership blocks unlinking. An immutable critical audit event and a `groupBranchUnlinkRequests` replay receipt are committed atomically. Creation and unlink receipts are preserved as governance history and block demo reset. No Platform screen is added by this backend contract.
+
 #### Proposed Backend Resolution Shape (not an implementation inventory)
 
 The code below is a target shape for future membership-capability enforcement, not the current resolver. Until that enforcement migration is separately approved, the implemented identity lookup is exactly the token-first/trusted-subject compatibility model in §2.3: canonical `tokenIdentifier` first; exact trusted-issuer `subject` only for an unlinked `users.authId` legacy row; no email fallback or role-derived canonical assignment.

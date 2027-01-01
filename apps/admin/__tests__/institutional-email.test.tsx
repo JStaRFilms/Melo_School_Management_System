@@ -88,24 +88,24 @@ it("distinguishes permission loading, denied, data loading and empty states with
   expect(screen.getByText("Loading institutional email settings…")).toBeTruthy(); cleanup();
   mocks.loading = false; mocks.empty = true; render(<EmailDomainsPage />);
   expect(screen.getByText(/No domains registered/)).toBeTruthy();
-  expect(screen.getByText(/No approved address allocations/)).toBeTruthy();
-  expect(screen.getByText("Run address dry run").closest("fieldset")?.disabled).toBe(true);
+  expect(screen.getByText(/No approved addresses/)).toBeTruthy();
+  expect(screen.getByText("Check address").closest("fieldset")?.disabled).toBe(true);
 });
 it("allows an eligible inherited group domain to seed the first branch policy", () => {
   mocks.inheritedOnly = true;
   render(<EmailDomainsPage />);
-  const domain = screen.getByLabelText("Branch domain / explicit inheritance") as HTMLSelectElement;
+  const domain = screen.getByLabelText("Address domain") as HTMLSelectElement;
   expect(domain.value).toBe("inherited-domain");
   expect(domain.closest("fieldset")?.disabled).toBe(false);
-  expect(screen.getByRole("option", { name: /group\.example — inherit shared group domain/ })).toBeTruthy();
+  expect(screen.getByRole("option", { name: /group\.example — Use shared group domain/ })).toBeTruthy();
 });
 it("shows three distinct evidence badges and failure/alias/lifecycle gates without provider controls", () => {
   render(<EmailDomainsPage />);
-  expect(screen.getByText(/Login-only identifier — no inbox/)).toBeTruthy();
-  expect(screen.getByText(/External mailbox evidence recorded/)).toBeTruthy();
-  expect(screen.getByText(/Provider-provisioned mailbox evidence recorded/)).toBeTruthy();
-  expect(screen.getByText(/Provider failure \/ unknown outcome/)).toBeTruthy();
-  expect(screen.getByText(/Approved additional-address relation/)).toBeTruthy();
+  expect(screen.getByText(/Login-only \(no inbox\)/)).toBeTruthy();
+  expect(screen.getByText(/External mailbox/)).toBeTruthy();
+  expect(screen.getByText(/Provider-provisioned/)).toBeTruthy();
+  expect(screen.getByText(/Provider status needs review/)).toBeTruthy();
+  expect(screen.getByText(/Linked to an existing address in Melo/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /verify|provision|send|retry provider/i })).toBeNull();
   expect(mocks.save).not.toHaveBeenCalled();
 });
@@ -125,12 +125,12 @@ it("requires dry-run/manual review and human approval, retaining failed edits wi
   mocks.save.mockRejectedValue(new Error("conflict"));
   render(<EmailDomainsPage />);
   fireEvent.change(screen.getByLabelText("Person"), { target: { value: "person" } });
-  fireEvent.click(screen.getByText("Run address dry run"));
-  expect(screen.getByText(/Collision: deterministic alternative proposed/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Review / manually edit local part"), { target: { value: "admin" } });
+  fireEvent.click(screen.getByText("Check address"));
+  expect(screen.getByText(/The first choice isn’t available/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Address before @"), { target: { value: "admin" } });
   expect((screen.getByText("Review approval") as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("Review / manually edit local part"), { target: { value: "ada.reviewed" } });
-  fireEvent.change(screen.getByLabelText("Additional-address / alias metadata for"), { target: { value: "login" } });
+  fireEvent.change(screen.getByLabelText("Address before @"), { target: { value: "ada.reviewed" } });
+  fireEvent.change(screen.getByLabelText("Link to an existing address (optional)"), { target: { value: "login" } });
   fireEvent.click(screen.getByText("Review approval"));
   expect(mocks.save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Confirm login-only approval"));
@@ -141,13 +141,13 @@ it("requires dry-run/manual review and human approval, retaining failed edits wi
   })));
   const approvalArgs = mocks.save.mock.calls.find(([name]) => String(name).endsWith("assignInstitutionalMailbox"))?.[1];
   expect(JSON.stringify(approvalArgs)).not.toMatch(/dnsTxtRecord|providerAccountId|providerOperation|approvalEmail/);
-  await waitFor(() => expect(screen.getByText(/Operation failed or permission\/policy changed/).textContent).toContain("Your edits remain here"));
-  expect((screen.getByLabelText("Review / manually edit local part") as HTMLInputElement).value).toBe("ada.reviewed");
+  await waitFor(() => expect(screen.getByText(/Couldn’t save/).textContent).toContain("Your edits are still here"));
+  expect((screen.getByLabelText("Address before @") as HTMLInputElement).value).toBe("ada.reviewed");
 });
 it("a reactive policy change cannot silently refresh an already-reviewed approval version", () => {
   const view = render(<EmailDomainsPage />);
   fireEvent.change(screen.getByLabelText("Person"), { target: { value: "person" } });
-  fireEvent.click(screen.getByText("Run address dry run"));
+  fireEvent.click(screen.getByText("Check address"));
   fireEvent.click(screen.getByText("Review approval"));
   mocks.version = 2; view.rerender(<EmailDomainsPage />);
   expect((screen.getByText("Confirm login-only approval") as HTMLButtonElement).disabled).toBe(true);
@@ -156,7 +156,7 @@ it("a reactive policy change cannot silently refresh an already-reviewed approva
 it("never silently changes the confirmed address after a reactive collision update", () => {
   const view = render(<EmailDomainsPage />);
   fireEvent.change(screen.getByLabelText("Person"), { target: { value: "person" } });
-  fireEvent.click(screen.getByText("Run address dry run"));
+  fireEvent.click(screen.getByText("Check address"));
   fireEvent.click(screen.getByText("Review approval"));
   mocks.candidate = "ada.example3"; view.rerender(<EmailDomainsPage />);
   expect((screen.getByText("Confirm login-only approval") as HTMLButtonElement).disabled).toBe(true);
@@ -175,8 +175,8 @@ it("loads bounded cursor pages explicitly for domains, proposal candidates and a
   render(<EmailDomainsPage />);
   fireEvent.click(screen.getByText("Load more branch domains"));
   fireEvent.click(screen.getByText("Load more shared domains"));
-  fireEvent.click(screen.getByText("Load more proposal candidates"));
-  fireEvent.click(screen.getByText("Load more allocations"));
+  fireEvent.click(screen.getByText("Load more people"));
+  fireEvent.click(screen.getByText("Load more addresses"));
   expect(mocks.loadMore).toHaveBeenCalledTimes(8);
   expect(mocks.loadMore).toHaveBeenCalledWith(25);
 });
@@ -190,11 +190,11 @@ it("offers explicit private recovery, restores only approved fields and requires
   expect(screen.queryByText(/dnsTxtRecord|providerAccountId|providerOperationId/)).toBeNull();
   fireEvent.click(screen.getByText("Resume Editing Draft"));
   expect((screen.getByLabelText("First name") as HTMLInputElement).value).toBe("Recovered");
-  expect(screen.queryByLabelText("Review / manually edit local part")).toBeNull();
-  expect(screen.queryByText(/Collision: deterministic alternative proposed/)).toBeNull();
-  fireEvent.click(screen.getByText("Run address dry run"));
-  expect(screen.getByText(/Collision: deterministic alternative proposed/)).toBeTruthy();
-  expect((screen.getByLabelText("Review / manually edit local part") as HTMLInputElement).value).toBe("r.minor");
+  expect(screen.queryByLabelText("Address before @")).toBeNull();
+  expect(screen.queryByText(/The first choice isn’t available/)).toBeNull();
+  fireEvent.click(screen.getByText("Check address"));
+  expect(screen.getByText(/The first choice isn’t available/)).toBeTruthy();
+  expect((screen.getByLabelText("Address before @") as HTMLInputElement).value).toBe("r.minor");
 });
 it("discards the exact recovered revision and clears private review fields", async () => {
   mocks.draft = { schoolId: "school", draftId: "recovered-draft", formKey: "institutional_email_review", revision: 3, lastSavedAt: 100,
@@ -221,6 +221,6 @@ it("lifecycle is confirmed local intent only and domain policy is read-only with
   fireEvent.click(screen.getAllByText("Record archive")[0]);
   expect(mocks.save).not.toHaveBeenCalled();
   expect(screen.getByText(/This does not revoke provider or Melo login access/)).toBeTruthy();
-  fireEvent.click(screen.getByText("Confirm lifecycle"));
+  fireEvent.click(screen.getByText("Confirm archive"));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.stringContaining("suspendOrArchiveMailbox"), { mailboxId: "login", action: "archive" }));
 });

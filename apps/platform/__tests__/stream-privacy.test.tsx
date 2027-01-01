@@ -129,8 +129,9 @@ it("keeps audit summaries and record details masked, including closed details", 
   expect(document.body.innerHTML).not.toContain("Private Academy");
   expect(document.body.innerHTML).not.toContain(name);
   expect(document.body.innerHTML).not.toContain(email);
-  expect(screen.queryByRole("button", { name: "Printable PDF" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText("Inspect context and before / after"));
+  expect(screen.getByText(/Printable PDF is unavailable while Stream privacy is on/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /PDF/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("View event"));
   fireEvent.click(screen.getByRole("button", { name: "Reveal hidden email" }));
   expect(screen.getByRole("button", { name: email })).toBeVisible();
   expect(document.body.innerHTML).not.toContain(`Old email: ${email}`);

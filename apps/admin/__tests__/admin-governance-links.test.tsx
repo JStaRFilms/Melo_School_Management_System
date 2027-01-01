@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import AdminManagementPage from "../app/admin/page";
 import AuditPage from "../app/admin/audit/page";
 
@@ -96,16 +96,22 @@ it("shows lifecycle controls only with their operation capabilities", () => {
   expect(screen.getByText("lifecycle:true:true")).toBeInTheDocument();
 });
 
-it("shows the school-group link only with group audit authority", () => {
+it.each([
+  ["audit.group.view", "School group", "/admin/group"],
+  ["staff.permissions.manage", "Staff permissions", "/admin/permissions"],
+  ["permissions.manage", "Staff permissions", "/admin/permissions"],
+  ["audit.branch.view", "Audit explorer", "/admin/audit"],
+  ["audit.view", "Audit explorer", "/admin/audit"],
+])("shows the matching governance link only with %s", (capability, name, href) => {
   const view = render(<AdminManagementPage />);
-  expect(screen.queryByRole("link", { name: "School group" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
 
-  mocks.capabilities = ["staff.list.view", "audit.group.view"];
+  mocks.capabilities.push(capability);
   view.rerender(<AdminManagementPage />);
-  expect(screen.getByRole("link", { name: "School group" })).toHaveAttribute(
-    "href",
-    "/admin/group",
-  );
+  const main = within(screen.getByRole("main"));
+  const governance = within(main.getByRole("navigation", { name: "Governance" }));
+  expect(governance.getByRole("link", { name })).toHaveAttribute("href", href);
+  expect(governance.getAllByRole("link")).toHaveLength(1);
 });
 
 it("does not advertise cross-governance routes in Audit without their capabilities", () => {
