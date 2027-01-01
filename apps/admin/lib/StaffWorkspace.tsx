@@ -93,6 +93,21 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     }
   }, [configured, isLoading, decision.state, pathname, router]);
 
+  function switchBranch(select: () => void) {
+    // Record IDs, checkout references and return URLs belong to the old branch.
+    const current = new URL(window.location.href);
+    const releaseKind = current.searchParams.get("releaseKind");
+    current.search = "";
+    current.hash = "";
+    if (releaseKind) current.searchParams.set("releaseKind", releaseKind);
+    if (current.href !== window.location.href) window.history.replaceState(null, "", current);
+    select();
+    // A detail path also embeds the old school's application ID.
+    if (findAdminWorkspacePage(pathname)?.id === "application-review") {
+      router.replace("/admin/admissions");
+    }
+  }
+
   const handleSignOut = async () => {
     await signOut();
     window.location.assign("/sign-in");
@@ -106,7 +121,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       state={decision.state}
       message={decision.message}
       returnLabel={canReturnToDefault ? "Return to default branch" : "Sign out / use another account"}
-      onReturnToDashboard={() => canReturnToDefault ? clearSelectedSchool() : void handleSignOut()}
+      onReturnToDashboard={() => canReturnToDefault ? switchBranch(clearSelectedSchool) : void handleSignOut()}
       onSignOut={canReturnToDefault ? () => void handleSignOut() : undefined}
     />;
   }
@@ -120,18 +135,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     availableBranches={availableBranches ?? []}
     onSelectBranch={branchScopedRoute ? async target => {
       if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
-      // Only a presentation preference can follow the user. Record IDs, checkout
-      // references, search terms and return URLs all belong to the old branch.
-      const current = new URL(window.location.href);
-      const releaseKind = current.searchParams.get("releaseKind");
-      current.search = "";
-      current.hash = "";
-      if (releaseKind) current.searchParams.set("releaseKind", releaseKind);
-      if (current.href !== window.location.href) window.history.replaceState(null, "", current);
-      selectSchool(target.schoolId);
-      if (findAdminWorkspacePage(pathname)?.id === "application-review") {
-        router.replace("/admin/admissions");
-      }
+      switchBranch(() => selectSchool(target.schoolId));
       return true;
     } : undefined}
     disabled={!branchScopedRoute}

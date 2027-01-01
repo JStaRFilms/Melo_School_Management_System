@@ -627,6 +627,35 @@ describe("default-school shell", () => {
     expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
   });
 
+  it("drops the old application path and filters only after a confirmed switch", async () => {
+    path = "/admin/admissions/old-application";
+    const original = window.location.href;
+    window.history.replaceState(null, "", `${path}?returnTo=old-queue#private`);
+    availableBranches = [
+      { ...ready.branch, isHeadquarters: true },
+      { ...ready.branch, schoolId: "annex", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    mocks.query.mockReturnValue({ ...ready.branch, features: { admissions: true } });
+    mocks.departure.mockResolvedValueOnce(false);
+    try {
+      render(<StaffWorkspace><p>Application</p></StaffWorkspace>);
+      const choose = async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
+        await act(async () => { fireEvent.click(screen.getByRole("option", { name: "Annex" })); });
+      };
+      await choose();
+      expect(selectSchool).not.toHaveBeenCalled();
+      expect(window.location.search).toBe("?returnTo=old-queue");
+      expect(mocks.replace).not.toHaveBeenCalled();
+      await choose();
+      expect(selectSchool).toHaveBeenCalledWith("annex");
+      expect(window.location.search).toBe("");
+      expect(mocks.replace).toHaveBeenCalledWith("/admin/admissions");
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("clears the old report tuple before selecting another branch", async () => {
     path = "/assessments/report-cards";
     const original = window.location.href;
