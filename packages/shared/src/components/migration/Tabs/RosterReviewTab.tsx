@@ -214,7 +214,7 @@ export function RosterReviewTab({ records, onPatchField, onOpenClashModal, onRev
                   <td className="px-4 py-3">
                     <input
                       type="text"
-                      defaultValue={rec.parsedData.className}
+                      data-import-autosave defaultValue={rec.parsedData.className}
                       onBlur={(e) => {
                         if (e.target.value !== rec.parsedData.className) {
                           onPatchField(rec._id, { className: e.target.value });
@@ -226,7 +226,7 @@ export function RosterReviewTab({ records, onPatchField, onOpenClashModal, onRev
                   <td className="px-4 py-3">
                     <input
                       type="text"
-                      defaultValue={rec.parsedData.admissionNumber || ""}
+                      data-import-autosave defaultValue={rec.parsedData.admissionNumber || ""}
                       onBlur={(e) => {
                         if (e.target.value !== (rec.parsedData.admissionNumber || "")) {
                           onPatchField(rec._id, { admissionNumber: e.target.value });
@@ -253,7 +253,7 @@ export function RosterReviewTab({ records, onPatchField, onOpenClashModal, onRev
                   <td className="px-4 py-3">
                     <input
                       type="text"
-                      defaultValue={rec.parsedData.guardianPhone || ""}
+                      data-import-autosave defaultValue={rec.parsedData.guardianPhone || ""}
                       onBlur={(e) => {
                         if (e.target.value !== (rec.parsedData.guardianPhone || "")) {
                           onPatchField(rec._id, { guardianPhone: e.target.value });

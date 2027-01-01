@@ -86,7 +86,7 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3 font-medium text-indigo-900">
                       <input
                         type="text"
-                        defaultValue={rec.parsedData.subjectName || ""}
+                        data-import-autosave defaultValue={rec.parsedData.subjectName || ""}
                         onBlur={(e) => {
                           if (e.target.value !== (rec.parsedData.subjectName || "")) {
                             onPatchField(rec._id, { subjectName: e.target.value });
@@ -98,7 +98,7 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3">
                       <input
                         type="number"
-                        defaultValue={rec.parsedData.ca1 ?? ""}
+                        data-import-autosave defaultValue={rec.parsedData.ca1 ?? ""}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
                           if (!isNaN(val)) onPatchField(rec._id, { ca1: val });
@@ -109,7 +109,7 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3">
                       <input
                         type="number"
-                        defaultValue={rec.parsedData.ca2 ?? ""}
+                        data-import-autosave defaultValue={rec.parsedData.ca2 ?? ""}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
                           if (!isNaN(val)) onPatchField(rec._id, { ca2: val });
@@ -120,7 +120,7 @@ export function ResultsReviewTab({ records, onPatchField, onReview }: ResultsRev
                     <td className="px-4 py-3">
                       <input
                         type="number"
-                        defaultValue={rec.parsedData.exam ?? ""}
+                        data-import-autosave defaultValue={rec.parsedData.exam ?? ""}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
                           if (!isNaN(val)) onPatchField(rec._id, { exam: val });

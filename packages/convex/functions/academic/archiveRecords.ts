@@ -1,8 +1,9 @@
 import { query } from "../../_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
+import { requireCapability } from "./rbac";
 import { isSessionScoringLocked } from "./sessionScoring";
 import {
   formatClassDisplayName,
@@ -113,7 +114,7 @@ async function loadTopicsForMaterials(
 }
 
 export const listArchivedRecords = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.object({
     summary: v.object({
       totalArchived: v.number(),
@@ -129,9 +130,13 @@ export const listArchivedRecords = query({
     }),
     records: v.array(archiveRecordValidator),
   }),
-  handler: async (ctx) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx);
+  handler: async (ctx, args) => {
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) {
+      const actor = await requireCapability(ctx, schoolId, "audit.branch.view");
+      if (!actor.membershipId) throw new ConvexError("Active branch membership is required to open this archive");
+    }
 
     // Authorization already happened; these base datasets feed displayed rows
     // and their actor/class lookups. History collections are read just-in-time
