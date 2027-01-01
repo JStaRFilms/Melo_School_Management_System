@@ -400,6 +400,7 @@ describe("selected branch route adapters", () => {
     ["/academic/events", "academic.classes.manage"],
     ["/assessments/results/entry", "academic.assessments.enter"],
     ["/assessments/report-cards", "academic.report_cards.preview"],
+    ["/assessments/report-cards/release", "academic.report_cards.preview"],
     ["/admin", "staff.list.view"],
     ["/admin/group", "audit.group.view"],
     ["/admin/records/student", "enrollment.intakes.manage"],
@@ -416,7 +417,6 @@ describe("selected branch route adapters", () => {
   it.each([
     "/assessments/report-cards/manual-adjustments",
     "/assessments/report-cards/backfill",
-    "/assessments/report-cards/release",
     "/assessments/report-card-extras",
   ])("keeps the unaudited %s route unavailable on a selected branch", path => {
     expect(getAdminWorkspaceAccess(path, {
