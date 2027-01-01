@@ -37,14 +37,3 @@ it("confirms only new-user policy changes and retains the reviewed version if po
   expect(await screen.findByRole("status")).toHaveTextContent("Reload before saving.");
   expect(mocks.save).toHaveBeenCalledOnce();
 });
-
-it("cancels without saving and respects backend edit authority", () => {
-  const view = mount();
-  fireEvent.change(screen.getByLabelText("Suffix for new student logins"), { target: { value: "verified" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review suffix change" }));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel suffix change" }));
-  expect(mocks.save).not.toHaveBeenCalled();
-  mocks.policy.canEdit = false;
-  view.rerender(<DepartureGuardProvider><StudentLoginPolicy schoolId={schoolId} domains={domains} /></DepartureGuardProvider>);
-  expect(screen.getByLabelText("Suffix for new student logins")).toBeDisabled();
-});

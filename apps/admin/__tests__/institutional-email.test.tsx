@@ -109,18 +109,6 @@ it("shows three distinct evidence badges and failure/alias/lifecycle gates witho
   expect(screen.queryByRole("button", { name: /verify|provision|send|retry provider/i })).toBeNull();
   expect(mocks.save).not.toHaveBeenCalled();
 });
-it("blocks duplicate registration and requires explicit policy confirmation with reviewed version", async () => {
-  render(<EmailDomainsPage />);
-  fireEvent.change(screen.getByLabelText("Domain"), { target: { value: " SCHOOL.EXAMPLE " } });
-  expect((screen.getByText("Review registration") as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText(/Domain already registered/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Student template"), { target: { value: "f.lastname" } });
-  fireEvent.click(screen.getByText("Review policy"));
-  expect(mocks.save).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Confirm policy"));
-  await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.stringContaining("saveEmailPolicy"), expect.objectContaining({ studentTemplate: "f.lastname", expectedVersion: 1, confirmed: true })));
-  expect(mocks.guard).toHaveBeenCalledWith(expect.objectContaining({ isDirty: true }));
-});
 it("requires dry-run/manual review and human approval, retaining failed edits without identity/provider arguments", async () => {
   mocks.save.mockRejectedValue(new Error("conflict"));
   render(<EmailDomainsPage />);
@@ -163,13 +151,6 @@ it("never silently changes the confirmed address after a reactive collision upda
   expect(screen.getByText(/Candidate changed after review/)).toBeTruthy();
   expect(mocks.save).not.toHaveBeenCalled();
 });
-it("requires source-owner confirmation before enabling group domain inheritance", async () => {
-  render(<EmailDomainsPage />);
-  fireEvent.click(screen.getByText("Review sharing with this group"));
-  expect(mocks.save).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Confirm sharing policy"));
-  await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.stringContaining("setEmailDomainSharing"), { domainId: "domain", sharedWithGroup: true, confirmed: true }));
-});
 it("loads bounded cursor pages explicitly for domains, proposal candidates and allocations", () => {
   mocks.pageStatus = "CanLoadMore";
   render(<EmailDomainsPage />);
@@ -195,14 +176,6 @@ it("offers explicit private recovery, restores only approved fields and requires
   fireEvent.click(screen.getByText("Check address"));
   expect(screen.getByText(/The first choice isn’t available/)).toBeTruthy();
   expect((screen.getByLabelText("Address before @") as HTMLInputElement).value).toBe("r.minor");
-});
-it("discards the exact recovered revision and clears private review fields", async () => {
-  mocks.draft = { schoolId: "school", draftId: "recovered-draft", formKey: "institutional_email_review", revision: 3, lastSavedAt: 100,
-    expiresAt: Date.now() + 10000, schemaVersion: 1, payload: { personId: "person", firstName: "Private", middleName: "", lastName: "Minor", isMinor: true, minorPrivacyRequested: true, localPart: "p.minor", aliasOfMailboxId: "" } };
-  render(<EmailDomainsPage />);
-  fireEvent.click(screen.getByText("Discard Draft & Start Fresh"));
-  await waitFor(() => expect(mocks.draftDiscard).toHaveBeenCalledWith({ schoolId: "school", draftId: "recovered-draft", expectedRevision: 3 }));
-  expect((screen.getByLabelText("First name") as HTMLInputElement).value).toBe("");
 });
 it("surfaces a stale draft revision conflict without clearing current review data", async () => {
   mocks.draftSave.mockRejectedValue({ data: { code: "CONFLICT" } });

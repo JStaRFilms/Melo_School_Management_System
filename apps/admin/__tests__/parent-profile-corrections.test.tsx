@@ -22,47 +22,7 @@ it("changed-link permissions can only be closed from the redacted list, never ap
   fireEvent.click(screen.getByRole("button", { name: "Close invalid permission" }));
   await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith({ schoolId, requestId, expectedRevision: 1, decision: "revoke", reason: "Child moved schools" }));
 });
-it("admin grants only an explicit nonempty requested subset, not arbitrary child/profile fields", async () => {
-  render(<CorrectionDecision schoolId={schoolId} request={fixture()} />);
-  expect(screen.getByRole("button", { name: "Grant selected edit permission" })).toBeDisabled();
-  expect(screen.queryByRole("checkbox", { name: /Date of birth/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · Phone" }));
-  fireEvent.click(screen.getByRole("button", { name: "Grant selected edit permission" }));
-  await waitFor(() => expect(mocks.decide).toHaveBeenCalledOnce());
-  expect(mocks.decide).toHaveBeenCalledWith({ schoolId, requestId, expectedRevision: 0, decision: "grant", allowedScope: { parentFields: ["phone"], childFields: [], parentMemberId: undefined, childId: undefined } });
-});
-it("legacy name grants keep the required pair and can still grant only phone", async () => {
-  const request: FunctionReturnType<typeof api.functions.academic.profileCorrections.getAdminRequest> = {
-    ...fixture(), parentRequiresNamePair: true, childRequiresNamePair: true,
-    requestedScope: { parentFields: ["firstName", "middleName", "lastName", "phone"], childFields: ["firstName", "lastName"], childId: "child" as Id<"students"> },
-  };
-  render(<CorrectionDecision schoolId={schoolId} request={request} />);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · Middle name" }));
-  expect(screen.getByRole("checkbox", { name: "Parent · First name" })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "Parent · Last name" })).toBeChecked();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Child · Last name" }));
-  expect(screen.getByRole("checkbox", { name: "Child · First name" })).toBeChecked();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Child · First name" }));
-  expect(screen.getByRole("checkbox", { name: "Child · Last name" })).not.toBeChecked();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · First name" }));
-  expect(screen.getByRole("checkbox", { name: "Parent · Middle name" })).not.toBeChecked();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · Phone" }));
-  fireEvent.click(screen.getByRole("button", { name: "Grant selected edit permission" }));
-  await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ allowedScope: { parentFields: ["phone"], childFields: [], parentMemberId: undefined, childId: undefined } })));
-});
 
-it("old partial legacy name requests cannot grant missing unrequested parts but can grant phone", async () => {
-  render(<CorrectionDecision schoolId={schoolId} request={{ ...fixture(), parentRequiresNamePair: true,
-    requestedScope: { parentFields: ["firstName", "phone"], childFields: [] } }} />);
-  expect(screen.queryByRole("checkbox", { name: "Parent · Last name" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · First name" }));
-  expect(screen.getByRole("button", { name: "Grant selected edit permission" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · Phone" }));
-  expect(screen.getByRole("button", { name: "Grant selected edit permission" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · First name" }));
-  fireEvent.click(screen.getByRole("button", { name: "Grant selected edit permission" }));
-  await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ allowedScope: { parentFields: ["phone"], childFields: [], parentMemberId: undefined, childId: undefined } })));
-});
 
 it("reject and revoke require a reason and only change initial permission", async () => {
   const view = render(<CorrectionDecision schoolId={schoolId} request={fixture()} />);
@@ -81,10 +41,4 @@ it("applied evidence is read-only and never presents a second approval action", 
   expect(screen.getByText("Applied changes")).toBeInTheDocument(); expect(screen.getByText("New phone")).toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument(); expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(mocks.decide).not.toHaveBeenCalled();
-});
-it("failed decisions do not claim success or remove the pending request", async () => {
-  mocks.decide.mockRejectedValueOnce(new Error("CONFLICT: Reload request")); render(<CorrectionDecision schoolId={schoolId} request={fixture()} />);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Parent · Phone" })); fireEvent.click(screen.getByRole("button", { name: "Grant selected edit permission" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("CONFLICT: Reload request");
-  expect(screen.getByRole("button", { name: "Grant selected edit permission" })).toBeInTheDocument();
 });

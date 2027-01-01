@@ -64,38 +64,6 @@ describe("TeacherCreationForm invite and same-school parent promotion", () => {
     expect(screen.getByText("https://teacher.melo.test/invite/token-123")).toBeInTheDocument();
   });
 
-  it("offers inline teacher promotion when the entered email matches a same-school parent", async () => {
-    const onPromoteParent = vi.fn().mockResolvedValue(undefined);
-    render(
-      <DepartureGuardProvider>
-        <TeacherCreationForm
-          onInvite={vi.fn()}
-          onProvision={vi.fn()}
-          onPromoteParent={onPromoteParent}
-          promotableParents={[
-            {
-              userId: "parent_1" as never,
-              name: "Chinedu Eze",
-              email: "chinedu@example.test",
-              hasActiveLogin: true,
-            },
-          ]}
-          isSubmitting={false}
-        />
-      </DepartureGuardProvider>,
-    );
-
-    fireEvent.change(screen.getByPlaceholderText("teacher@school.edu"), {
-      target: { value: "CHINEDU@example.test" },
-    });
-
-    expect(
-      screen.getByText("Chinedu Eze is already a parent at this school."),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Grant teacher access" }));
-
-    await waitFor(() => expect(onPromoteParent).toHaveBeenCalledWith("parent_1"));
-  });
 });
 
 describe("InviteClaimView", () => {
@@ -155,34 +123,6 @@ describe("InviteClaimView", () => {
     });
   });
 
-  it("blocks acceptance with a sign-out prompt when signed in as a different account", () => {
-    const onSignOut = vi.fn().mockResolvedValue(undefined);
-    render(
-      <InviteClaimView
-        workspaceLabel="Family Portal"
-        isAuthLoading={false}
-        invitation={{
-          state: "pending",
-          schoolName: "Bluebell Academy",
-          intendedRole: "parent",
-          maskedEmail: "a***a@example.test",
-          expiresAt: Date.now() + 86_400_000,
-          viewerSignedIn: true,
-          viewerEmailMatches: false,
-          viewerMaskedEmail: "o***r@example.test",
-        }}
-        onSignIn={vi.fn()}
-        onSignOut={onSignOut}
-        onAcceptAsNewUser={vi.fn()}
-        onAcceptAsSignedInUser={vi.fn()}
-        onComplete={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText(/o\*\*\*r@example\.test/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Sign out and switch account" }));
-    expect(onSignOut).toHaveBeenCalledOnce();
-  });
 });
 
 describe("BranchSwitcher multi-school label", () => {

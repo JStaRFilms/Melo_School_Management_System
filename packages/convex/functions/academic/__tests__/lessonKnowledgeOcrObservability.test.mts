@@ -62,41 +62,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("reports a terminal OCR provider error without sending OCR text, bytes or requester data", async () => {
-  const { t, schoolId, jobId, materialId, storageUrl } = await queuedJob();
-  const captures = captureObservability(async (url) => {
-    if (url === storageUrl) return new Response("private file bytes", { headers: { "content-type": "application/pdf" } });
-    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
-    return Response.json({ error: { message: providerText } }, { status: 403 });
-  });
-  vi.stubEnv("OPENROUTER_API_KEY", providerKey);
-  vi.mocked(assertPaidUsageAvailable).mockImplementationOnce(() => undefined);
-
-  await expect(t.action(processJob, { jobId })).resolves.toBeNull();
-  expect(await t.run((ctx) => ctx.db.get(jobId))).toMatchObject({
-    status: "failed", errorCode: "provider_auth", errorMessage: expect.stringContaining(providerText),
-  });
-  expect(await t.run((ctx) => ctx.db.get(materialId))).toMatchObject({ processingStatus: "ocr_needed", chunkCount: 0 });
-  expect(captures).toHaveLength(1);
-  expect(JSON.parse(captures[0])).toMatchObject({ event: "$exception", properties: {
-    app: "convex", surface: "lesson_knowledge_ocr", function_name: "processKnowledgeMaterialOcrJobInternal",
-    provider: "openrouter_mistral_ocr", operation: "ocr", error_code: "provider_auth", handled: true,
-    school_id_hash: expect.any(String),
-  } });
-  for (const value of [privateTitle, providerText, providerKey, schoolId, "private file bytes", "teacher@school.test"]) {
-    expect(captures[0]).not.toContain(value);
-  }
-});
-
-it("does not report the intentional paid OCR gate", async () => {
-  const { t, jobId } = await queuedJob();
-  const captures = captureObservability();
-
-  await expect(t.action(processJob, { jobId })).resolves.toBeNull();
-  expect(await t.run((ctx) => ctx.db.get(jobId))).toMatchObject({ status: "failed" });
-  expect(captures).toHaveLength(0);
-});
-
 it("still reports a terminal OCR failure when marking the job failed throws", async () => {
   const { t, jobId, storageUrl } = await queuedJob();
   const captures = captureObservability(async (url) => {

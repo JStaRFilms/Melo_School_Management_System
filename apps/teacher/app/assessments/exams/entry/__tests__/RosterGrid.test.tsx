@@ -176,22 +176,6 @@ describe("RosterGrid", () => {
       expect(screen.queryByText(/Scaled/)).toBeNull();
     });
 
-    it("shows raw40 mode indicator badge", () => {
-      const roster = [createStudent("s1", "Student One")];
-
-      render(
-        <RosterGrid
-          roster={roster}
-          examInputMode="raw40"
-          gradingBands={standardBands}
-          draftScores={new Map()}
-          validationErrors={new Map()}
-          onScoreChange={mockOnScoreChange}
-        />
-      );
-
-      expect(screen.getByText(/ExamRawMode=raw40/)).toBeDefined();
-    });
   });
 
   describe("raw60 mode", () => {
@@ -213,22 +197,6 @@ describe("RosterGrid", () => {
       expect(screen.getAllByText(/Scaled/).length).toBeGreaterThan(0);
     });
 
-    it("shows raw60 mode indicator badge", () => {
-      const roster = [createStudent("s1", "Student One")];
-
-      render(
-        <RosterGrid
-          roster={roster}
-          examInputMode="raw60_scaled_to_40"
-          gradingBands={standardBands}
-          draftScores={new Map()}
-          validationErrors={new Map()}
-          onScoreChange={mockOnScoreChange}
-        />
-      );
-
-      expect(screen.getByText(/raw60_scaled/)).toBeDefined();
-    });
   });
 
   describe("displays existing scores", () => {

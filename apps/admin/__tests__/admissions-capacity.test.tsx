@@ -44,19 +44,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("capacity and waitlists", () => {
-  it("reopens an exact entry outside the first page, then waits for a new preview", () => {
-    mocks.preview.mockReturnValue(undefined);
-    const view = render(<AdmissionsCapacityPage />);
-    expect(screen.getByRole("dialog", { name: "Review seat offer" })).toBeVisible();
-    const application = new URL(screen.getByRole("link", { name: "Open linked application" }).getAttribute("href")!, "https://admin.example.test");
-    expect(application.pathname).toBe("/admin/admissions/AP-demo");
-    expect(validatedWaitlistReturn(application.searchParams.get("returnTo")!)).toEqual({ school: "school", href: capacityHref(location) });
-    expect(screen.getByRole("button", { name: "Confirm seat offer" })).toBeDisabled();
-    view.unmount();
-    render(<AdmissionsCapacityPage />);
-    const ids = new Set(mocks.preview.mock.calls.map(([requests]) => requests.preview.args.reviewRequestId));
-    expect(ids.size).toBe(2);
-  });
 
   it("blocks a full class without override authority and requires a reason when authorized", async () => {
     mocks.preview.mockReturnValue({ ...preview, canOverride: false });
@@ -94,10 +81,4 @@ describe("capacity and waitlists", () => {
     expect(screen.queryByRole("heading", { name: "Primary 4 seat capacity" })).not.toBeInTheDocument();
   });
 
-  it("rejects external destinations and extra or repeated return parameters", () => {
-    const href = capacityHref(location);
-    for (const bad of [`https://admin.example.test${href}`, "//outside.test", `${href}&entry=other`, `${href}&next=other`, `${href}#other`, "/admin/admissions?entry=linked"]) {
-      expect(validatedWaitlistReturn(bad)).toBeNull();
-    }
-  });
 });

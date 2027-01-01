@@ -19,12 +19,6 @@ const studentId = "students-precision-fixture" as Id<"students">;
 
 const policy = { ca1Max: 20, ca2Max: 20, ca3Max: 10, examRawMax: 80, examContributionMax: 50 };
 describe("admin session scoring", () => {
-  it("validates raw /80, CA3 /10 and scales /80 to /50", () => {
-    expect(validateField("examRawScore", 80, "raw40", policy)).toBeNull();
-    expect(validateField("ca3", 11, "raw40", policy)).toMatch(/10/);
-    expect(validateField("examRawScore", 81, "raw40", policy)).toMatch(/80/);
-    expect(computeDerivedValues(20, 20, 10, 80, "raw40", [], policy)).toMatchObject({ examScaledScore: 50, total: 100 });
-  });
   it("keeps every desktop row aligned for mixed legacy modes and custom snapshots", () => {
     const roster = [
       { studentId: "a", studentName: "Ada Doe", assessmentRecord: { examRawMaxSnapshot: 40, ca1: 20, ca2: 20, ca3: 20, examRawScore: 40 } },

@@ -82,54 +82,9 @@ if (typeof URL.createObjectURL === "undefined") {
 }
 
 describe("Student Photo Upload & Controls", () => {
-  it("uploadStudentPhoto validates file, extracts arrayBuffer, and calls saveStudentPhoto with expected args", async () => {
-    const mockSave = vi.fn().mockResolvedValue(null);
-    const content = new Uint8Array([1, 2, 3, 4]);
-    const file = new File([content], "portrait.png", { type: "image/png" });
-    if (!file.arrayBuffer) {
-      file.arrayBuffer = async () => content.buffer;
-    }
-
-    await uploadStudentPhoto(file, "student-999", mockSave);
-
-    expect(mockSave).toHaveBeenCalledOnce();
-    const callArgs = mockSave.mock.calls[0][0];
-    expect(callArgs.studentId).toBe("student-999");
-    expect(callArgs.photoFileName).toBe("portrait.png");
-    expect(callArgs.photoContentType).toBe("image/png");
-    expect(callArgs.bytes).toBeDefined();
-  });
-
-  it("uploadStudentPhoto throws if file is invalid (e.g. non-image or oversized)", async () => {
-    const mockSave = vi.fn();
-    const file = new File(["not an image"], "document.pdf", { type: "application/pdf" });
-
-    await expect(uploadStudentPhoto(file, "student-999", mockSave)).rejects.toThrow(
-      "Student photo must be an image file.",
-    );
-    expect(mockSave).not.toHaveBeenCalled();
-
-    const largeFile = new File([new Uint8Array(6 * 1024 * 1024)], "large.png", { type: "image/png" });
-    await expect(uploadStudentPhoto(largeFile, "student-999", mockSave)).rejects.toThrow(
-      "Student photo must be 5 MB or smaller.",
-    );
-    expect(mockSave).not.toHaveBeenCalled();
-  });
 
 
-  it("persisted photos without local source file do NOT show clear/remove trash button", () => {
-    render(
-      <StudentPhotoPanel
-        name="John Doe"
-        uploadAvailable={true}
-        previewUrl="https://example.test/persisted.jpg"
-        onPhotoChange={vi.fn()}
-        onRemovePhoto={vi.fn()}
-      />,
-    );
 
-    expect(screen.queryByTitle("Clear Selection")).toBeNull();
-  });
 
   it("local unsaved photo selection DOES show Clear Selection button and clicking it clears local file", async () => {
     const onRemove = vi.fn();

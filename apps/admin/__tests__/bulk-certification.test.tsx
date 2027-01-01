@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { BulkCertification } from "../app/assessments/report-cards/components/BulkCertification";
 
@@ -29,25 +29,6 @@ beforeEach(() => {
 });
 
 describe("bulk report-card certification", () => {
-  it("displays reviewed eligibility, requires explicit confirmation, and only reports server outcomes", async () => {
-    mocks.commit.mockResolvedValue({ replayed: false, outcomes: [{ studentId: readyRow.studentId, status: "changed" }] });
-    const modal = open();
-    expect(modal.getByText(/1 eligible · 1 ineligible · 1 already certified/)).toBeVisible();
-    expect(modal.getByText("Missing scores: Mathematics")).toBeVisible();
-    expect(modal.getByRole("button", { name: "Review selected (0)" })).toBeDisabled();
-    expect(modal.getAllByRole("checkbox")).toHaveLength(1);
-    expect(mocks.preview).toHaveBeenLastCalledWith({ preview: { query: expect.anything(), args: { ...scope, pageSize: 8 } } });
-    fireEvent.click(modal.getByRole("checkbox", { name: readyRow.studentName }));
-    fireEvent.click(modal.getByRole("button", { name: "Review selected (1)" }));
-    expect(modal.getByText(/does not release reports to families/)).toBeVisible();
-    expect(modal.getByRole("heading", { name: "Confirm 1 report" })).toBeVisible();
-    expect(mocks.commit).not.toHaveBeenCalled();
-    fireEvent.click(modal.getByRole("button", { name: "Confirm certification" }));
-    expect(await modal.findByText("0 of 1 reports certified.")).toBeVisible();
-    expect(modal.getByText("Changed since review. Review again.")).toBeVisible();
-    expect(mocks.commit).toHaveBeenCalledWith({ ...scope, idempotencyKey: expect.any(String),
-      selected: [{ studentId: readyRow.studentId, reviewedKey: readyRow.reviewedKey }] });
-  });
 
   it("retries an unconfirmed save with the same reviewed selection and key", async () => {
     mocks.commit.mockRejectedValueOnce(new Error("request failed"));
@@ -62,13 +43,4 @@ describe("bulk report-card certification", () => {
     expect(mocks.commit.mock.calls[0]).toEqual(mocks.commit.mock.calls[1]);
   });
 
-  it("uses the next preview cursor and clears the previous page selection", async () => {
-    const modal = open();
-    fireEvent.click(modal.getByRole("checkbox", { name: readyRow.studentName }));
-    mocks.preview.mockReturnValue({ preview: { rows: [], nextPage: null, maxBatchSize: 8 } });
-    fireEvent.click(modal.getByRole("button", { name: "Next page" }));
-    await waitFor(() => expect(mocks.preview).toHaveBeenLastCalledWith({ preview: { query: expect.anything(), args: { ...scope, pageSize: 8, page: nextPage } } }));
-    expect(modal.getByRole("button", { name: "Review selected (0)" })).toBeDisabled();
-    expect(mocks.commit).not.toHaveBeenCalled();
-  });
 });

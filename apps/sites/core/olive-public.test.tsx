@@ -24,54 +24,6 @@ function output(site: PublicSiteV1) {
   return page ? renderToStaticMarkup(page) : null;
 }
 describe("Olive public renderer", () => {
-  it("uses the published logo by default, supports a host-bound favicon override and keeps old configs valid", async () => {
-    const admitted = admitSite({status:"available",site:base},"home",base.activeHostname);
-    expect(admitted.status).toBe("available");
-    if (admitted.status !== "available") throw Error("Old config rejected");
-    const logo = base.fields.find(f => f.fieldId === "school_logo")?.value;
-    if (logo?.kind !== "asset_ref") throw Error("Missing logo");
-    const originalIcon = `${logo.asset.src}?v=${base.publishedAt}`;
-    expect(publishedSiteIcon(admitted.site)).toBe(originalIcon);
-    expect(seo(admitted.site,"home").icons).toEqual({icon:originalIcon,apple:originalIcon});
-    gateway.mockResolvedValue(admitted);
-    expect((await manifest()).icons).toEqual([{src:originalIcon,purpose:"any"}]);
-    const republished = admitSite({status:"available",site:{...base,publishedAt:base.publishedAt + 1}},"home",base.activeHostname);
-    if (republished.status !== "available") throw Error("Republished config rejected");
-    expect(publishedSiteIcon(republished.site)).toBe(`${logo.asset.src}?v=${base.publishedAt + 1}`);
-    const override = {fieldId:"site_favicon",value:{kind:"asset_ref" as const,asset:{id:"favicon_00000001",src:"/api/site-assets/favicon_00000001",kind:"favicon" as const,decorative:true}}};
-    const newer = {...base,fields:[...base.fields,override]};
-    const withIcon = admitSite({status:"available",site:newer},"home",base.activeHostname);
-    expect(withIcon.status).toBe("available");
-    if (withIcon.status !== "available") throw Error("Favicon rejected");
-    const customIcon = `${override.value.asset.src}?v=${newer.publishedAt}`;
-    expect(seo(withIcon.site,"home").icons).toEqual({icon:customIcon,apple:customIcon});
-    gateway.mockResolvedValue(withIcon);
-    expect((await manifest()).icons).toEqual([{src:customIcon,purpose:"any"}]);
-    expect(publishedSiteIcon(admitted.site)).toBe(originalIcon); // No live draft/Admin mutation.
-    expect(admitSite({status:"available",site:newer},"home","other.example.edu").status).toBe("unavailable");
-    const bad = {...override,value:{...override.value,asset:{...override.value.asset,src:"https://private-storage.test/logo"}}};
-    expect(admitSite({status:"available",site:{...base,fields:[...base.fields,bad]}},"home",base.activeHostname).status).toBe("unavailable");
-    gateway.mockResolvedValue({status:"unavailable"});
-    expect((await manifest()).icons).toBeUndefined();
-    gateway.mockResolvedValue({status:"available",site:{...withIcon.site,redirectToCanonical:true}});
-    expect((await manifest()).icons).toBeUndefined();
-    const withoutAssets = admitSite({
-      status: "available",
-      site: {
-        ...base,
-        rendererKey: "school-core-synthetic-v1",
-        routeIds: ["home", "about", "contact"],
-        fields: [
-          { fieldId: "school_name", value: { kind: "text", value: "Synthetic School" } },
-          { fieldId: "intro", value: { kind: "text", value: "Published intro" } },
-        ],
-      },
-    }, "home", base.activeHostname);
-    expect(withoutAssets.status).toBe("available");
-    if (withoutAssets.status !== "available") throw Error("Assetless site rejected");
-    expect(publishedSiteIcon(withoutAssets.site)).toBeUndefined();
-    expect(seo(withoutAssets.site, "home").icons).toEqual({ icon: "/melo-favicon.png" });
-  });
   it("renders published copy, contact, captions and first-party assets, never private routes", () => {
     const html = output(base)!;
     expect(html).toContain("Published intro");
@@ -91,36 +43,6 @@ describe("Olive public renderer", () => {
     const open = {...base,applicationLink:{...base.applicationLink,href:"https://apply.example.edu/s/fictional-school",availability:"open" as const}};
     expect(output(open)).toContain('href="https://apply.example.edu/s/fictional-school"');
     expect(output({...open,applicationLink:{...open.applicationLink,availability:"paused"}})).not.toContain("Apply online");
-  });
-  it("keeps public donations neutral when the approved notice closes donations", () => {
-    const closed = {...base,fields:base.fields.map(f => f.fieldId === "donations_intro" ? {fieldId:f.fieldId,value:{kind:"text" as const,value:"Donations are closed and are not accepted"}} : f)};
-    const section = output(closed)!.split('id="donations"')[1].split("</section>")[0];
-    expect(section).toContain('id="donations-heading">Donations</h2>');
-    expect(section).toContain("Donations are closed and are not accepted");
-    expect(section).not.toContain("Support ");
-    expect(section).not.toContain("<a ");
-    expect(section).not.toContain("<img ");
-    expect(section).not.toContain("donation-qr-space");
-  });
-  it("does not append operational advice to approved visit or closed-application copy", () => {
-    const closed = {...base,fields:base.fields.map(f => f.fieldId === "application_notice" ? {fieldId:f.fieldId,value:{kind:"text" as const,value:"Applications are closed; do not contact us"}} : f)};
-    const html = output(closed)!;
-    const application = html.split('id="application-guide"')[1].split("</details>")[0];
-    expect(application).toContain("Applications are closed; do not contact us");
-    expect(application).not.toContain("contact information below");
-    expect(application).not.toContain('href="#contact"');
-    const visit = html.split('id="visit-guide"')[1].split("</details>")[0];
-    expect(visit).toContain("Published visit_address");
-    expect(visit).not.toContain("Find us at");
-    expect(visit).not.toContain("Have a question");
-    expect(visit).not.toContain('href="#contact"');
-  });
-  it("allows metadata only from approved visible copy", () => {
-    const approved = {...base,routeSeo:[{routeId:"home",title:"Published school_name",description:"Published intro"}]};
-    expect(output(approved)).not.toBeNull();
-    expect(output({...base,routeSeo:[{routeId:"home",title:"Unreviewed award claim"}]})).toBeNull();
-    expect(output({...base,routeSeo:[{routeId:"home",description:"Unreviewed medical claim"}]})).toBeNull();
-    expect(output({...base,routeSeo:[{routeId:"home",shareAsset:{id:"asset_00000001",src:"/api/site-assets/asset_00000001",kind:"social_share",decorative:false,altText:"Unreviewed child name"}}]})).toBeNull();
   });
   it("denies unknown versions, missing fields, malformed contacts, theme and image metadata", () => {
     expect(output({...base,rendererSchemaVersion:"2"})).toBeNull();

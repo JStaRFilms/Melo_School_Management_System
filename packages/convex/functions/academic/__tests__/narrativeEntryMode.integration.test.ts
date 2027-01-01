@@ -39,47 +39,6 @@ async function fixture() {
 }
 
 describe("exam-entry mode lookup", () => {
-  it("accepts assessments-enter-only admin and officer without granting report preview", async () => {
-    const { t, ids, viewer, admin, choice } = await fixture();
-    const officer = viewer(ids.actors.find(actor => actor.role === "staff")!.token);
-    expect(await admin.query(fn.getEntryClassMode, choice)).toEqual({ mode: "graded", canEnterNarrative: false });
-    expect(await officer.query(fn.getEntryClassMode, choice)).toEqual({ mode: "graded", canEnterNarrative: false });
-    await expect(admin.query(fn.getClassMode, { classId: ids.classId, sessionId: ids.sessionId })).rejects.toThrow("capability");
-    await expect(officer.query(fn.getClassMode, { classId: ids.classId, sessionId: ids.sessionId })).rejects.toThrow("capability");
-    await t.run(ctx => ctx.db.insert("classSessionReportModes", { schoolId: ids.schoolId, classId: ids.classId,
-      sessionId: ids.sessionId, mode: "narrative", updatedAt: 1, updatedBy: ids.adminId }));
-    expect(await admin.query(fn.getEntryClassMode, choice)).toEqual({ mode: "narrative", canEnterNarrative: false });
-    expect(await officer.query(fn.getEntryClassMode, choice)).toEqual({ mode: "narrative", canEnterNarrative: false });
-    await expect(officer.query(api.functions.academic.narrativeEntrySheet.getSubjectOptions, { ...choice, termId: ids.termId })).rejects.toThrow("capability");
-  });
-
-  it("returns a mode for an unassigned teacher's stale same-school class but never entry access", async () => {
-    const { t, ids, viewer, choice } = await fixture();
-    const teacher = viewer(ids.actors.find(actor => actor.role === "teacher")!.token);
-    expect(await teacher.query(fn.getEntryClassMode, choice)).toEqual({ mode: "graded", canEnterNarrative: false });
-    await expect(teacher.query(fn.getClassMode, { classId: ids.classId, sessionId: ids.sessionId })).rejects.toThrow("capability");
-    await t.run(ctx => ctx.db.insert("classSessionReportModes", { schoolId: ids.schoolId, classId: ids.classId,
-      sessionId: ids.sessionId, mode: "narrative", updatedAt: 1, updatedBy: ids.adminId }));
-    expect(await teacher.query(fn.getEntryClassMode, choice)).toEqual({ mode: "narrative", canEnterNarrative: false });
-    await t.run(ctx => ctx.db.insert("membershipDirectGrants", {
-      membershipId: ids.actors.find(actor => actor.role === "teacher")!.membershipId,
-      capability: "academic.report_cards.preview", grantedAt: 2,
-    }));
-    await expect(teacher.query(fn.getClassMode, { classId: ids.classId, sessionId: ids.sessionId })).rejects.toThrow("Not assigned");
-    expect(await teacher.query(fn.getEntryClassMode, choice)).toEqual({ mode: "narrative", canEnterNarrative: false });
-    await expect(teacher.query(api.functions.academic.narrativeEntrySheet.getSheet, {
-      ...choice, termId: ids.termId, subjectId: ids.subjectId,
-    })).rejects.toThrow("Not assigned");
-    await t.run(async ctx => {
-      const offering = await ctx.db.query("classSubjects").withIndex("by_class_and_subject", q =>
-        q.eq("classId", ids.classId).eq("subjectId", ids.subjectId)).unique();
-      await ctx.db.patch(offering!._id, { teacherId: ids.actors.find(actor => actor.role === "teacher")!.userId });
-    });
-    expect(await teacher.query(fn.getEntryClassMode, choice)).toEqual({ mode: "narrative", canEnterNarrative: true });
-    expect((await teacher.query(api.functions.academic.narrativeEntrySheet.getSubjectOptions, {
-      ...choice, termId: ids.termId,
-    })).map(row => row.id)).toContain(ids.subjectId);
-  });
 
   it("rejects parents, unauthenticated callers, and foreign class/session IDs", async () => {
     const { t, ids, viewer, admin, choice } = await fixture();

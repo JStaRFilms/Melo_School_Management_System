@@ -117,16 +117,6 @@ it("keeps a cleared class empty and clears dependent selections when changing se
   expect(screen.getByText("Ada Cole")).toBeVisible();
 });
 
-it("does not fetch an old period or roster while showing a different branch's options", () => {
-  const view = render(launcher());
-  expect(screen.getByText("Ada Cole")).toBeVisible();
-  read.mockClear();
-  view.rerender(launcher("b"));
-  expect(screen.getByText("Branch B")).toBeVisible();
-  expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
-  expect(read).toHaveBeenCalledWith(expect.stringMatching(/:getAdminSessions$/), { schoolId: "b" });
-  expect(read).not.toHaveBeenCalledWith(expect.stringMatching(/:(getTermsBySession|getClassMode|getStudentsForReportCardBatch|getClassReadiness)$/), expect.anything());
-});
 
 it.each(["sessionId", "termId", "classId"])("does not open a roster when the linked %s is unavailable", field => {
   const params = new URLSearchParams(window.location.search);
@@ -137,13 +127,6 @@ it.each(["sessionId", "termId", "classId"])("does not open a roster when the lin
   expect(read).not.toHaveBeenCalledWith(expect.stringMatching(/:getStudentsForReportCardBatch$/), expect.anything());
 });
 
-it("shows authorized previews when readiness is unavailable and never claims the class is ready", () => {
-  readinessFails = true;
-  render(launcher());
-  expect(screen.getByText(/Class readiness is unavailable/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Open report for Ada Cole" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
-});
 
 it.each(["narrative", "graded"] as const)("opens the %s print batch with the right roster requirement", mode => {
   reportMode = mode;

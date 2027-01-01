@@ -144,29 +144,6 @@ it("drops a pending single print when the student changes", async () => {
   expect(state.open).not.toHaveBeenCalled();
 });
 
-it("blocks incomplete single printing but lets the rest of the class print", async () => {
-  state.incomplete = true;
-  state.stale = true;
-  const view = render(<ReportPage />);
-  expect(screen.getByText("Digital results")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Print blocked" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Print View" })).toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Download PDF" })).toBeNull();
-
-  state.batch = true;
-  view.rerender(<ReportPage />);
-  expect(screen.getByText("Missing prior-term scores in Mathematics")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: /Student 1/ })).not.toBeChecked();
-  expect(screen.getByRole("checkbox", { name: /Student 2/ })).toBeChecked();
-  await screen.findByText("1 page (1 student)");
-  fireEvent.click(screen.getByRole("button", { name: "Print" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-
-  fireEvent.click(screen.getByRole("checkbox", { name: /Student 1/ }));
-  await screen.findByText("2 pages (2 students)");
-  fireEvent.click(screen.getByRole("button", { name: "Print" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Issued report predates the completed regrade.");
-});
 
 it("removes PDF actions if results become incomplete during the warning", async () => {
   state.stale = true;

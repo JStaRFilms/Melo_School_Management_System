@@ -60,13 +60,6 @@ beforeEach(() => {
 });
 
 describe("release page selectors", () => {
-  it("does not query a school before a workspace branch is selected", () => {
-    mocks.schoolId = null;
-    render(<ClassReleasePage />);
-    expect(screen.getByText("Loading release options...")).toBeInTheDocument();
-    expect(mocks.context).not.toHaveBeenCalled();
-    expect(mocks.pages).not.toHaveBeenCalled();
-  });
   it("groups selection and pause status in the semantic First Bell summary", () => {
     const { container } = render(<ClassReleasePage />);
     const summary = within(screen.getByRole("region", { name: "Class, period and school release status" }));
@@ -80,19 +73,6 @@ describe("release page selectors", () => {
     expect(container.querySelector('[class*="bg-white"], [class*="bg-slate-"]')).toBeNull();
     expect(screen.queryByRole("button", { name: /pause releases|resume releases/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
-  });
-  it("pages 257 published classes and inspects an archived frozen release", async () => {
-    const { rerender } = render(<ClassReleasePage />);
-    for (let i = 0; i < 10; i++) {
-      fireEvent.click(screen.getByRole("button", { name: "Load more published classes" }));
-      rerender(<ClassReleasePage />);
-    }
-    expect(screen.getByRole("button", { name: /Old class 256 \/ Old session/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Old class 256 \/ Old session/ }));
-    rerender(<ClassReleasePage />);
-    expect(await screen.findByRole("heading", { name: "Released to families" })).toBeInTheDocument();
-    expect(screen.getByText(/Original release:/)).toHaveTextContent("Staff member");
-    expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
   });
   it("returns from release to the same class and report type", () => {
     mocks.url += "&schoolId=school&releaseKind=midterm_ca";

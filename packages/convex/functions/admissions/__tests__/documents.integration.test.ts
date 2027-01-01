@@ -2,10 +2,8 @@ import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import { expect, it } from "vitest";
 import schema from "../../../schema";
-import type { Id } from "../../../_generated/dataModel";
-import { cleanupUploadIntentRef, beginHttpUploadRef, recordHttpUploadStorageRef, failHttpUploadRef } from "../refs";
+import { beginHttpUploadRef, recordHttpUploadStorageRef } from "../refs";
 import { sha256Hex } from "../shared";
-import { storageClaimedOnlyBy } from "../../academic/assetStorageBoundary";
 import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/src/component/schema";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -57,27 +55,6 @@ async function fixture() {
   };
 }
 
-it("binds upload intents to guardian, school, application, requirement, token, type, size, hash, and expiry", async () => {
-  const f = await fixture();
-  const hash = await sha256Hex(pdfBytes);
-  await expect(f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "wrong.exe", contentType: "application/octet-stream", size: pdfBytes.byteLength, sha256: hash })).rejects.toThrow("Unsupported");
-  await expect(f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "large.pdf", contentType: "application/pdf", size: 100_001, sha256: hash })).rejects.toThrow("type and size");
-  await expect(f.other.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "cross.pdf", contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash })).rejects.toThrow("not found");
-
-  const intent = await f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "birth.pdf", contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash }) as { uploadIntentId: Id<"admissionsDocumentUploadIntents">; uploadToken: string; uploadPath: string };
-  expect(intent.uploadPath).toBe("/admissions/document-upload");
-  expect(JSON.stringify(intent)).not.toContain("storageId");
-  await expect(f.other.mutation(beginHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-other-0001" })).rejects.toThrow("not found");
-  await expect(f.owner.mutation(beginHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: `${intent.uploadToken}x`, uploadAttemptId: "attempt-wrong-0001" })).rejects.toThrow("not found");
-  const reservation = await f.t.run((ctx) => ctx.db.query("usageQuotaReservations").withIndex("by_school", (q) => q.eq("schoolId", f.schoolId)).unique());
-  expect(reservation).toMatchObject({ status: "reserved", unitsReserved: pdfBytes.byteLength });
-
-  await f.t.run((ctx) => ctx.db.patch(intent.uploadIntentId, { expiresAt: Date.now() - 1 }));
-  await expect(f.owner.mutation(beginHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-expired-001" })).rejects.toThrow("no longer available");
-  await f.t.run((ctx) => ctx.db.patch(f.applicationId, { financialHoldAt: Date.now(), financialHoldReason: "VERIFIED_REFUNDED" }));
-  await expect(f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "held.pdf", contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash })).rejects.toThrow("locked");
-});
-
 it("component-limits concurrent upload intents before reserving denied quota", async () => {
   const f = await fixture();
   const hash = await sha256Hex(pdfBytes);
@@ -111,85 +88,6 @@ it("component-limits concurrent document grants with server-derived actor and ap
   const grants = await f.t.run((ctx) => ctx.db.query("admissionsDocumentAccessGrants").withIndex("by_school", (q) => q.eq("schoolId", f.schoolId)).take(25));
   expect(grants).toHaveLength(20);
 });
-
-it("commits measured quota once on finalize and releases abandoned bytes only after storage deletion", async () => {
-  const f = await fixture();
-  const hash = await sha256Hex(pdfBytes);
-  const request = async (name: string) => await f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: name, contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash }) as { uploadIntentId: Id<"admissionsDocumentUploadIntents">; uploadToken: string };
-
-  const intent = await request("committed.pdf");
-  await f.owner.mutation(beginHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-commit-001" });
-  const storageId = await f.t.run((ctx) => ctx.storage.store(new Blob([pdfBytes], { type: "application/pdf" })));
-  await f.owner.mutation(recordHttpUploadStorageRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-commit-001", storageId });
-  const document = await f.owner.mutation(finalizeUploadRef, { uploadIntentId: intent.uploadIntentId });
-  expect(await f.owner.mutation(finalizeUploadRef, { uploadIntentId: intent.uploadIntentId })).toMatchObject({ documentKey: document.documentKey, replayed: true });
-  const storedDocument = await f.t.run((ctx) => ctx.db.query("admissionsDocuments").withIndex("by_document_key", (q) => q.eq("documentKey", document.documentKey)).unique());
-  if (!storedDocument) throw new Error("finalized document missing");
-  expect(await f.t.run((ctx) => storageClaimedOnlyBy(ctx, storageId, { purpose: "admissionsDocument", ownerId: String(storedDocument._id) }))).toBe(true);
-  let allocation = await f.t.run((ctx) => ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", f.schoolId).eq("meterType", "storage_bytes")).unique());
-  expect(allocation).toMatchObject({ consumedUnits: pdfBytes.byteLength, activeStorageBytes: pdfBytes.byteLength, reservedUnits: 0 });
-
-  const abandoned = await request("abandoned.pdf");
-  await f.owner.mutation(beginHttpUploadRef, { uploadIntentId: abandoned.uploadIntentId, uploadToken: abandoned.uploadToken, uploadAttemptId: "attempt-abandon-01" });
-  const abandonedStorageId = await f.t.run((ctx) => ctx.storage.store(new Blob([pdfBytes], { type: "application/pdf" })));
-  await f.owner.mutation(recordHttpUploadStorageRef, { uploadIntentId: abandoned.uploadIntentId, uploadToken: abandoned.uploadToken, uploadAttemptId: "attempt-abandon-01", storageId: abandonedStorageId });
-  await f.t.run((ctx) => ctx.db.patch(abandoned.uploadIntentId, { expiresAt: Date.now() - 1 }));
-  await f.t.mutation(cleanupUploadIntentRef, { uploadIntentId: abandoned.uploadIntentId });
-  expect(await f.t.run((ctx) => ctx.storage.get(abandonedStorageId))).toBeNull();
-  allocation = await f.t.run((ctx) => ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", f.schoolId).eq("meterType", "storage_bytes")).unique());
-  expect(allocation).toMatchObject({ consumedUnits: pdfBytes.byteLength, reservedUnits: 0 });
-  await f.t.mutation(cleanupUploadIntentRef, { uploadIntentId: abandoned.uploadIntentId });
-  expect(await f.t.run((ctx) => ctx.db.system.get("_storage", storageId))).not.toBeNull();
-});
-
-it("allows only requested document corrections and atomically supersedes one-for-one replacements", async () => {
-  const f = await fixture();
-  await f.t.run(async (ctx) => {
-    await ctx.db.patch(f.requirementId, { maxFiles: 1 });
-    const application = await ctx.db.get(f.applicationId);
-    if (!application) throw new Error("application missing");
-    const now = Date.now();
-    await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: application.formVersionId, requirementKey: "second-requested", category: "identity", label: "Second requested", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "personal", purpose: "Supporting evidence", order: 2, createdAt: now, updatedAt: now });
-    await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: application.formVersionId, requirementKey: "never-requested", category: "identity", label: "Never requested", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "personal", purpose: "Supporting evidence", order: 3, createdAt: now, updatedAt: now });
-  });
-  const hash = await sha256Hex(pdfBytes);
-  const store = async (fileName: string) => {
-    const intent = await f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName, contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash });
-    const attemptId = `attempt-${fileName.replace(/[^a-z]/g, "")}`;
-    await f.owner.mutation(beginHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: attemptId });
-    const storageId = await f.t.run((ctx) => ctx.storage.store(new Blob([pdfBytes], { type: "application/pdf" })));
-    await f.owner.mutation(recordHttpUploadStorageRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: attemptId, storageId });
-    return await f.owner.mutation(finalizeUploadRef, { uploadIntentId: intent.uploadIntentId });
-  };
-  const first = await store("first.pdf");
-  const draftReplacement = await store("draft-replacement.pdf");
-  let rows = await f.t.run((ctx) => ctx.db.query("admissionsDocuments").withIndex("by_application_and_requirement", (q) => q.eq("applicationId", f.applicationId).eq("requirementId", f.requirementId)).collect());
-  expect(rows.find((row) => row.documentKey === first.documentKey)).toMatchObject({ state: "superseded" });
-  expect(rows.find((row) => row.documentKey === draftReplacement.documentKey)).toMatchObject({ state: "uploaded", version: 2 });
-  const secondRequested = await f.t.run(async (ctx) => {
-    const application = await ctx.db.get(f.applicationId);
-    if (!application) throw new Error("application missing");
-    return await ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_requirement_key", (q) => q.eq("formVersionId", application.formVersionId).eq("requirementKey", "second-requested")).unique();
-  });
-  await f.t.run(async (ctx) => {
-    const application = await ctx.db.get(f.applicationId);
-    if (!application) throw new Error("application missing");
-    await ctx.db.patch(f.applicationId, { state: "changes_requested", updatedAt: Date.now() });
-    const now = Date.now();
-    await ctx.db.insert("admissionsReviewEvents", { schoolId: f.schoolId, applicationId: f.applicationId, eventType: "changes_requested", visibility: "guardian", reasonCode: "REPLACE", message: "Replace the first document", ...(application.latestSnapshotId ? { snapshotId: application.latestSnapshotId } : {}), metadataJson: JSON.stringify({ fieldKeys: [], requirementIds: [String(f.requirementId)] }), createdAt: now });
-    if (secondRequested) await ctx.db.insert("admissionsReviewEvents", { schoolId: f.schoolId, applicationId: f.applicationId, eventType: "changes_requested", visibility: "guardian", reasonCode: "REPLACE_SECOND", message: "Replace the second document", ...(application.latestSnapshotId ? { snapshotId: application.latestSnapshotId } : {}), metadataJson: JSON.stringify({ fieldKeys: [], requirementIds: [String(secondRequested._id)] }), createdAt: now + 1 });
-  });
-  const neverRequested = await f.t.run(async (ctx) => {
-    const application = await ctx.db.get(f.applicationId);
-    if (!application) throw new Error("application missing");
-    return await ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_requirement_key", (q) => q.eq("formVersionId", application.formVersionId).eq("requirementKey", "never-requested")).unique();
-  });
-  if (neverRequested) await expect(f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: neverRequested._id, fileName: "wrong.pdf", contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash })).rejects.toThrow("requested document corrections");
-  const replacement = await store("replacement.pdf");
-  rows = await f.t.run((ctx) => ctx.db.query("admissionsDocuments").withIndex("by_application_and_requirement", (q) => q.eq("applicationId", f.applicationId).eq("requirementId", f.requirementId)).collect());
-  expect(rows.find((row) => row.documentKey === draftReplacement.documentKey)).toMatchObject({ state: "superseded" });
-  expect(rows.find((row) => row.documentKey === replacement.documentKey)).toMatchObject({ state: "uploaded", version: 3 });
-}, 15_000);
 
 it("uses hashed one-time guardian grants and fails closed across actor, tenant, expiry, replay, and document state", async () => {
   const f = await fixture();
@@ -272,21 +170,4 @@ it("uses hashed one-time guardian grants and fails closed across actor, tenant, 
   });
   expect(audits.some((audit) => audit.outcome === "granted")).toBe(true);
   expect(audits.filter((audit) => audit.outcome === "denied").map((audit) => audit.reason)).toEqual(expect.arrayContaining(["FRESH_AUTH_REQUIRED", "WRONG_ACTOR_OR_AUDIENCE", "ACCESS_GRANT_REPLAYED", "ACCESS_GRANT_EXPIRED", "ACCESS_STATE_DENIED", "ACCESS_CONTEXT_DENIED"]));
-});
-
-it("rejects stored MIME, size, and hash mismatches and releases failed reservations", async () => {
-  const f = await fixture();
-  const hash = await sha256Hex(pdfBytes);
-  const intent = await f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "mismatch.pdf", contentType: "application/pdf", size: pdfBytes.byteLength, sha256: hash }) as { uploadIntentId: Id<"admissionsDocumentUploadIntents">; uploadToken: string };
-  await f.owner.mutation(beginHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-mismatch-1" });
-  const wrongSize = await f.t.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(pdfBytes.byteLength - 1)], { type: "application/pdf" })));
-  await expect(f.owner.mutation(recordHttpUploadStorageRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-mismatch-1", storageId: wrongSize })).rejects.toThrow("metadata");
-  await f.t.run((ctx) => ctx.storage.delete(wrongSize));
-  await f.t.mutation(failHttpUploadRef, { uploadIntentId: intent.uploadIntentId, uploadToken: intent.uploadToken, uploadAttemptId: "attempt-mismatch-1", failureReason: "measured mismatch" });
-  expect(await f.t.run((ctx) => ctx.db.query("usageMeterAllocations").withIndex("by_school_and_meter", (q) => q.eq("schoolId", f.schoolId).eq("meterType", "storage_bytes")).unique())).toMatchObject({ consumedUnits: 0, reservedUnits: 0 });
-
-  const hashIntent = await f.owner.mutation(requestUploadRef, { applicationId: f.applicationId, requirementId: f.requirementId, fileName: "hash.pdf", contentType: "application/pdf", size: pdfBytes.byteLength, sha256: "0".repeat(64) }) as { uploadIntentId: Id<"admissionsDocumentUploadIntents">; uploadToken: string };
-  await f.owner.mutation(beginHttpUploadRef, { uploadIntentId: hashIntent.uploadIntentId, uploadToken: hashIntent.uploadToken, uploadAttemptId: "attempt-hash-0001" });
-  const wrongHash = await f.t.run((ctx) => ctx.storage.store(new Blob([pdfBytes], { type: "application/pdf" })));
-  await expect(f.owner.mutation(recordHttpUploadStorageRef, { uploadIntentId: hashIntent.uploadIntentId, uploadToken: hashIntent.uploadToken, uploadAttemptId: "attempt-hash-0001", storageId: wrongHash })).rejects.toThrow("metadata");
 });

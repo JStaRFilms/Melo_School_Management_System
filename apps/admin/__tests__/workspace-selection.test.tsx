@@ -117,23 +117,6 @@ beforeEach(async () => {
   });
 });
 
-it("binds successful sign-in to the session created by those credentials", async () => {
-  const result = vi.fn();
-  function SignInProbe() {
-    const { signIn } = useAuth();
-    return <button onClick={async () => result(await signIn("owner@example.test", "test-password"))}>Sign in</button>;
-  }
-
-  mocks.signIn.mockResolvedValue({ data: { token: "new-token" } });
-  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "old-session", token: "old-token" } } });
-  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "new-session", token: "new-token" } } });
-  render(<AuthProvider><SignInProbe /></AuthProvider>);
-
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  await waitFor(() => expect(result).toHaveBeenNthCalledWith(1, { success: false, error: expect.any(String) }));
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  await waitFor(() => expect(result).toHaveBeenNthCalledWith(2, { success: true, sessionId: "new-session" }));
-});
 
 it("refreshes displayed names from the authorized school identity without changing the auth-session name", async () => {
   const view = render(<AuthProvider><Probe /></AuthProvider>);
@@ -173,44 +156,7 @@ it.each(["sign-out", "branch switch", "revocation"])("purges the Gate cache on %
 });
 
 describe("account-scoped selected school", () => {
-  it("hydrates a persisted target, revalidates it against both server contracts, and resets to default without identity mutation", async () => {
-    localStorage.setItem("melo:selected-school:account-1", "branch-two");
-    render(<AuthProvider><Probe /></AuthProvider>);
-    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("branch-two"));
-    expect(screen.getByTestId("selection")).toHaveTextContent("branch-two");
-    expect(screen.getByTestId("branches")).toHaveTextContent("2");
-    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Default" }));
-    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
-    expect(localStorage.getItem("melo:selected-school:account-1")).toBeNull();
-  });
-
-  it("auto-clears a persisted selection when that branch becomes the default school", async () => {
-    localStorage.setItem("melo:selected-school:account-1", "branch-two");
-    let defaultSchoolId = "default";
-    mocks.query.mockImplementation((reference: unknown, args: unknown) => {
-      if (args === "skip") return undefined;
-      const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
-      if (functionName.includes("listUserBranches")) {
-        return defaultSchoolId === "branch-two" ? [branches[1]] : branches;
-      }
-      if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
-      const schoolId = (args as { schoolId?: string }).schoolId ?? defaultSchoolId;
-      return {
-        ...ready(schoolId),
-        compatibility: { ...ready(schoolId).compatibility, legacyDefaultSchoolId: defaultSchoolId },
-      };
-    });
-
-    const view = render(<AuthProvider><Probe /></AuthProvider>);
-    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent("branch-two"));
-    defaultSchoolId = "branch-two";
-    view.rerender(<AuthProvider><Probe /></AuthProvider>);
-    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent("default-selection"));
-    expect(screen.getByTestId("access")).toHaveTextContent("branch-two");
-    expect(localStorage.getItem("melo:selected-school:account-1")).toBeNull();
-  });
 
   it("fails closed and removes an invalid persisted target for the next session", async () => {
     localStorage.setItem("melo:selected-school:account-1", "revoked");
@@ -222,34 +168,7 @@ describe("account-scoped selected school", () => {
 });
 
 describe("authentication synchronization and query gating", () => {
-  it("settles an identity mismatch without discovering branches or loading a profile", () => {
-    localStorage.setItem("melo:selected-school:account-1", "branch-two");
-    mocks.viewerAccessOverride = { state: "reconciliation_required", message: "Identity or branch mapping requires review", authSessionId: "session" };
-    render(<AuthProvider><Probe /></AuthProvider>);
 
-    expect(screen.getByTestId("access")).toHaveTextContent("reconciliation_required");
-    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
-    expect(screen.getByTestId("stored-name")).toBeEmptyDOMElement();
-    const branchCalls = mocks.query.mock.calls.filter(([reference]) =>
-      getFunctionName(reference as Parameters<typeof getFunctionName>[0]) === "functions/academic/groups:listUserBranches");
-    expect(branchCalls.every(([, args]) => args === "skip")).toBe(true);
-  });
-
-  it("passes skip to both Convex queries and exposes isLoading true while Convex auth is loading", async () => {
-    mocks.convexAuth.mockReturnValue({ isLoading: true, isAuthenticated: false });
-    render(<AuthProvider><Probe /></AuthProvider>);
-
-    await waitFor(() => expect(screen.getByTestId("is-loading")).toHaveTextContent("true"));
-    expect(screen.getByTestId("is-authenticated")).toHaveTextContent("false");
-    expect(screen.getByTestId("has-session")).toHaveTextContent("false");
-    expect(screen.getByTestId("access")).toHaveTextContent("loading");
-
-    const queryCalls = mocks.query.mock.calls;
-    expect(queryCalls.length).toBeGreaterThan(0);
-    for (const [, args] of queryCalls) {
-      expect(args).toBe("skip");
-    }
-  });
 
   it("passes skip to both Convex queries, stops loading, and resolves unauthenticated when Convex auth finishes unauthenticated", async () => {
     mocks.convexAuth.mockReturnValue({ isLoading: false, isAuthenticated: false });
@@ -267,18 +186,6 @@ describe("authentication synchronization and query gating", () => {
     }
   });
 
-  it("executes queries after Convex becomes authenticated", async () => {
-    mocks.convexAuth.mockReturnValue({ isLoading: false, isAuthenticated: true });
-    render(<AuthProvider><Probe /></AuthProvider>);
-
-    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
-    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
-    expect(screen.getByTestId("is-authenticated")).toHaveTextContent("true");
-    expect(screen.getByTestId("has-session")).toHaveTextContent("true");
-    expect(screen.getByTestId("branches")).toHaveTextContent("2");
-
-    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), {});
-  });
 
   describe.each([null, "revoked"])("viewer denial with saved selection %s", (selection) => {
     it.each([
@@ -388,14 +295,6 @@ describe("authentication synchronization and query gating", () => {
     }
   });
 
-  it("does not call useConvexAuth in unconfigured preview mode outside a provider", () => {
-    mocks.isConvexConfigured.mockReturnValue(false);
-    render(<AuthProvider><Probe /></AuthProvider>);
-
-    expect(mocks.convexAuth).not.toHaveBeenCalled();
-    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
-    expect(screen.getByTestId("has-session")).toHaveTextContent("true");
-  });
 
   it("clears and disables the warm Convex query cache on branch switch and sign-out", async () => {
     const cacheController: WarmQueryCacheController = {

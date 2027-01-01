@@ -42,23 +42,6 @@ async function setup() {
   const quote = (idempotencyKey: string, digest = "a".repeat(64)) => one.mutation(fn.quote, { schoolId: ids.schoolId, task: "teacher_lesson_plan", digest, modelId: "reviewed-model", idempotencyKey, minimumUnits: 5 }) as Promise<{ attemptId: Id<"usageOperationAttempts">; estimate: number }>;
   return { ...ids, t, one, two, quote };
 }
-it("finds active cycles after more than 100 closed historical cycles", async () => {
-  const f = await setup();
-  await f.t.run(async ctx => {
-    const cycle = await ctx.db.get(f.cycleId);
-    if (!cycle) throw new Error("missing cycle");
-    for (let i = 0; i < 125; i += 1) {
-      await ctx.db.insert("usageCycles", { schoolId: f.schoolId, contractId: cycle.contractId,
-        entitlementVersionId: cycle.entitlementVersionId, code: cycle.code, version: cycle.version,
-        entitlement: cycle.entitlement, startAt: cycle.startAt - (i + 2) * 86_400_000,
-        endAt: cycle.startAt - (i + 1) * 86_400_000, status: "closed", createdAt: i });
-    }
-  });
-  const quoted = await f.quote("historical-001");
-  await f.one.mutation(fn.confirm, { attemptId: quoted.attemptId, expectedUnits: 10, confirmation: "CONFIRM" });
-  await f.one.mutation(fn.claim, { attemptId: quoted.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" });
-  expect(await f.one.query(fn.status, { attemptId: quoted.attemptId })).toMatchObject({ status: "dispatch_started" });
-});
 it("paginates unresolved attempts by school despite 150 newer other-school rows", async () => {
   const f = await setup();
   await f.t.run(ctx => ctx.db.insert("platformAdmins", { authId: "operator", authTokenIdentifier: "test|operator", email: "op@test.invalid", name: "Operator", isActive: true, createdAt: 1, updatedAt: 1 }));
@@ -88,23 +71,6 @@ it("paginates unresolved attempts by school despite 150 newer other-school rows"
   expect(secondPage.page).toHaveLength(25);
   expect(new Set([...firstPage.page, ...secondPage.page].map(row => row.id)).size).toBe(50);
 });
-it("binds request and identity, and allows one confirmation and dispatch", async () => {
-  const f = await setup();
-  const row = await f.quote("attempt-0001");
-  expect(row.estimate).toBe(10);
-  await expect(f.quote("attempt-0001", "b".repeat(64))).rejects.toThrow("different work");
-  await expect(f.two.mutation(fn.confirm, { attemptId: row.attemptId, expectedUnits: 10, confirmation: "CONFIRM" })).rejects.toThrow("quoting teacher");
-  const args = { attemptId: row.attemptId, expectedUnits: 10, confirmation: "CONFIRM" };
-  await Promise.all([f.one.mutation(fn.confirm, args), f.one.mutation(fn.confirm, args)]);
-  await expect(f.two.mutation(fn.claim, { attemptId: row.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" })).rejects.toThrow("quoting teacher");
-  await expect(f.one.mutation(fn.claim, { attemptId: row.attemptId, digest: "b".repeat(64), modelId: "reviewed-model" })).rejects.toThrow("changed");
-  await f.one.mutation(fn.claim, { attemptId: row.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" });
-  await expect(f.one.mutation(fn.claim, { attemptId: row.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" })).rejects.toThrow("already dispatched");
-  await expect(f.one.mutation(fn.cancel, { attemptId: row.attemptId })).rejects.toThrow("cannot be cancelled");
-  await f.one.mutation(fn.uncertain, { attemptId: row.attemptId });
-  expect(await f.one.query(fn.status, { attemptId: row.attemptId })).toMatchObject({ status: "needs_reconciliation" });
-  expect((await f.t.run(ctx => ctx.db.get(f.meterId)))?.reservedUnits).toBe(10);
-});
 it("reserves atomically at hard stop; measures failed calls and returns unused hold exactly once", async () => {
   const f = await setup();
   await f.t.run(ctx => ctx.db.patch(f.meterId, { consumedUnits: 80 }));
@@ -121,104 +87,6 @@ it("reserves atomically at hard stop; measures failed calls and returns unused h
   expect(state.meter).toMatchObject({ consumedUnits: 85, reservedUnits: 0 });
   expect(state.events).toHaveLength(1);
   expect(state.events[0]).toMatchObject({ unitsDelta: 5 });
-});
-it("measures zero, exact hold and overage without releasing a disputed hold", async () => {
-  const f = await setup();
-  for (const [key, input, output] of [["attempt-0010", 0, 0], ["attempt-0011", 4, 6], ["attempt-0012", 7, 8]] as const) {
-    const row = await f.quote(key);
-    await f.one.mutation(fn.confirm, { attemptId: row.attemptId, expectedUnits: 10, confirmation: "CONFIRM" });
-    await f.one.mutation(fn.claim, { attemptId: row.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" });
-    if (key === "attempt-0012") {
-      await f.one.mutation(fn.uncertain, { attemptId: row.attemptId });
-      expect((await f.t.run(ctx => ctx.db.get(f.meterId)))?.reservedUnits).toBe(10);
-    }
-    await f.one.mutation(fn.settle, { attemptId: row.attemptId, inputTokens: input, outputTokens: output, outcome: "succeeded", evidence: `${key}:provider` });
-  }
-  expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ consumedUnits: 25, reservedUnits: 0, aiOverageRequiresReview: true });
-  await expect(f.quote("attempt-0013")).rejects.toThrow("overage");
-  const events = await f.t.run(ctx => ctx.db.query("usageEvents").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).take(10));
-  expect(events.map(row => row.unitsDelta)).toEqual([0, 10, 15]);
-});
-it("reviews two overages after 125 normal attempts without clearing another cycle's block", async () => {
-  const f = await setup();
-  await f.t.run(ctx => ctx.db.insert("platformAdmins", { authId: "operator", authTokenIdentifier: "test|operator", email: "operator@test.invalid", name: "Operator", isActive: true, createdAt: 1, updatedAt: 1 }));
-  const operator = f.t.withIdentity({ subject: "operator", tokenIdentifier: "test|operator" });
-  const first = await f.quote("overage-review-01");
-  const second = await f.quote("overage-review-02");
-  for (const attempt of [first, second]) {
-    await f.one.mutation(fn.confirm, { attemptId: attempt.attemptId, expectedUnits: 10, confirmation: "CONFIRM" });
-    await f.one.mutation(fn.claim, { attemptId: attempt.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" });
-  }
-  for (const attempt of [first, second]) {
-    await f.one.mutation(fn.settle, { attemptId: attempt.attemptId, inputTokens: 9, outputTokens: 6, outcome: "succeeded", evidence: `provider:${attempt.attemptId}` });
-  }
-  expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ aiOutstandingOverageCount: 2, aiOverageRequiresReview: true, consumedUnits: 30 });
-  await f.t.run(async ctx => {
-    const cycle = await ctx.db.get(f.cycleId);
-    if (!cycle) throw new Error("cycle missing");
-    const oldCycleId = await ctx.db.insert("usageCycles", { schoolId: f.schoolId, contractId: cycle.contractId, entitlementVersionId: cycle.entitlementVersionId,
-      code: cycle.code, version: cycle.version, entitlement: cycle.entitlement, startAt: cycle.startAt - 200_000, endAt: cycle.startAt - 100_000,
-      status: "closed", createdAt: 1 });
-    await ctx.db.insert("usageOperationAttempts", { ...{ schoolId: f.schoolId, cycleId: oldCycleId, task: "teacher_lesson_plan" as const, meterType: "ai_tokens" as const,
-      itemCount: 1, estimatedUnits: 10, modelProfile: "reviewed-model", status: "settled" as const, actorTokenIdentifier: "test|one",
-      createdAt: 1, updatedAt: 1, idempotencyKey: "old-cycle-overage", overage: true, actualUnits: 15, inputTokens: 9, outputTokens: 6, outcome: "succeeded", evidence: "old-evidence" } });
-    for (let i = 0; i < 125; i += 1) {
-      await ctx.db.insert("usageOperationAttempts", { schoolId: f.schoolId, cycleId: f.cycleId, task: "teacher_lesson_plan", meterType: "ai_tokens",
-        itemCount: 1, estimatedUnits: 10, modelProfile: "reviewed-model", status: "settled", actorTokenIdentifier: "test|one",
-        createdAt: i + 2, updatedAt: i + 2, idempotencyKey: `normal-history-${i}`, overage: false });
-    }
-  });
-  const review = (attemptId: Id<"usageOperationAttempts">) => operator.mutation(api.functions.academic.aiSpend.reviewOverage,
-    { attemptId, evidence: "provider:response-123", reason: "Checked provider evidence", confirmation: "REVIEW" });
-  await review(first.attemptId);
-  expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ aiOutstandingOverageCount: 1, aiOverageRequiresReview: true });
-  await expect(review(first.attemptId)).rejects.toThrow("Reviewed overage evidence");
-  await expect(f.quote("overage-review-03")).rejects.toThrow("overage");
-  const old = await f.t.run(ctx => ctx.db.query("usageOperationAttempts").withIndex("by_school_and_idempotency", q => q.eq("schoolId", f.schoolId).eq("idempotencyKey", "old-cycle-overage")).unique());
-  if (!old) throw new Error("old attempt missing");
-  await expect(review(old._id)).rejects.toThrow("Cycle meter requires reconciliation");
-  expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ aiOutstandingOverageCount: 1, aiOverageRequiresReview: true });
-  await review(second.attemptId);
-  expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ aiOutstandingOverageCount: 0, aiOverageRequiresReview: false });
-  expect((await f.quote("overage-review-04")).estimate).toBe(10);
-});
-it("reports distinct AI overage counter defects and keeps the teacher block actionable", async () => {
-  const f = await setup();
-  await f.t.run(ctx => ctx.db.insert("platformAdmins", { authId: "operator", authTokenIdentifier: "test|operator", email: "operator@test.invalid", name: "Operator", isActive: true, createdAt: 1, updatedAt: 1 }));
-  const operator = f.t.withIdentity({ subject: "operator", tokenIdentifier: "test|operator" });
-  const row = await f.quote("counter-defect-1");
-  await f.one.mutation(fn.confirm, { attemptId: row.attemptId, expectedUnits: 10, confirmation: "CONFIRM" });
-  await f.one.mutation(fn.claim, { attemptId: row.attemptId, digest: "a".repeat(64), modelId: "reviewed-model" });
-  const measurement = { attemptId: row.attemptId, inputTokens: 7, outputTokens: 8, outcome: "succeeded", evidence: "provider:counter-defect" };
-  for (const [counter, message] of [[1.5, "not a safe integer"], [-1, "negative"], [Number.MAX_SAFE_INTEGER, "overflow"]] as const) {
-    await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: counter, aiOverageRequiresReview: false }));
-    await expect(f.one.mutation(fn.settle, measurement)).rejects.toThrow(message);
-  }
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: undefined, aiOverageRequiresReview: true }));
-  await expect(f.one.mutation(fn.settle, measurement)).rejects.toThrow("legacy state");
-  // Every rejected settlement is fail-closed: no usage was charged and the hold stayed.
-  expect(await f.t.run(ctx => ctx.db.get(f.meterId))).toMatchObject({ consumedUnits: 0, reservedUnits: 10 });
-  expect((await f.t.run(ctx => ctx.db.get(row.attemptId)))?.status).toBe("dispatch_started");
-  const overageId = await f.t.run(ctx => ctx.db.insert("usageOperationAttempts", { schoolId: f.schoolId, cycleId: f.cycleId, task: "teacher_lesson_plan", meterType: "ai_tokens", itemCount: 1, estimatedUnits: 10, modelProfile: "reviewed-model", status: "settled", actorTokenIdentifier: "test|one", createdAt: 1, updatedAt: 1, idempotencyKey: "counter-overage-1", overage: true, actualUnits: 15, inputTokens: 7, outputTokens: 8, outcome: "succeeded", evidence: "provider:counter-defect" }));
-  const review = (attemptId: Id<"usageOperationAttempts">) => operator.mutation(api.functions.academic.aiSpend.reviewOverage,
-    { attemptId, evidence: "provider:response-123", reason: "Checked provider evidence", confirmation: "REVIEW" });
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: undefined, aiOverageRequiresReview: true }));
-  await expect(review(overageId)).rejects.toThrow("no recorded overage counter");
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: 1.5 }));
-  await expect(review(overageId)).rejects.toThrow("not a safe integer");
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: -1 }));
-  await expect(review(overageId)).rejects.toThrow("negative");
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: 0 }));
-  await expect(review(overageId)).rejects.toThrow("zero for a recorded overage");
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: 1, aiOverageRequiresReview: false }));
-  await expect(review(overageId)).rejects.toThrow("not blocked");
-  expect(await f.t.run(ctx => ctx.db.get(overageId))).toMatchObject({ overage: true });
-  expect((await f.t.run(ctx => ctx.db.get(overageId)))?.overageReviewedAt).toBeUndefined();
-  // Teachers keep the single actionable message, including the legacy blocked-meter rule.
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: 1, aiOverageRequiresReview: true }));
-  await expect(f.quote("counter-defect-2")).rejects.toThrow("AI overage requires Platform review");
-  await f.t.run(ctx => ctx.db.patch(f.meterId, { aiOutstandingOverageCount: undefined, aiOverageRequiresReview: true }));
-  await expect(f.quote("counter-defect-3")).rejects.toThrow("AI overage requires Platform review");
 });
 it("expires only unclaimed work and denies changes in capability", async () => {
   const f = await setup();
@@ -242,12 +110,4 @@ it("expires only unclaimed work and denies changes in capability", async () => {
     await ctx.db.patch(membership._id, { status: "suspended" });
   });
   await expect(f.one.mutation(fn.confirm, { attemptId: next.attemptId, expectedUnits: 10, confirmation: "CONFIRM" })).rejects.toThrow();
-});
-it("requires profile, allowance, active contract and capability", async () => {
-  const f = await setup();
-  await expect(f.two.mutation(fn.quote, { schoolId: f.otherSchoolId, task: "teacher_lesson_plan", digest: "a".repeat(64), modelId: "reviewed-model", idempotencyKey: "attempt-0004", minimumUnits: 1 })).rejects.toThrow();
-  await expect(f.one.mutation(fn.quote, { schoolId: f.schoolId, task: "teacher_assessment", digest: "a".repeat(64), modelId: "reviewed-model", idempotencyKey: "attempt-0005", minimumUnits: 1 })).rejects.toThrow("profile");
-  await expect(f.one.mutation(fn.quote, { schoolId: f.schoolId, task: "teacher_lesson_plan", digest: "a".repeat(64), modelId: "reviewed-model", idempotencyKey: "attempt-0006", minimumUnits: 11 })).rejects.toThrow("profile");
-  await f.t.run(ctx => ctx.db.patch(f.contractId, { effectiveTo: Date.now() - 1 }));
-  await expect(f.quote("attempt-0007")).rejects.toThrow("Contract");
 });

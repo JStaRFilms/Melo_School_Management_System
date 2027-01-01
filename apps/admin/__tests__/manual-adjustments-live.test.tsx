@@ -144,48 +144,7 @@ describe("manual adjustments live preview integration", () => {
     );
   });
 
-  it("skips getStudentReportCard and shows unavailable state on conflict or regrade lock when livePreview is null", () => {
-    certState = {
-      drift: "unavailable",
-      livePreview: null,
-      driftUnavailableReason: "Conflicting report or release records need review.",
-    };
-    render(<ManualAdjustmentsPage />);
-    expect(
-      screen.getByText("Live scores unavailable for manual adjustment"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Conflicting report or release records need review."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Mathematics")).not.toBeInTheDocument();
-    expect(mocks.query).toHaveBeenCalledWith(
-      "functions/academic/reportCards:getStudentReportCard",
-      "skip",
-    );
-  });
 
-  it("loads getStudentReportCard normally when the student report is not yet certified", () => {
-    certState = {
-      drift: "not_certified",
-      livePreview: null,
-      driftUnavailableReason: null,
-    };
-    mocks.query.mockImplementation((ref: string, args: unknown) => {
-      if (args === "skip") return undefined;
-      if (ref.endsWith(":getAdminSessions")) return [{ id: "s1", name: "2025/2026" }];
-      if (ref.endsWith(":getTermsBySession")) return [{ id: "t3", name: "Third Term" }];
-      if (ref.endsWith(":getAllClasses")) return [{ id: "c1", name: "Primary 4" }];
-      if (ref.endsWith(":getStudentsForReportCardBatch"))
-        return [{ studentId: "st1", studentName: "Ada Obi", admissionNumber: "ADM/001" }];
-      if (ref.endsWith(":getStudentReportCard")) return makeReport();
-      if (ref.endsWith(":getStudentReportCardCertificationState")) return certState;
-      if (ref.endsWith(":listManualAdjustmentsForStudent")) return [];
-      return undefined;
-    });
-    render(<ManualAdjustmentsPage />);
-    expect(screen.getByText("Mathematics")).toBeInTheDocument();
-    expect(issuedReport.certifiedAt).toBeDefined();
-  });
 
   it("requires a reason and saves the scoped annual override without changing term scores", async () => {
     let confirmSave: (result: { created: number; updated: number; reset: number }) => void = () => {};

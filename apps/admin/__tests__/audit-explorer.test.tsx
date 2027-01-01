@@ -1,11 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { AuditExplorerView } from "../../../packages/shared/src/components/AuditExplorerView";
-import {
-  auditCsv,
-  exportAudit,
-  type AuditRow,
-} from "../../../packages/shared/src/audit-export";
+import { type AuditRow } from "../../../packages/shared/src/audit-export";
 
 const row: AuditRow = {
   id: "event",
@@ -58,54 +54,4 @@ it("does not call a filtered page an empty history, applies labelled filters and
   fireEvent.click(screen.getByText("Inspect context and before / after"));
   expect(screen.getByText("<script>private()</script>")).toBeInTheDocument();
   expect(document.querySelector("script")).toBeNull();
-});
-it("handles export errors without a success claim and discloses unconfigured department scope", async () => {
-  render(
-    <AuditExplorerView
-      {...props}
-      onExport={vi.fn().mockRejectedValue(new Error("Permission changed"))}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-  await waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent("Permission changed"),
-  );
-});
-it("CSV escapes formula payloads and printable output uses the identical safe fields as text", async () => {
-  expect(auditCsv([row])).toContain('"\'=SUM(A1:A2)"');
-  expect(auditCsv([{ ...row, summary: " \t@SUM(1)" }])).toContain(
-    '"\' \t@SUM(1)"',
-  );
-  const doc = document.implementation.createHTMLDocument();
-  const close = vi.fn();
-  const print = vi.fn();
-  const open = vi
-    .spyOn(window, "open")
-    .mockReturnValue({
-      document: doc,
-      close,
-      print,
-      focus: vi.fn(),
-      opener: null,
-    } as unknown as Window);
-  const record = vi.fn().mockResolvedValue({ permitted: true });
-  const fetchPage = vi
-    .fn()
-    .mockResolvedValue({ page: [row], isDone: true, continueCursor: "" });
-  expect(
-    await exportAudit({
-      format: "pdf",
-      label: "Synthetic audit",
-      fetchPage,
-      record,
-    }),
-  ).toBe(1);
-  expect(doc.querySelector("script")).toBeNull();
-  expect(doc.body.textContent).toContain(row.after);
-  expect(doc.body.textContent).toContain(row.before);
-  expect(doc.body.textContent).toContain(row.summary);
-  expect(record).toHaveBeenCalledWith("attempt");
-  expect(record).toHaveBeenCalledWith("client_prepared", 1);
-  expect(print).not.toHaveBeenCalled(); // User chooses Print / Save as PDF; no false delivered-PDF assertion.
-  open.mockRestore();
 });

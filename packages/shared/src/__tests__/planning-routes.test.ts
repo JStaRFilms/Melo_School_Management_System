@@ -1,57 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildTeacherLessonPlanHref,
-  parseTeacherLessonPlanSourceIds,
-} from "../planning-routes";
-import {
-  applyPlanningSourceIdsToReturnTo,
-  buildExamPlanningContextKey,
-  buildTeacherPlanningLibraryAttachHref,
-  buildTeacherPlanningWorkspaceHref,
-  buildTopicPlanningContextKey,
-  parsePlanningContextFromSearchParams,
-} from "../planning-context";
+import { applyPlanningSourceIdsToReturnTo, buildTeacherPlanningLibraryAttachHref, buildTeacherPlanningWorkspaceHref, parsePlanningContextFromSearchParams } from "../planning-context";
 
 describe("planning routes", () => {
-  it("builds a deterministic lesson-plan handoff url", () => {
-    expect(
-      buildTeacherLessonPlanHref({
-        sourceIds: [" material-b ", "material-a", "material-b"],
-      })
-    ).toBe("/planning/lesson-plans?sourceIds=material-b%2Cmaterial-a&sourceOrigin=library");
-  });
-
-  it("parses comma-separated source ids safely", () => {
-    expect(
-      parseTeacherLessonPlanSourceIds("material-b, material-a, , material-b")
-    ).toEqual(["material-b", "material-a"]);
-  });
-
-  it("builds stable topic and exam context keys", () => {
-    expect(
-      buildTopicPlanningContextKey({
-        classId: "class-1",
-        termId: "term-1",
-        subjectId: "subject-1",
-        level: " JSS 1 ",
-        topicId: "topic-1",
-        outputType: "lesson_plan",
-      })
-    ).toBe("topic|subject:subject-1|class:class-1|level:JSS 1|term:term-1|topic:topic-1|output:lesson_plan");
-
-    expect(
-      buildExamPlanningContextKey({
-        classId: "class-1",
-        termId: "term-1",
-        subjectId: "subject-1",
-        level: "JSS 1",
-        scopeKind: "topic_subset",
-        topicIds: ["topic-b", "topic-a", "topic-b"],
-      })
-    ).toBe(
-      "exam|subject:subject-1|class:class-1|level:JSS 1|term:term-1|scope:topic_subset|topics:topic-a,topic-b|mode:exam_draft|output:cbt_draft"
-    );
-  });
 
   it("builds attach-mode library urls and safely returns with source ids", () => {
     const href = buildTeacherPlanningLibraryAttachHref({

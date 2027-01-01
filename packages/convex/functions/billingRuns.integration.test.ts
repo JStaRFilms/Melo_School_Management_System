@@ -15,6 +15,7 @@ const runs = api.functions.billingRuns;
 const limit = { bytesRead: 8 * 1024 * 1024, bytesWritten: 8 * 1024 * 1024,
   documentsRead: 2200, databaseQueries: 2200, documentsWritten: 2000, functionsScheduled: 0 };
 const dates = { createdAt: 1, updatedAt: 1 };
+
 const identity = (subject: string) => ({ subject, tokenIdentifier: `https://auth.school.test|${subject}` });
 
 async function fixture(sizes: number[] = [2, 2], withBank = true) {
@@ -36,8 +37,10 @@ async function fixture(sizes: number[] = [2, 2], withBank = true) {
         displayTitle: "Bursar", status: "active", isDefaultBranch: true, permissionsManagedAt: 1, joinedAt: 1, updatedAt: 1 });
       await ctx.db.insert("membershipDirectGrants", { membershipId, capability: "finance.invoices.issue", grantedAt: 1 });
     }
-    const period = { startDate: Date.UTC(2026, 8, 1), endDate: Date.UTC(2026, 11, 31), isActive: true, ...dates };
-    const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2026/27", ...period });
+    const now = Date.now();
+    const day = 86_400_000;
+    const period = { startDate: now - day, endDate: now + 30 * day, isActive: true, ...dates };
+    const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "Billing test session", ...period });
     const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "First Term", ...period });
     const bankId = withBank ? await ctx.db.insert("schoolBankAccounts", { schoolId, bankName: "Example Bank", accountName: "Bill Run School",
       accountNumber: "1234567890", status: "active", currency: "NGN", isDefault: true, ...dates }) : undefined;

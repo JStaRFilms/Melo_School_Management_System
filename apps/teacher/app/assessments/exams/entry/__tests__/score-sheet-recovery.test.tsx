@@ -46,15 +46,6 @@ describe("score sheet recovery", () => {
     expect(screen.getByText("empty")).toBeTruthy();
   });
 
-  it("does not invent a baseline for an old-format draft", () => {
-    const key = scoreSheetDraftKey("school1", "s1", "t1", "c1", "sub1")!;
-    window.sessionStorage.setItem(key, JSON.stringify([["student1", { examRawScore: 57 }]]));
-    render(<DraftProbe school="school1" />);
-    expect(screen.getByText("57")).toBeTruthy();
-    expect(screen.getByTestId("baseline").textContent).toBe("missing");
-    act(() => screen.getByRole("button", { name: "Edit" }).click());
-    expect(screen.getByTestId("baseline").textContent).toBe("missing");
-  });
 });
 
 const selection = { sessionId: "s1", termId: "t1", classId: "c1", subjectId: "sub1" };

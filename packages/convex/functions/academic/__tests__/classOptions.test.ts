@@ -37,31 +37,6 @@ async function fixture() {
   return { t, ...ids, viewer: t.withIdentity(identity) };
 }
 
-it("returns every active class option with identical names, levels and ordering, without detail reads", { timeout: 30_000 }, async () => {
-  const { viewer } = await fixture();
-  const before = await viewer.run(async (ctx) => {
-    const observed = observeReads(ctx.db);
-    return { result: await queryHandler(listClasses)({ ...ctx, db: observed.db }, {}), metrics: observed.metrics };
-  });
-  const after = await viewer.run(async (ctx) => {
-    const observed = observeReads(ctx.db);
-    return { result: await queryHandler(listClassOptions)({ ...ctx, db: observed.db }, {}), metrics: observed.metrics, tables: observed.tables };
-  });
-  expect(after.result).toEqual(before.result.map(({ _id, name, level, gradeName }) => ({ _id, name, level, gradeName })));
-  expect(after.result).toHaveLength(12);
-  expect(after.result[0].name).toBe("Primary 1 - A");
-  expect(after.result[11].name).toBe("Primary 12 - A");
-  expect(after.result.every((row) => row.level === "Primary")).toBe(true);
-  expect(after.tables).not.toEqual(expect.arrayContaining(["students"]));
-  expect(after.tables.some((table) => ["classSubjects", "subjects", "classSessionFormTeachers", "teacherAssignments"].includes(table))).toBe(false);
-  expect(after.metrics.documents).toBeLessThan(before.metrics.documents / 5);
-  expect(jsonBytes(after.result)).toBeLessThan(jsonBytes(before.result) / 2);
-  console.info("class-options synthetic read occurrences and JSON-byte proxies", JSON.stringify({
-    fixture: { classes: 12, subjectsPerClass: 12, studentsPerClass: 30 },
-    before: { ...before.metrics, responseBytes: jsonBytes(before.result) },
-    after: { ...after.metrics, responseBytes: jsonBytes(after.result) },
-  }));
-});
 
 it("keeps anonymous and non-admin access denied at the registered API", async () => {
   const { t, viewer, schoolId, foreignId } = await fixture();

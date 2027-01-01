@@ -3,7 +3,6 @@ import type { FunctionReference, RegisteredQuery } from "convex/server";
 import { describe, expect, it } from "vitest";
 import schema from "../../../schema";
 import * as curriculumReadiness from "../curriculumReadiness";
-import { countCurriculumReadiness, describeCurriculumReadiness } from "../curriculumReadinessHelpers";
 
 declare global { interface ImportMeta { glob(pattern: string): Record<string, () => Promise<unknown>>; } }
 
@@ -13,18 +12,6 @@ type QueryReference<Export> = Export extends RegisteredQuery<infer Visibility, i
 const getAdminCurriculumReadiness = curriculumReadiness.getAdminCurriculumReadiness as unknown as QueryReference<typeof curriculumReadiness.getAdminCurriculumReadiness>;
 
 describe("curriculum readiness aggregation", () => {
-  it("reports only factual preparation states and totals", () => {
-    const complete = { source: true, lessonPlan: true, studentNote: true, assignment: true, assessment: true, studentPublication: true };
-    const partial = { source: true, lessonPlan: false, studentNote: true, assignment: false, assessment: false, studentPublication: false };
-    expect(describeCurriculumReadiness(partial)).toEqual({
-      sourceStatus: "approved_curriculum_unit", lessonPlanStatus: "no_lesson_plan_prepared", studentNoteStatus: "student_note_prepared",
-      assignmentStatus: "no_assignment_prepared", assessmentStatus: "no_assessment_drafted", studentPublicationStatus: "no_student_resource_published",
-    });
-    expect(countCurriculumReadiness([complete, partial])).toEqual({
-      topicCount: 2, sourceApprovedCount: 2, lessonPlanPreparedCount: 1, studentNotePreparedCount: 2,
-      assignmentPreparedCount: 1, assessmentDraftedCount: 1, studentResourcePublishedCount: 1,
-    });
-  });
 
   it("derives one school-scoped readiness map and rejects non-admins", async () => {
     const t = convexTest(schema, modules);

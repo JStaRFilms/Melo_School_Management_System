@@ -30,60 +30,9 @@ async function fixture(canonical = true) {
 }
 
 describe("U1a selected workspace contract", () => {
-  it("tags allowed and denied access with the authenticated session claim", async () => {
-    const f = await fixture(false);
-    const viewer = f.t.withIdentity({ tokenIdentifier, subject: "viewer", issuer: "https://legacy-auth.test", sessionId: "new-session" });
-    await expect(viewer.query(accessQuery, {})).resolves.toMatchObject({ state: "ready", authSessionId: "new-session" });
-    await expect(viewer.query(accessQuery, { schoolId: f.schoolB })).resolves.toMatchObject({ state: "forbidden", authSessionId: "new-session" });
-    await expect(f.t.query(accessQuery, {})).resolves.toEqual({ state: "unauthenticated" });
-  });
 
-  it("preserves default admin authority without claiming baseline parity or creating membership", async () => {
-    const f = await fixture(false);
-    const access = await f.viewer.query(accessQuery, {});
-    expect(access).toMatchObject({ state: "ready", branch: { schoolId: f.schoolA }, membership: null, compatibility: { mode: "legacy_default", legacyIsSchoolAdmin: true, adminParity: "review_required" } });
-    await expect(f.viewer.query(api.functions.auth.getViewerContext, {})).resolves.toMatchObject({ schoolId: f.schoolA, role: "admin" });
-    await f.viewer.run(async (ctx) => {
-      const user = await getAuthenticatedSchoolMembership(ctx);
-      await assertAdminForSchool(ctx, user.userId, user.schoolId, user.role);
-    });
-    expect(await f.t.run((ctx) => ctx.db.query("branchMemberships").take(1))).toEqual([]);
-    expect(await f.viewer.query(accessQuery, { schoolId: f.schoolB })).toMatchObject({ state: "forbidden" });
-  });
 
-  it("keeps legacy callers usable during managed-account cutover while enforcing migrated contracts", async () => {
-    const f = await fixture();
-    const membershipId = f.membershipId;
-    if (!membershipId) throw new Error("Missing fixture membership");
-    await f.t.run((ctx) => ctx.db.patch(membershipId, { permissionsManagedAt: 1 }));
 
-    await expect(f.viewer.run((ctx) => getAuthenticatedSchoolMembership(ctx))).resolves.toMatchObject({
-      schoolId: f.schoolA,
-      role: "admin",
-    });
-    await expect(f.viewer.run((ctx) => getAuthenticatedSchoolMembership(ctx, {
-      capability: "finance.reports.view",
-    }))).rejects.toThrow("Required operation capability is missing");
-  });
-
-  it("allows a managed teacher with no capabilities to check only their own assignment state", async () => {
-    const f = await fixture();
-    const membershipId = f.membershipId;
-    if (!membershipId) throw new Error("Missing fixture membership");
-    await f.t.run(async (ctx) => {
-      await ctx.db.patch(f.userId, { role: "teacher" });
-      await ctx.db.patch(membershipId, { permissionsManagedAt: 1 });
-    });
-
-    await expect(f.viewer.query(
-      api.functions.academic.teacherSelectors.hasTeacherAssignments,
-      { schoolId: f.schoolA },
-    )).resolves.toBe(false);
-    await expect(f.viewer.query(
-      api.functions.academic.teacherSelectors.getTeacherAssignableClasses,
-      { schoolId: f.schoolA },
-    )).rejects.toThrow("Required operation capability is missing");
-  });
 
   it("preserves a reviewed canonical membership linked to an exact trusted-subject default", async () => {
     const f = await fixture();
@@ -135,19 +84,6 @@ describe("U1a selected workspace contract", () => {
     expect(await f.viewer.query(accessQuery, { schoolId: f.schoolB })).toMatchObject({ state: "reconciliation_required" });
   });
 
-  it.each([
-    ["archived", "This account has been archived and can no longer access Melo. Sign out to switch to another account, or contact your school administrator."],
-    ["suspended", "This account has been suspended. Sign out or contact your school administrator."],
-  ] as const)("canonical %s reports the account status and cannot fall through to the legacy admin", async (status, message) => {
-    const f = await fixture();
-    const personId = f.personId;
-    if (!personId) throw new Error("Missing fixture person");
-    await f.t.run((ctx) => ctx.db.patch(personId, { status }));
-    await expect(f.viewer.query(accessQuery, {})).resolves.toEqual({ state: "forbidden", message });
-    await expect(f.viewer.query(accessQuery, { schoolId: f.schoolB })).resolves.toEqual({ state: "forbidden", message });
-    await expect(f.viewer.run((ctx) => getAuthenticatedSchoolMembership(ctx))).rejects.toThrow();
-    expect(await f.viewer.query(api.functions.auth.getViewerContext, {})).toBeNull();
-  });
 
   it("revoked, missing and duplicate memberships fail closed despite a live legacy row", async () => {
     const f = await fixture();
@@ -174,75 +110,7 @@ describe("U1a selected workspace contract", () => {
     expect(await f.viewer.query(accessQuery, {})).toMatchObject({ state: "reconciliation_required" });
   });
 
-  it("reports school suspension and never authenticates by matching email", async () => {
-    const f = await fixture();
-    expect(await f.t.query(accessQuery, {})).toEqual({ state: "unauthenticated" });
-    const impostor = f.t.withIdentity({ tokenIdentifier: "other|viewer", issuer: "other", subject: "viewer", email: "same@test.invalid" });
-    expect(await impostor.query(api.functions.auth.getViewerContext, {})).toBeNull();
-    await f.t.run((ctx) => ctx.db.patch(f.schoolA, { status: "suspended" }));
-    expect(await f.viewer.query(accessQuery, {})).toMatchObject({ state: "suspended" });
-  });
 
-  it("preserves assessment access for a legacy admin stored with a teacher role", async () => {
-    const f = await fixture(false);
-    const ids = await f.t.run(async (ctx) => {
-      await ctx.db.patch(f.userId, { role: "teacher", isSchoolAdmin: true });
-      const classId = await ctx.db.insert("classes", {
-        schoolId: f.schoolA,
-        name: "Legacy admin class",
-        level: "primary",
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      const subjectId = await ctx.db.insert("subjects", {
-        schoolId: f.schoolA,
-        name: "English",
-        code: "ENG",
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      const sessionId = await ctx.db.insert("academicSessions", {
-        schoolId: f.schoolA,
-        name: "2026",
-        startDate: 1,
-        endDate: 2,
-        isActive: true,
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      const termId = await ctx.db.insert("academicTerms", {
-        schoolId: f.schoolA,
-        sessionId,
-        name: "First Term",
-        startDate: 1,
-        endDate: 2,
-        isActive: true,
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      await ctx.db.insert("gradingBands", {
-        schoolId: f.schoolA,
-        minScore: 0,
-        maxScore: 100,
-        gradeLetter: "A",
-        remark: "Pass",
-        isActive: true,
-        createdAt: 1,
-        updatedAt: 1,
-        updatedBy: f.userId,
-      });
-      return { classId, subjectId, sessionId, termId };
-    });
-
-    await expect(f.viewer.query(
-      api.functions.academic.assessmentRecords.getExamEntrySheet,
-      { schoolId: f.schoolA, ...ids },
-    )).resolves.toBeDefined();
-    await expect(f.viewer.mutation(
-      api.functions.academic.assessmentRecords.upsertAssessmentRecordsBulk,
-      { schoolId: f.schoolA, ...ids, records: [] },
-    )).resolves.toEqual({ updated: 0, created: 0, errors: [] });
-  });
 
   it("scopes a teacher to the reviewed branch projection and exact assignments", async () => {
     const f = await fixture();

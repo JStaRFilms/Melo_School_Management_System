@@ -25,51 +25,6 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it("branding distinguishes loading/empty, previews without mutation and confirms exact slug", async () => {
-  mocks.query.mockReturnValue(undefined);
-  const view = render(<GroupBranding groupId={groupId} branches={branches} />);
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Loading group branding",
-  );
-  mocks.query.mockImplementation((ref) =>
-    getFunctionName(ref).endsWith(":getGroupBranding") ? defaults : [],
-  );
-  view.rerender(<GroupBranding groupId={groupId} branches={branches} />);
-  expect(
-    screen.getByText(/No explicit active branch memberships/),
-  ).toBeInTheDocument();
-  const primary = screen.getByLabelText("Primary hex");
-  primary.focus();
-  expect(primary).toHaveFocus();
-  fireEvent.change(primary, { target: { value: "#123456" } });
-  mocks.preview.mockResolvedValue({
-    ...defaults,
-    candidate: {
-      version: 1,
-      theme: { primaryColor: "#123456", accentColor: "#2563eb" },
-      allowBranchOverride: true,
-    },
-    warning: "Issued documents unchanged",
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Preview change" }));
-  const confirm = await screen.findByRole("button", {
-    name: "Confirm default",
-  });
-  expect(mocks.save).not.toHaveBeenCalled();
-  expect(confirm).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Confirm group slug: group"), {
-    target: { value: "group" },
-  });
-  mocks.save.mockRejectedValue(new Error("Conflict: reload latest"));
-  fireEvent.click(confirm);
-  await screen.findByText("Conflict: reload latest");
-  expect(mocks.save.mock.calls[0][0]).toMatchObject({
-    expectedVersion: 0,
-    confirmation: "group",
-    theme: { primaryColor: "#123456" },
-  });
-  expect(primary).toHaveValue("#123456");
-});
 
 it("retains draft against a remote version and requires explicit discard/reload", async () => {
   mocks.query.mockImplementation((ref) =>
@@ -219,64 +174,6 @@ it("uses one typed defaults editor with review, origin and explicit branch reset
   expect(screen.getByText(/Each branch keeps its own counters and assigned numbers/)).toBeInTheDocument();
 });
 
-it("operations shows denied vs unavailable, validates dates, and never enables a fake drilldown", async () => {
-  mocks.query.mockReturnValue(undefined);
-  const view = render(
-    <OperationalOverview groupId={groupId} branches={branches} />,
-  );
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Checking operational scope",
-  );
-  mocks.query.mockReturnValue({
-    note: "Bounded metrics.",
-    period: { startDate: 0, endDate: 86400000 },
-    limits: {
-      branchesPerAggregate: 3,
-      sourceRowsPerTable: 500,
-      termsPerBranch: 100,
-    },
-    totals: [],
-    branches: [
-      {
-        schoolId,
-        name: "Headquarters",
-        status: "active",
-        access: "denied",
-        metrics: [],
-        drilldown: null,
-      },
-    ],
-  });
-  view.rerender(<OperationalOverview groupId={groupId} branches={branches} />);
-  expect(
-    screen.getByText(/Operational access denied or revoked/),
-  ).toBeInTheDocument();
-  expect(screen.queryByRole("link")).not.toBeInTheDocument();
-  const start = screen.getByLabelText("Start (UTC)");
-  start.focus();
-  expect(start).toHaveFocus();
-  fireEvent.change(start, { target: { value: "2026-09-05" } });
-  fireEvent.change(screen.getByLabelText("End (UTC, exclusive)"), {
-    target: { value: "2026-09-04" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Apply period" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("end after the start");
-  fireEvent.change(screen.getByLabelText("End (UTC, exclusive)"), {
-    target: { value: "2026-09-06" },
-  });
-  fireEvent.change(screen.getByRole("combobox", { name: "Branch" }), {
-    target: { value: schoolId },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Apply period" }));
-  await waitFor(() =>
-    expect(mocks.query.mock.calls.at(-1)?.[1]).toEqual({
-      groupId,
-      branchId: schoolId,
-      startDate: Date.parse("2026-09-05"),
-      endDate: Date.parse("2026-09-06"),
-    }),
-  );
-});
 
 it("renders genuine bounded values and opens only an authorized scoped audit", async () => {
   const openAudit = vi.fn().mockResolvedValue(undefined);

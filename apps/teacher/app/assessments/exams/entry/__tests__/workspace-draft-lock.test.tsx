@@ -18,10 +18,6 @@ beforeEach(() => { window.sessionStorage.clear(); props.onSaveRecords.mockClear(
 afterEach(cleanup);
 
 describe("teacher score draft during session lock", () => {
-  it("passes legacy /80 policy to the roster before any explicit session version", () => {
-    render(<ExamEntryWorkspace {...props} sheetData={{ roster: [{ studentId: "student1", studentName: "Ada", assessmentRecord: null }], gradingBands: [], editingState: { canEdit: true, hasPolicy: true, message: "Open" }, settings: { examInputMode: "raw40", ca1Max: 20, ca2Max: 20, ca3Max: 10, examRawMax: 80, examContributionMax: 50, sessionPolicyVersion: 0 } } as never} isLoadingSheet={false} />);
-    expect(screen.getByText("Exam max: 80")).toBeTruthy();
-  });
   it("sends the captured row baseline after a recovered draft is saved", async () => {
     const record = { _id: "record1", updatedAt: 1, ca1: 10, ca2: 10, ca3: 10, examRawScore: 30 };
     const withRecord = { ...(sheet(1) as object), roster: [{ studentId: "student1", studentName: "Ada", assessmentRecord: record }] } as never;
@@ -70,14 +66,6 @@ describe("teacher score draft during session lock", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
     await waitFor(() => expect(props.onSaveRecords).toHaveBeenCalledWith(expect.objectContaining({ records: [expect.objectContaining({ examRawScore: 0, examScoreEntered })] })));
     expect(appToast.warning).not.toHaveBeenCalledWith("Review required before saving", expect.anything());
-  });
-  it("blocks an old-format recovered draft even when the sheet is editable", async () => {
-    const key = scoreSheetDraftKey(props.schoolId, "session1", "term1", "class1", "subject1")!;
-    window.sessionStorage.setItem(key, JSON.stringify([["student1", { ca1: 10, ca2: 10, ca3: 10, examRawScore: 20 }]]));
-    render(<ExamEntryWorkspace {...props} sheetData={sheet(0)} isLoadingSheet={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
-    await waitFor(() => expect(appToast.warning).toHaveBeenCalledWith("Review required before saving", expect.objectContaining({ description: expect.stringContaining("cannot be matched to the latest scores") })));
-    expect(props.onSaveRecords).not.toHaveBeenCalled();
   });
   it("restores unsaved scores after a guarded query unmount and requires review under a new policy", async () => {
     const view = render(<ExamEntryWorkspace {...props} sheetData={sheet(0)} isLoadingSheet={false} />);

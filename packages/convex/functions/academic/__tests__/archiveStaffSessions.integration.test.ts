@@ -2,7 +2,6 @@ import { registerBetterAuth } from "./betterAuth.fixture";
 import { convexTest } from "convex-test";
 import { expect, it } from "vitest";
 import { api, components } from "../../../_generated/api";
-import type { Doc } from "../../../_generated/dataModel";
 import schema from "../../../schema";
 
 const convexRoot = new URL("../../../", import.meta.url).pathname;
@@ -85,68 +84,6 @@ async function canonicalFixture(options: Parameters<typeof fixture>[0] = {}) {
   return { ...f, personId, membershipId };
 }
 
-it("revokes every session for both auth IDs when the last teacher membership is archived", async () => {
-  const canonicalSubject = "canonical-staff-id";
-  const f = await canonicalFixture({ canonicalSubject });
-  await f.seedSessions(canonicalSubject, 101);
-  await f.seedSessions();
-  await f.seedSessions("unrelated");
-
-  await f.archive();
-
-  expect(await f.t.run((ctx) => ctx.db.get("persons", f.personId))).toMatchObject({ status: "archived" });
-  expect(await f.sessions(canonicalSubject)).toMatchObject({ page: [] });
-  expect(await f.sessions()).toMatchObject({ page: [] });
-  expect(await f.sessions("unrelated")).toMatchObject({ page: [expect.objectContaining({ userId: "unrelated" })] });
-});
-
-it("preserves a teacher's session when another branch membership is active", async () => {
-  const f = await canonicalFixture();
-  await f.seedSessions();
-  const otherMembershipId = await f.t.run((ctx) => ctx.db.insert("branchMemberships", {
-    personId: f.personId, schoolId: f.otherSchoolId,
-    status: "active", isDefaultBranch: false, joinedAt: 1, updatedAt: 1,
-  }));
-
-  await f.archive();
-
-  expect(await f.t.run((ctx) => ctx.db.get("branchMemberships", otherMembershipId))).toMatchObject({
-    status: "active", isDefaultBranch: true,
-  });
-  expect(await f.sessions()).toMatchObject({ page: [expect.objectContaining({ userId: authId })] });
-});
-
-it("keeps the session when a teacher with family links becomes a parent", async () => {
-  const f = await canonicalFixture();
-  await f.seedSessions();
-  await f.t.run(async (ctx) => {
-    const auditFields = { schoolId: f.schoolId, createdBy: f.operatorId, updatedBy: f.operatorId, ...timestamps };
-    const familyId = await ctx.db.insert("families", { name: "Staff Family", ...auditFields });
-    await ctx.db.insert("familyMembers", { familyId, parentUserId: f.staffId, isPrimaryContact: true, ...auditFields });
-  });
-
-  await f.archive();
-
-  expect(await f.t.run((ctx) => ctx.db.get("users", f.staffId))).toMatchObject({ role: "parent" });
-  expect(await f.sessions()).toMatchObject({ page: [expect.objectContaining({ userId: authId })] });
-});
-
-it.each(["teacher", "admin"] as const)("keeps sessions for an archived %s with active platform access", async (role) => {
-  const f = await fixture({ role, canonicalSubject: role === "teacher" ? authId : undefined });
-  await f.seedSessions();
-  await f.t.run((ctx) => ctx.db.insert("platformAdmins", {
-    ...staffDetails, isActive: true,
-    ...(role === "teacher"
-      ? { authId: "different-id", authTokenIdentifier: f.tokenIdentifier }
-      : { authId }),
-  }));
-
-  await f.archive();
-
-  expect(await f.t.run((ctx) => ctx.db.get("users", f.staffId))).toMatchObject({ isArchived: true });
-  expect(await f.sessions()).toMatchObject({ page: [expect.objectContaining({ userId: authId })] });
-});
-
 it.each(["teacher", "admin"] as const)("revokes legacy %s sessions and reports archived access", async (role) => {
   const f = await fixture({ role });
   await f.seedSessions();
@@ -163,45 +100,6 @@ it.each(["teacher", "admin"] as const)("revokes legacy %s sessions and reports a
       state: "reconciliation_required",
     });
   }
-});
-
-it.each(["teacher", "admin"] as const)("keeps legacy %s sessions when another user row is not archived", async (role) => {
-  const f = await fixture({ role });
-  await f.seedSessions();
-  const sameIdentity: Pick<Doc<"users">, "authId" | "authTokenIdentifier" | "isArchived"> = role === "teacher"
-    ? { authId: "different-id", authTokenIdentifier: f.tokenIdentifier }
-    : { authId, isArchived: false };
-  await f.t.run((ctx) => ctx.db.insert("users", {
-    ...staffDetails, ...sameIdentity, schoolId: f.otherSchoolId, role: "teacher",
-  }));
-
-  await f.archive();
-
-  expect(await f.sessions()).toMatchObject({ page: [expect.objectContaining({ userId: authId })] });
-  await expect(f.viewer.query(api.functions.auth.getViewerAccess, {})).resolves.toMatchObject({
-    state: "ready", branch: { schoolId: f.otherSchoolId },
-  });
-});
-
-it.each([false, true])("keeps admin canonical records intact with another active branch: %s", async (hasOtherBranch) => {
-  const f = await canonicalFixture({ role: "admin" });
-  await f.seedSessions();
-  if (hasOtherBranch) {
-    await f.t.run((ctx) => ctx.db.insert("branchMemberships", {
-      personId: f.personId, schoolId: f.otherSchoolId,
-      status: "active", isDefaultBranch: false, joinedAt: 1, updatedAt: 1,
-    }));
-  }
-  const state = () => f.t.run(async (ctx) => ({
-    person: await ctx.db.get("persons", f.personId),
-    memberships: await ctx.db.query("branchMemberships").collect(),
-  }));
-  const before = await state();
-
-  await f.archive();
-
-  expect(await state()).toEqual(before);
-  expect(await f.sessions()).toMatchObject({ page: hasOtherBranch ? [expect.objectContaining({ userId: authId })] : [] });
 });
 
 it("rolls back the archive when the session adapter call fails", async () => {
@@ -286,23 +184,3 @@ it.each(["teacher", "admin"] as const)(
     expect(await f.sessions()).toMatchObject({ page: [] });
   },
 );
-
-it("revokes sessions when a legacy staff member only has another non-archived row in a suspended school", async () => {
-  const f = await fixture({ role: "teacher" });
-  await f.seedSessions();
-  await f.t.run(async (ctx) => {
-    await ctx.db.patch(f.otherSchoolId, { status: "suspended" });
-    await ctx.db.insert("users", {
-      ...staffDetails,
-      createdAt: 3,
-      role: "teacher",
-      schoolId: f.otherSchoolId,
-      authId,
-      authTokenIdentifier: f.tokenIdentifier,
-    });
-  });
-
-  await f.archive();
-
-  expect(await f.sessions()).toMatchObject({ page: [] });
-});

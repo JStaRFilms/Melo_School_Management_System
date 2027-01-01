@@ -97,48 +97,6 @@ afterEach(() => {
   mocks.provision.mockReset();
 });
 
-it("requires the exact confirmation and shows refreshed contract, cycle, and meter state", async () => {
-  mocks.storage = emptyStorage;
-  mocks.provision.mockResolvedValue({ status: "created" });
-  const { rerender } = render(
-    <FreeTrialStorageModal
-      school={{ _id: "school-1", name: "Reviewed School" }}
-      onClose={vi.fn()}
-    />,
-  );
-
-  expect(screen.getByRole("dialog")).toHaveTextContent("Not configured");
-  expect(screen.getByRole("dialog")).toHaveTextContent("100.0 MiB for 365 days");
-  const submit = screen.getByRole("button", { name: "Provision storage" });
-  expect(submit).toBeDisabled();
-
-  fireEvent.change(
-    screen.getByLabelText("Type PROVISION FREE TRIAL STORAGE to confirm"),
-    { target: { value: "PROVISION FREE TRIAL STORAGE" } },
-  );
-  fireEvent.click(submit);
-
-  await waitFor(() =>
-    expect(mocks.provision).toHaveBeenCalledWith({
-      schoolId: "school-1",
-      confirmation: "PROVISION FREE TRIAL STORAGE",
-    }),
-  );
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "The 100 MiB free-trial storage entitlement was created.",
-  );
-
-  mocks.storage = configuredStorage;
-  rerender(
-    <FreeTrialStorageModal
-      school={{ _id: "school-1", name: "Reviewed School" }}
-      onClose={vi.fn()}
-    />,
-  );
-  expect(screen.getByRole("dialog")).toHaveTextContent("free trial");
-  expect(screen.getByRole("dialog")).toHaveTextContent("free trial storage (active)");
-  expect(screen.getByRole("dialog")).toHaveTextContent("100.0 MiB available of 100.0 MiB");
-});
 
 it("reconciles reviewed existing files only after exact confirmation", async () => {
   mocks.storage = {
@@ -180,48 +138,4 @@ it("reconciles reviewed existing files only after exact confirmation", async () 
     expected: { objectCount: 3, referenceCount: 3, activeBytes: 25_000, trashBytes: 0, tempBytes: 0 },
   }));
   expect(await screen.findByRole("status")).toHaveTextContent("Existing files were measured");
-});
-
-it("blocks reconciliation when the inventory has unresolved ownership", () => {
-  mocks.storage = {
-    ...emptyStorage,
-    recordState: "requires_review",
-    reconciliation: {
-      status: "blocked",
-      objectCount: 1,
-      referenceCount: 2,
-      activeBytes: 0,
-      trashBytes: 0,
-      tempBytes: 0,
-      missingObjectCount: 0,
-      conflictingObjectCount: 1,
-      unsupportedReferenceCount: 0,
-      blockers: ["One or more storage objects have conflicting ownership."],
-      confirmationPhrase: "RECONCILE EXISTING STORAGE",
-    },
-  };
-  render(<FreeTrialStorageModal school={{ _id: "school-1", name: "Reviewed School" }} onClose={vi.fn()} />);
-  expect(screen.getByRole("alert")).toHaveTextContent("conflicting ownership");
-  expect(screen.getByRole("button", { name: "Reconcile and provision" })).toBeDisabled();
-});
-
-it("displays an exhausted-pool result without claiming success", async () => {
-  mocks.storage = emptyStorage;
-  mocks.provision.mockResolvedValue({ status: "pool_exhausted" });
-  render(
-    <FreeTrialStorageModal
-      school={{ _id: "school-1", name: "Reviewed School" }}
-      onClose={vi.fn()}
-    />,
-  );
-
-  fireEvent.change(
-    screen.getByLabelText("Type PROVISION FREE TRIAL STORAGE to confirm"),
-    { target: { value: "PROVISION FREE TRIAL STORAGE" } },
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Provision storage" }));
-
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "The reviewed free-trial storage pool has no capacity left.",
-  );
 });

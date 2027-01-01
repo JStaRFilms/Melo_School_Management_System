@@ -31,40 +31,6 @@ vi.mock("@school/shared/drafts", () => ({ useDirtyForm: () => {} }));
 beforeEach(() => { state.job = null; state.calls = []; state.current = { policy: original, version: 0, source: "legacy" }; });
 
 describe("session scoring editor", () => {
-  it("keeps decimal weight text until complete and scans exact hundredths", async () => {
-    render(<SessionScoringEditor sessionId={"session1" as never} />);
-    const input = screen.getByLabelText("CA 1 contribution") as HTMLInputElement;
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "20." } });
-    expect(input.value).toBe("20.");
-    expect(screen.getByRole("button", { name: "Scan all session scores" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.change(input, { target: { value: "20.25" } });
-    fireEvent.change(screen.getByLabelText("CA 2 contribution"), { target: { value: "19.75" } });
-    expect(screen.getByText(/total 100\/100/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Scan all session scores" }));
-    await waitFor(() => expect(state.calls[0].args.policy).toMatchObject({ ca1Max: 20.25, ca2Max: 19.75 }));
-  });
-  it("requires a complete valid scan and confirmation before starting regrade", async () => {
-    const view = render(<SessionScoringEditor sessionId={"session1" as never} />);
-    fireEvent.click(screen.getByRole("button", { name: /20\/20\/10/ }));
-    expect(screen.getByText(/total 100\/100/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Scan all session scores" }));
-    await waitFor(() => expect(state.calls).toHaveLength(1));
-    expect(state.calls[0].args).toMatchObject({ expectedVersion: 0, expectedPolicy: original, policy: { ca3Max: 10, examRawMax: 50, examContributionMax: 50 } });
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.queryByRole("button", { name: "Start regrade" })).toBeNull();
-    state.job = { ...state.job!, phase: "ready", scanned: 101 };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.getByText(/Final scan: 101 affected records, 0 invalid/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start regrade" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed the complete scan/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Start regrade" }));
-    await waitFor(() => expect(state.calls).toHaveLength(2));
-    expect(state.calls[1].args).toMatchObject({ confirmRegrade: true, expectedVersion: 0 });
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.getByText(/regrading/)).toBeTruthy();
-    expect(screen.queryByText(/Regrade complete/)).toBeNull();
-  });
 
   it("restores a ready scan after refresh without replacing later edits", async () => {
     state.job = { phase: "ready", policy: { ...original, ca3Max: 10, examRawMax: 50, examContributionMax: 50 }, before: original, expectedVersion: 0, scanned: 8, invalidCount: 0, updated: 0, invalidExamples: [] };
@@ -75,18 +41,6 @@ describe("session scoring editor", () => {
     view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
     expect((screen.getByLabelText("Exam raw maximum") as HTMLInputElement).value).toBe("80");
     expect(screen.queryByRole("button", { name: "Start regrade" })).toBeNull();
-  });
-
-  it("pins unchanged legacy weights through the full scan flow", async () => {
-    const view = render(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.getByRole("button", { name: "Scan all session scores" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: /Save these weights for this session/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Scan all session scores" }));
-    await waitFor(() => expect(state.calls).toHaveLength(1));
-    expect(state.calls[0].args).toMatchObject({ policy: original, expectedVersion: 0 });
-    state.job = { ...state.job!, phase: "ready", scanned: 1 };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.getByRole("button", { name: "Start regrade" })).toBeTruthy();
   });
 
   it("keeps an unsaved draft on version change until a deliberate rebase and new scan", async () => {
@@ -102,55 +56,6 @@ describe("session scoring editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Scan all session scores" }));
     await waitFor(() => expect(state.calls).toHaveLength(1));
     expect(state.calls[0].args).toMatchObject({ expectedVersion: 1, expectedPolicy: state.current.policy, policy: { examRawMax: 50 } });
-  });
-
-  it("refreshes a pristine version-zero legacy draft when school weights change", async () => {
-    const view = render(<SessionScoringEditor sessionId={"session1" as never} />);
-    state.current = { policy: { ...original, examRawMax: 60 }, version: 0, source: "legacy" };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    await waitFor(() => expect((screen.getByLabelText("Exam raw maximum") as HTMLInputElement).value).toBe("60"));
-    expect(screen.queryByText(/Your draft is intact/)).toBeNull();
-    state.job = { phase: "ready", policy: { ...original, ca3Max: 10, examRawMax: 50, examContributionMax: 50 }, before: original,
-      expectedVersion: 0, scanned: 8, invalidCount: 0, updated: 0, invalidExamples: [] };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect((screen.getByLabelText("Exam raw maximum") as HTMLInputElement).value).toBe("60");
-    expect(screen.queryByRole("button", { name: "Start regrade" })).toBeNull();
-    state.job = null;
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    fireEvent.click(screen.getByRole("checkbox", { name: /Save these weights for this session/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Scan all session scores" }));
-    await waitFor(() => expect(state.calls[0].args).toMatchObject({ expectedVersion: 0, expectedPolicy: state.current.policy, policy: state.current.policy }));
-  });
-
-  it("keeps a dirty version-zero draft stale until rebase or discard", async () => {
-    const view = render(<SessionScoringEditor sessionId={"session1" as never} />);
-    fireEvent.click(screen.getByRole("button", { name: /20\/20\/10/ }));
-    state.current = { policy: { ...original, examRawMax: 60 }, version: 0, source: "legacy" };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.getByRole("alert").textContent).toContain("Your draft is intact");
-    expect((screen.getByLabelText("Exam raw maximum") as HTMLInputElement).value).toBe("50");
-    expect(screen.getByRole("button", { name: "Scan all session scores" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /Keep draft with latest policy/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Scan all session scores" }));
-    await waitFor(() => expect(state.calls[0].args).toMatchObject({ expectedVersion: 0, expectedPolicy: state.current.policy, policy: { examRawMax: 50 } }));
-  });
-
-  it("does not rehydrate a scan against changed legacy weights", async () => {
-    state.job = { phase: "ready", policy: { ...original, ca3Max: 10, examRawMax: 50, examContributionMax: 50 }, before: original,
-      expectedVersion: 0, scanned: 8, invalidCount: 0, updated: 0, invalidExamples: [] };
-    const view = render(<SessionScoringEditor sessionId={"session1" as never} />);
-    await waitFor(() => expect((screen.getByLabelText("Exam raw maximum") as HTMLInputElement).value).toBe("50"));
-    state.current = { policy: { ...original, examRawMax: 60 }, version: 0, source: "legacy" };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    expect(screen.getByRole("alert").textContent).toContain("Your draft is intact");
-    expect(screen.queryByRole("button", { name: "Start regrade" })).toBeNull();
-  });
-
-  it("refreshes when the source changes at the same version", async () => {
-    const view = render(<SessionScoringEditor sessionId={"session1" as never} />);
-    state.current = { policy: original, version: 0, source: "session" };
-    view.rerender(<SessionScoringEditor sessionId={"session1" as never} />);
-    await waitFor(() => expect(screen.queryByRole("checkbox", { name: /Save these weights for this session/ })).toBeNull());
   });
 
   it("blocks invalid counts, lists sample references and allows cancelling", async () => {

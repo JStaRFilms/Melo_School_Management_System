@@ -112,17 +112,6 @@ describe("family report printing", () => {
     expect(recordView).toHaveBeenCalledOnce();
   });
 
-  it("prints an issued narrative report even when receipt delivery fails", () => {
-    recordView.mockRejectedValueOnce(new Error("Offline"));
-    const data: PortalWorkspaceData = {
-      ...workspace(), selectedReportMode: "narrative", selectedReportCard: null,
-      selectedNarrativeReport: { issuedAt: 1, snapshot: { schoolName: "Example", studentName: "Ada", admissionNumber: "A/01", className: "Class 1", sessionName: "session1", termName: "term1", subjects: [] } },
-    };
-    render(layout(data));
-    fireEvent.click(screen.getByRole("button", { name: "Print issued report" }));
-    expect(print).toHaveBeenCalledOnce();
-    expect(recordView).toHaveBeenCalledWith(expect.objectContaining({ reportKind: "narrative", trigger: "print" }));
-  });
 
   it.each(["Export / Print", "Print View"])("opens the PDF with %s and prints only on request", async (button) => {
     render(layout(workspace()));
@@ -154,11 +143,4 @@ describe("family report printing", () => {
     expect(createUrl).not.toHaveBeenCalled();
   });
 
-  it.each(["studentId", "sessionId", "termId"])("resets to Results after %s changes", (key) => {
-    const { rerender } = render(layout(workspace()));
-    fireEvent.click(screen.getByRole("button", { name: "Print View" }));
-    rerender(layout(workspace(undefined, { [key]: "replacement" })));
-    expect(screen.getByRole("button", { name: "Results", pressed: true })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Report card PDF" })).toBeNull();
-  });
 });

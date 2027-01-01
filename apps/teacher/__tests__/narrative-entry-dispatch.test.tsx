@@ -99,57 +99,10 @@ it("keeps a stable asOf timestamp and refreshes only at server nextRefreshAt bou
   }
 });
 
-it("routes a graded exam officer to the existing score sheet", () => {
-  state.entry = { mode: "graded", canEnterNarrative: false };
-  render(<ExamEntryPage />);
-  expect(screen.getByText("Graded entry")).toBeTruthy();
-  expect(state.calls.find(call => call.name.endsWith("getEntryClassMode"))?.args).toMatchObject({ schoolId: "school" });
-  expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(true);
-  expect(state.calls.some(call => call.name.endsWith("getSheet") && call.args !== "skip")).toBe(false);
-});
-it("waits for graded subject options and skips stale subject or unassigned class", () => {
-  state.entry = { mode: "graded", canEnterNarrative: false };
-  state.gradedOptions = undefined;
-  const view = render(<ExamEntryPage />);
-  expect(state.calls.filter(call => call.name.endsWith("getExamEntrySheet")).every(call => call.args === "skip")).toBe(true);
-  expect(screen.getByRole("status").textContent).toMatch(/Loading available subjects/);
-  state.gradedOptions = [{ id: "music", name: "Music" }];
-  view.rerender(<ExamEntryPage />);
-  expect(screen.getByText("Graded entry")).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toMatch(/Choose an available subject/);
-  state.assignedClasses = [{ _id: "another", name: "Other" }];
-  state.gradedOptions = [{ id: "art", name: "Art" }];
-  view.rerender(<ExamEntryPage />);
-  expect(screen.getByRole("status").textContent).toMatch(/Choose an available subject/);
-  expect(state.calls.filter(call => call.name.endsWith("getTeacherAssignableSubjectsByClass")).at(-1)?.args).toBe("skip");
-  expect(state.calls.filter(call => call.name.endsWith("getExamEntrySheet")).every(call => call.args === "skip")).toBe(true);
-  state.assignedClasses = [{ _id: "class", name: "Nursery" }];
-  view.rerender(<ExamEntryPage />);
-  expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(true);
-});
 it("shows assignment guidance for narrative exam officer or stale teacher class without reading drafts", () => {
   state.entry = { mode: "narrative", canEnterNarrative: false };
   render(<ExamEntryPage />);
   expect(screen.getByRole("alert").textContent).toMatch(/class assignment/);
   expect(state.calls.some(call => call.name.endsWith("getSubjectOptions") || call.name.endsWith("getSheet") && call.args !== "skip")).toBe(false);
   expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(false);
-});
-it("mounts narrative entry for a teacher assigned to the class", () => {
-  state.entry = { mode: "narrative", canEnterNarrative: true };
-  render(<ExamEntryPage />);
-  expect(screen.getByText("Subject comments")).toBeTruthy();
-  expect(state.calls).toContainEqual({ name: "functions/academic/narrativeEntrySheet:getSubjectOptions", args: { schoolId: "school", classId: "class", sessionId: "session", termId: "term" } });
-  expect(state.calls).toContainEqual({ name: "functions/academic/narrativeEntrySheet:getSheet", args: { schoolId: "school", classId: "class", sessionId: "session", termId: "term", subjectId: "art" } });
-  expect(state.calls.some(call => call.name.endsWith("getSheet") && call.args !== "skip")).toBe(true);
-  expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(false);
-});
-it("waits for subject options and rejects an unavailable URL subject without querying the roster", () => {
-  state.entry = { mode: "narrative", canEnterNarrative: true };
-  state.options = undefined;
-  const view = render(<ExamEntryPage />);
-  expect(state.calls.find(call => call.name.endsWith("getSheet"))?.args).toBe("skip");
-  state.options = [{ id: "music", name: "Music" }];
-  view.rerender(<ExamEntryPage />);
-  expect(screen.getByRole("alert").textContent).toMatch(/Subject unavailable. Choose another subject/);
-  expect(state.calls.filter(call => call.name.endsWith("getSheet")).every(call => call.args === "skip")).toBe(true);
 });

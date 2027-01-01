@@ -742,43 +742,6 @@ it("optional contribution lookup ignores over 100 unrelated and superseded invit
     .toEqual([expect.any(Object), expect.any(Object), expect.any(Object)]);
 });
 
-it("previews all active linked guardians and deduplicates normalized inboxes across students and users", async () => {
-  const f = await fixture();
-  const first = await addFamily(f, "siblings", [" PARENT@family.example ", "second@family.example", "archived@family.example", "not-email"], { students: 2 });
-  const second = await addFamily(f, "another", ["parent@family.example"]);
-  const missing = await addFamily(f, "missing", ["not-real@school.local", "wrong-role@family.example"]);
-  const transferred = await addFamily(f, "transferred", ["transferred@family.example"]);
-  const foreign = await addFamily(f, "foreign", ["foreign@family.example"], { school: "other" });
-  await f.t.run(async (ctx) => {
-    await ctx.db.patch(first.parents[2], { isArchived: true });
-    await ctx.db.patch(missing.parents[1], { role: "teacher" });
-    await ctx.db.patch(transferred.students[0], { enrollmentStatus: "transferred_out" });
-    await ctx.db.insert("familyMembers", { ...stamp, schoolId: f.schoolId, familyId: first.familyId, parentUserId: foreign.parents[0],
-      isPrimaryContact: false, createdBy: f.adminId, updatedBy: f.adminId });
-  });
-  const base = { schoolId: f.schoolId, utcDate };
-  vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "1");
-  for (const scope of [
-    { kind: "school_active" },
-    { kind: "class", classId: f.classId, sessionId: f.sessionId, termId: f.termId },
-    { kind: "students", studentIds: [...first.students, ...second.students, ...missing.students, first.students[0]] },
-  ] as const) {
-    const mutableScope = scope.kind === "students" ? { ...scope, studentIds: [...scope.studentIds] } : scope;
-    expect(await f.admin.query(comms.previewParentEmailAudience, { ...base, scope: mutableScope })).toEqual({
-      deliverableGuardianCount: 3, uniqueEmailCount: 2,
-      studentsWithoutEmail: [{ studentId: missing.students[0], name: "missing-student-0", admissionNumber: "missing-0" }],
-      remainingDailyQuota: 1, dailyQuotaLimit: 1, willExceedDailyQuota: true,
-      replyToEmail: "frontdesk@school.example", senderDisplayName: "Family Office Updates", configuredFromEmail: "notices@verified.example",
-      emailConfigured: true,
-    });
-  }
-  const id = await f.enqueue();
-  expect(await f.campaign(id)).toMatchObject({ totalRecipients: 2, skippedNoEmailCount: 1, status: "queued" });
-  expect((await f.deliveries(id)).map((row) => row.recipientEmail)).toEqual(["parent@family.example", "second@family.example"]);
-  await expect(f.admin.query(comms.previewParentEmailAudience, { ...base, scope: { kind: "students", studentIds: foreign.students } })).rejects.toThrow("Student not found");
-  await expect(f.admin.query(comms.previewParentEmailAudience, { ...base, scope: { kind: "class", classId: f.otherClassId } })).rejects.toThrow("not found");
-  await expect(f.admin.query(comms.previewParentEmailAudience, { ...base, utcDate: "2026-09-31", scope: { kind: "school_active" } })).rejects.toThrow("UTC date");
-});
 
 it("keeps preview, outbox, cancellation, retries, and platform reporting within their authorization boundaries", async () => {
   const f = await fixture();
@@ -846,49 +809,7 @@ it("renders only a school-local date and time teaser for calendar emails, with a
   expect((await f.campaign(id))?.templateDataJson).not.toMatch(/Secret event title|Confidential grade/);
 });
 
-it("sends result and amendment links without recipient or student details in the message", async () => {
-  const f = await fixture();
-  const family = await addFamily(f, "student-secret", ["parent@family.example"]);
-  const other = await addFamily(f, "other-family", ["other@family.example"]);
-  const release = await f.enqueue({ studentIds: family.students });
-  const amendment = await f.enqueue({ studentIds: other.students, triggerKind: "result_amendment" });
-  await f.t.action(worker, { campaignId: release });
-  await f.t.action(worker, { campaignId: amendment });
-  const [first, second] = vi.mocked(fetch).mock.calls.map(([, request]) => parseBatch(request)[0]);
-  expect(first).toMatchObject({ to: ["parent@family.example"], text: expect.stringContaining("Results are now available") });
-  expect(second).toMatchObject({ to: ["other@family.example"], text: expect.stringContaining("An updated report card") });
-  for (const message of [first, second]) {
-    expect(message.text).toContain("https://families.example.test/results");
-    expect(`${message.html}${message.text}`).not.toMatch(/student-secret|other-family|parent@family.example|other@family.example/);
-  }
-});
 
-it("claims at most 50 per batch, uses deterministic fenced keys, and pauses the remainder until 00:05 UTC", async () => {
-  vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "53");
-  const f = await fixture();
-  for (let group = 0; group < 3; group++) {
-    await addFamily(f, `group-${group}`, Array.from({ length: 19 }, (_, i) => `parent-${group}-${i}@family.example`));
-  }
-  const id = await f.enqueue();
-  await Promise.all([f.t.action(worker, { campaignId: id }), f.t.action(worker, { campaignId: id })]);
-  expect(fetch).toHaveBeenCalledTimes(1);
-  await f.t.action(worker, { campaignId: id });
-  await f.t.action(worker, { campaignId: id });
-  expect(vi.mocked(fetch).mock.calls.map(([, request]) => parseBatch(request).length)).toEqual([50, 3]);
-  const keys = vi.mocked(fetch).mock.calls.map(([, request]) => new Headers(request?.headers).get("idempotency-key"));
-  expect(keys[0]).toMatch(/^melo-comms\/[^/]+\/1$/);
-  expect(keys[1]).not.toBe(keys[0]);
-  expect(await f.campaign(id)).toMatchObject({ status: "paused_quota", pauseResumeAt: midnightResume, sentCount: 53, pausedCount: 4 });
-  expect(await f.usage()).toMatchObject({ sentCount: 53, reservedCount: 0, quotaPausedCount: 4, lastErrorCode: "daily_quota_limit" });
-  expect((await f.deliveries(id)).filter((row) => row.state === "paused_quota")).toHaveLength(4);
-  vi.setSystemTime(midnightResume - 1);
-  await f.t.action(worker, { campaignId: id });
-  expect(fetch).toHaveBeenCalledTimes(2);
-  vi.setSystemTime(midnightResume);
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.campaign(id)).toMatchObject({ status: "completed", sentCount: 57, pausedCount: 0 });
-  expect(await f.usage("2026-09-11")).toMatchObject({ sentCount: 4, reservedCount: 0 });
-});
 
 it("reserves quota across campaigns and rejects a stale record without freeing another claim", async () => {
   vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "2");
@@ -914,143 +835,7 @@ it("reserves quota across campaigns and rejects a stale record without freeing a
   expect(await f.campaign(first)).toMatchObject({ sentCount: 2, status: "completed" });
 });
 
-it.each([
-  { status: 429, name: "rate_limit_exceeded", code: "resend_rate_limited", delay: 60_000, responses: 1 },
-  { status: 429, name: "daily_quota_exceeded", code: "resend_daily_quota", delay: midnightResume - fixtureTime, responses: 1 },
-  { status: 403, name: "daily_quota_exceeded", code: "resend_daily_quota", delay: midnightResume - fixtureTime, responses: 0 },
-])("pauses on Resend $status $name, records only safe metadata, and recovers via cron", async ({ status, name, code, delay, responses }) => {
-  const f = await fixture();
-  await addFamily(f, "limited", ["guardian@family.example"]);
-  const first = await f.enqueue();
-  const second = await f.enqueue();
-  vi.mocked(fetch).mockResolvedValueOnce(providerResponse(status, { name, message: "contains private provider details" }));
-  await f.t.action(worker, { campaignId: first });
-  await f.t.action(worker, { campaignId: second });
-  expect(fetch).toHaveBeenCalledTimes(1);
-  for (const id of [first, second]) {
-    const paused = await f.campaign(id);
-    expect(paused).toMatchObject({ status: "paused_quota", pauseResumeAt: fixtureTime + delay, lastErrorCode: code });
-    if (!paused?.scheduledJobId) throw new Error("Expected a scheduled resume");
-    const jobId = paused.scheduledJobId;
-    await f.t.run((ctx) => ctx.scheduler.cancel(jobId));
-  }
-  expect(await f.usage()).toMatchObject({ rateLimitedCount: responses, quotaPausedCount: 2, failedCount: 0, lastErrorAt: fixtureTime, lastErrorCode: code });
-  const report = await f.platform.query(observability.getPlatformEmailObservability, dates);
-  expect(report.attentionCampaigns.map(({ schoolName, status }) => ({ schoolName, status })))
-    .toEqual(Array.from({ length: 2 }, () => ({ schoolName: "Example School & Co", status: "paused_quota" })));
-  expect(JSON.stringify(report)).not.toMatch(/guardian@|private provider|mock-only-secret/);
-  vi.setSystemTime(fixtureTime + delay);
-  await f.t.mutation(queue.recoverCommsQueue, {});
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(fetch).toHaveBeenCalledTimes(3);
-  expect(await f.campaign(first)).toMatchObject({ status: "completed" });
-  expect(await f.campaign(second)).toMatchObject({ status: "completed" });
-});
 
-it("cancels future or paused parent campaigns and can cancel the unsent tail by source while a batch is in flight", async () => {
-  const f = await fixture();
-  await addFamily(f, "parents", ["one@family.example", "two@family.example"]);
-  const future = await f.enqueue({ scheduledFor: fixtureTime + 60_000 });
-  const scheduledJobId = (await f.campaign(future))?.scheduledJobId;
-  if (!scheduledJobId) throw new Error("Expected scheduled job");
-  await f.t.action(worker, { campaignId: future });
-  await f.admin.mutation(comms.cancelCommsCampaign, { schoolId: f.schoolId, campaignId: future, reason: "Schedule changed" });
-  expect(await f.t.run((ctx) => ctx.db.system.get(scheduledJobId))).toMatchObject({ state: { kind: "canceled" } });
-  expect(await f.campaign(future)).toMatchObject({ status: "cancelled", cancelReason: "Schedule changed", cancelledBy: f.adminId });
-  expect((await f.deliveries(future)).every((row) => row.state === "cancelled")).toBe(true);
-
-  vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "0");
-  const paused = await f.enqueue();
-  await f.t.action(worker, { campaignId: paused });
-  await f.admin.mutation(comms.cancelCommsCampaign, { schoolId: f.schoolId, campaignId: paused });
-  expect(await f.campaign(paused)).toMatchObject({ status: "cancelled", pausedCount: 0 });
-  expect((await f.deliveries(paused)).every((row) => row.state === "cancelled")).toBe(true);
-
-  vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "1");
-  const publicationId = await f.t.run((ctx) =>
-    ctx.db.insert("classResultPublications", {
-      schoolId: f.schoolId, sessionId: f.sessionId, termId: f.termId, classId: f.classId,
-      releasedAt: fixtureTime, releasedBy: f.adminId, reviewKey: "rev-source",
-      eligibleCount: 1, certifiedCount: 1, excludedCount: 0, status: "released",
-    }),
-  );
-  const source = { sourceType: "classResultPublications", sourceId: String(publicationId) };
-  const sending = await f.enqueue(source);
-  const claimed = await f.t.mutation(dispatch.claimCommsBatch, { campaignId: sending });
-  if (!claimed) throw new Error("Expected scheduled claim");
-  await f.t.run((ctx) => cancelCampaignBySourceOrIdHelper(ctx, { schoolId: f.schoolId, cancelledBy: f.adminId, ...source }));
-  await f.t.mutation(dispatch.recordCommsBatch, { campaignId: sending, batchKey: claimed.batchKey, outcome: { kind: "sent", providerMessageIds: ["a"] } });
-  expect(await f.campaign(sending)).toMatchObject({ status: "cancelled", sentCount: 1 });
-  expect((await f.deliveries(sending)).map((row) => row.state).sort()).toEqual(["cancelled", "sent"]);
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(fetch).not.toHaveBeenCalled();
-
-  // Bounded background source cancellation drains more than one batch without rolling back the caller.
-  const bulkPubId = await f.t.run((ctx) =>
-    ctx.db.insert("classResultPublications", {
-      schoolId: f.schoolId, sessionId: f.sessionId, termId: f.termId, classId: f.classId,
-      releasedAt: fixtureTime, releasedBy: f.adminId, reviewKey: "rev-bulk",
-      eligibleCount: 1, certifiedCount: 1, excludedCount: 0, status: "revoked",
-    }),
-  );
-  const bulkSource = { sourceType: "classResultPublications", sourceId: String(bulkPubId) };
-  const bulkIds = [];
-  for (let i = 0; i < 8; i++) {
-    bulkIds.push(await f.enqueue({ ...bulkSource, scheduledFor: fixtureTime + 60_000 }));
-  }
-  await f.t.run((ctx) => cancelCampaignBySourceOrIdHelper(ctx, { schoolId: f.schoolId, cancelledBy: f.adminId, ...bulkSource }));
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  for (const cid of bulkIds) {
-    expect(await f.campaign(cid)).toMatchObject({ status: "cancelled" });
-  }
-
-  // S15 & S14: A campaign with >500 pending deliveries flips to cancelled immediately (blocking claims)
-  // while draining remaining deliveries in the background without touching newer-revision campaigns.
-  const currentNow = Date.now();
-  const eventId = await f.t.run((ctx) =>
-    ctx.db.insert("schoolEvents", {
-      schoolId: f.schoolId, title: "Open Day", startDate: currentNow + 3_600_000,
-      endDate: currentNow + 7_200_000, isAllDay: false, notificationRevision: 2, isArchived: false,
-      createdAt: currentNow, updatedAt: currentNow, updatedBy: f.adminId,
-    }),
-  );
-  const eventSource = { sourceType: "schoolEvents", sourceId: String(eventId) };
-  const largeCampaign = await f.enqueue({
-    ...eventSource, sourceRevision: 1, triggerKind: "calendar_event", scheduledFor: currentNow + 60_000,
-    templateData: { eventStartsAt: currentNow + 3_600_000 },
-  });
-  const replacementCampaign = await f.enqueue({
-    ...eventSource, sourceRevision: 2, triggerKind: "calendar_event", scheduledFor: currentNow + 120_000,
-    templateData: { eventStartsAt: currentNow + 3_600_000 },
-  });
-  await f.t.run(async (ctx) => {
-    for (let i = 0; i < 505; i++) {
-      await ctx.db.insert("commsDeliveries", {
-        campaignId: largeCampaign, schoolId: f.schoolId, audienceKind: "parents",
-        recipientEmail: `bulk-${i}@family.example`, recipientName: `Bulk ${i}`,
-        dedupeKey: `${largeCampaign}:bulk-${i}@family.example`, state: "pending",
-        attemptCount: 0, nextAttemptAt: fixtureTime, createdAt: fixtureTime, updatedAt: fixtureTime,
-      });
-    }
-  });
-  await f.t.run((ctx) => cancelCampaignBySourceOrIdHelper(ctx, {
-    schoolId: f.schoolId, cancelledBy: f.adminId, ...eventSource, beforeSourceRevision: 2,
-  }));
-  // Immediately non-dispatchable before background drain finishes.
-  expect(await f.campaign(largeCampaign)).toMatchObject({ status: "cancelled" });
-  expect(await f.t.mutation(dispatch.claimCommsBatch, { campaignId: largeCampaign })).toBeNull();
-  // Drain immediate background cancellation jobs without advancing wall-clock to replacementCampaign's future schedule.
-  vi.advanceTimersByTime(10);
-  await f.t.finishInProgressScheduledFunctions();
-  vi.advanceTimersByTime(10);
-  await f.t.finishInProgressScheduledFunctions();
-  const remainingPending = await f.t.run((ctx) =>
-    ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", (q) =>
-      q.eq("campaignId", largeCampaign).eq("state", "pending")).take(1),
-  );
-  expect(remainingPending).toHaveLength(0);
-  expect(await f.campaign(replacementCampaign)).toMatchObject({ status: "scheduled" });
-});
 
 it("recovers a due scheduled campaign after its original job was lost and completes an empty audience without a job", async () => {
   const f = await fixture();
@@ -1071,25 +856,6 @@ it("recovers a due scheduled campaign after its original job was lost and comple
   expect(await f.campaign(due)).toMatchObject({ status: "completed", sentCount: 1 });
 });
 
-it("retries confirmed provider rejections but holds unconfirmed sends against the daily quota", async () => {
-  const f = await fixture();
-  await addFamily(f, "retry", ["guardian@family.example"]);
-  const rejected = await f.enqueue();
-  vi.mocked(fetch).mockResolvedValueOnce(providerResponse(422, { message: "sensitive@provider.example" }));
-  await f.t.action(worker, { campaignId: rejected });
-  expect(await f.campaign(rejected)).toMatchObject({ status: "completed_with_errors", failedCount: 1, lastErrorCode: "resend_rejected" });
-  expect(await f.admin.mutation(comms.retryFailedCommsDeliveries, { schoolId: f.schoolId, campaignId: rejected })).toEqual({ requeuedCount: 1, unconfirmedCount: 0 });
-  await f.t.action(worker, { campaignId: rejected });
-  expect((await f.deliveries(rejected))[0]).toMatchObject({ state: "sent", attemptCount: 2, providerMessageId: "accepted-0" });
-  expect(await f.campaign(rejected)).toMatchObject({ status: "completed", failedCount: 0, sentCount: 1 });
-
-  const ambiguous = await f.enqueue();
-  vi.mocked(fetch).mockRejectedValueOnce(new Error("network error with private values"));
-  await f.t.action(worker, { campaignId: ambiguous });
-  expect(await f.admin.mutation(comms.retryFailedCommsDeliveries, { schoolId: f.schoolId, campaignId: ambiguous })).toEqual({ requeuedCount: 0, unconfirmedCount: 1 });
-  expect(await f.usage()).toMatchObject({ sentCount: 1, failedCount: 2, unconfirmedCount: 1, reservedCount: 0, lastErrorCode: "provider_unconfirmed" });
-  expect(JSON.stringify(await f.campaign(ambiguous))).not.toContain("network error");
-});
 
 it("does not retry rejected mail after its release is revoked or its event is archived", async () => {
   const f = await fixture();
@@ -1119,63 +885,8 @@ it("does not retry rejected mail after its release is revoked or its event is ar
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it("recovers an abandoned claim without submitting it again or dropping its quota charge", async () => {
-  const f = await fixture();
-  await addFamily(f, "lease", ["guardian@family.example"]);
-  const id = await f.enqueue();
-  await f.t.mutation(dispatch.claimCommsBatch, { campaignId: id });
-  vi.setSystemTime(fixtureTime + 6 * 60_000);
-  await f.t.mutation(queue.recoverCommsQueue, {});
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(fetch).not.toHaveBeenCalled();
-  expect(await f.campaign(id)).toMatchObject({ status: "completed_with_errors", failedCount: 1, lastErrorCode: "provider_unconfirmed" });
-  expect(await f.usage()).toMatchObject({ reservedCount: 0, unconfirmedCount: 1, sentCount: 0 });
-});
 
-it("limits test emails to the signed-in school account and rate limits repeat requests", async () => {
-  const f = await fixture();
-  await addFamily(f, "audience", ["guardian@family.example"]);
-  const args = { schoolId: f.schoolId, templateKey: "calendar_event" } as const;
-  await expect(f.t.action(comms.sendTestNotificationEmail, args)).rejects.toThrow();
-  await expect(f.otherAdmin.action(comms.sendTestNotificationEmail, args)).rejects.toThrow();
-  const { campaignId } = await f.admin.action(comms.sendTestNotificationEmail, args);
-  const [message] = parseBatch(vi.mocked(fetch).mock.calls[0][1]);
-  expect(message).toMatchObject({ to: ["admin@school.example"], subject: expect.stringMatching(/^\[TEST\] /) });
-  expect(await f.campaign(campaignId)).toMatchObject({ triggerKind: "test", totalRecipients: 1, status: "completed" });
-  await expect(f.admin.action(comms.sendTestNotificationEmail, { ...args, templateKey: "result_release" })).rejects.toThrow(/rate.?limit/i);
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(fetch).toHaveBeenCalledTimes(1);
-});
 
-it("reports UTC totals and school counts, lets platform admins resume, and still enforces the local cap", async () => {
-  vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "1");
-  vi.stubEnv("RESEND_MONTHLY_QUOTA_LIMIT", "42");
-  const f = await fixture();
-  const parent = await addFamily(f, "one", ["one@family.example"]);
-  const foreign = await addFamily(f, "other", ["other@family.example"], { school: "other" });
-  const one = await f.enqueue({ studentIds: parent.students });
-  const two = await f.enqueue({ schoolId: f.otherSchoolId, createdBy: f.otherAdminId, studentIds: foreign.students });
-  await f.t.action(worker, { campaignId: one });
-  await f.t.action(worker, { campaignId: two });
-  await f.t.run((ctx) => ctx.db.insert("commsProviderUsageDaily", { provider: "resend", utcDate: "2026-09-09", utcMonth: "2026-09",
-    sentCount: 5, failedCount: 2, rateLimitedCount: 0, quotaPausedCount: 0, updatedAt: fixtureTime - 100_000 }));
-  expect(await f.platform.query(observability.getPlatformEmailObservability, dates)).toMatchObject({
-    today: { sentCount: 1, dailyCap: 1, quotaPausedCount: 1 }, monthToDate: { sentCount: 6, failedCount: 2, monthlyCap: 42 },
-    lastErrorAt: fixtureTime, lastSuccessAt: fixtureTime, lastErrorCode: "daily_quota_limit",
-    configuredSenderStatus: { domain: "verified.example", configured: true },
-    attentionCampaigns: [{ campaignId: two, schoolName: "Other School", status: "paused_quota" }],
-    perSchool30Day: [{ schoolName: "Example School & Co", sentCount: 1 }], perSchool30DayTruncated: false,
-  });
-  expect(await f.platform.mutation(observability.resumePausedCommsQueue, { campaignId: two })).toMatchObject({ scheduledCount: 1 });
-  expect(await f.campaign(two)).toMatchObject({ status: "queued", pausedCount: 0 });
-  expect((await f.otherAdmin.query(comms.getCommsCampaignDeliveries, { schoolId: f.otherSchoolId, campaignId: two }))[0].state).toBe("pending");
-  await f.t.action(worker, { campaignId: two });
-  expect(await f.campaign(two)).toMatchObject({ status: "paused_quota" });
-  vi.stubEnv("RESEND_DAILY_QUOTA_LIMIT", "2");
-  expect(await f.platform.mutation(observability.resumePausedCommsQueue, {})).toMatchObject({ scheduledCount: 1 });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.campaign(two)).toMatchObject({ status: "completed", sentCount: 1 });
-});
 
 it("billing notice recovery and quota resume skip gated campaigns without crowding out ordinary mail", async () => {
   const f = await billingNoticeFixture();

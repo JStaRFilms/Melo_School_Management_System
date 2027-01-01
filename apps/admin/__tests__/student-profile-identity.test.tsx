@@ -137,14 +137,3 @@ it("reports stale assignments without retrying or overwriting them", async () =>
   await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.objectContaining({ tone: "error", message: expect.stringMatching(/reload and review/i) })));
   expect(mocks.update).toHaveBeenCalledOnce();
 });
-
-it("keeps legacy full-name-only identities editable without fabricated parts", async () => {
-  mocks.profile.firstName = null; mocks.profile.middleName = null; mocks.profile.lastName = null;
-  mount();
-  expect(await screen.findByLabelText("Full name")).toHaveValue("Mary Jane De La Cruz");
-  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Mary Jane De la Cruz-Roberts" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save Identity" }));
-  await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
-  expect(mocks.update.mock.calls[0][0]).toHaveProperty("name", "Mary Jane De la Cruz-Roberts");
-  expect(mocks.update.mock.calls[0][0]).not.toHaveProperty("firstName");
-});

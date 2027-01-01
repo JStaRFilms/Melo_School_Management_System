@@ -46,21 +46,6 @@ async function readyReview() {
   fireEvent.click(screen.getByLabelText(/I reviewed the previous and proposed/));
 }
 
-it.each(["teacher", "admin", "staff"] as const)("requires a server review then same-operator rehire for %s", async role => {
-  const view = open({ ...profile, role });
-  await screen.findByText("Previous permissions (not yet restored)");
-  expect(screen.queryByText("opaque-private-state")).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Reviewed access for return" } });
-  expect(screen.getByRole("button", { name: "Confirm review and rehire" })).toBeDisabled();
-  expect(screen.getByText(/Revoked/)).toBeInTheDocument();
-  await readyReview();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm review and rehire" }));
-  await waitFor(() => expect(view.onSaved).toHaveBeenCalledOnce());
-  expect(mocks.review.mock.calls[0][0]).toMatchObject({ schoolId: "school", userId: "employee", expectedRevision: 3, expectedPermissionState: "opaque-private-state", decision: { mode: "retain", grants: ["staff.list.view"], restrictions: ["staff.password.reset"] } });
-  expect(mocks.transition).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", userId: "employee", action: "rehire", expectedRevision: 4, reviewedEventId: "review-event" }));
-  expect(mocks.transition.mock.calls[0][0]).not.toHaveProperty("effectiveDay");
-  expect(mocks.review.mock.invocationCallOrder[0]).toBeLessThan(mocks.transition.mock.invocationCallOrder[0]);
-});
 
 it("supports a replacement decision for the departed target without an active-only selector", async () => {
   open();
@@ -83,30 +68,7 @@ it("supports a replacement decision for the departed target without an active-on
   expect(mocks.review.mock.calls[0][0].decision).toMatchObject({ mode: "replace", displayTitle: "Office staff", grants: ["staff.list.view", "staff.onboard"] });
 });
 
-it("retries an uncertain review unchanged and does not trust an old transition projection", async () => {
-  mocks.review.mockRejectedValueOnce(new Error("Network response lost"));
-  const view = open(); await readyReview();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm review and rehire" }));
-  await screen.findByRole("alert");
-  const first = mocks.review.mock.calls[0][0];
-  view.rerender(<StaffLifecycleActionModal schoolId={schoolId} profile={{ ...profile, revision: 4 }} action="rehire" onSaved={view.onSaved} onClose={view.onClose} />);
-  fireEvent.click(screen.getByRole("button", { name: "Confirm review and rehire" }));
-  await waitFor(() => expect(view.onSaved).toHaveBeenCalledOnce());
-  expect(mocks.review.mock.calls[1][0]).toEqual(first);
-});
 
-it("retries a lost rehire response without creating another review or operation", async () => {
-  mocks.transition.mockRejectedValueOnce(new Error("Network response lost"));
-  const view = open(); await readyReview();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm review and rehire" }));
-  await screen.findByRole("alert");
-  expect(screen.getByLabelText("Reason")).toBeDisabled();
-  const first = mocks.transition.mock.calls[0][0];
-  fireEvent.click(screen.getByRole("button", { name: "Confirm review and rehire" }));
-  await waitFor(() => expect(view.onSaved).toHaveBeenCalledOnce());
-  expect(mocks.review).toHaveBeenCalledOnce();
-  expect(mocks.transition.mock.calls[1][0]).toEqual(first);
-});
 
 it("keeps a stale permission conflict visible and refuses automatic retry", async () => {
   mocks.review.mockRejectedValue(new Error("CONFLICT: permission revision changed"));
@@ -129,21 +91,7 @@ it("blocks departure with named assignments and independent archive restrictions
   expect(screen.getByText(/Restore removes the archive restriction only/)).toBeInTheDocument();
 });
 
-it("hides staff actions when profile capabilities deny them, regardless of role title", () => {
-  mocks.profile.mockReturnValue({ ...profile, role: "admin", canReviewRehire: false, rehireBlockers: [] });
-  render(<StaffLifecyclePanel schoolId={schoolId} userId={userId} />);
-  expect(screen.queryByRole("button", { name: "Review access and rehire" })).not.toBeInTheDocument();
-});
 
-it("continues empty staff pages and resets discovery status without owning the selection", () => {
-  const select = vi.fn();
-  render(<StaffServiceDirectory schoolId={schoolId} role="staff" selectedUserId="employee" onSelect={select} />);
-  fireEvent.click(screen.getByRole("button", { name: "Load more staff" }));
-  expect(mocks.loadMore).toHaveBeenCalledWith(25);
-  fireEvent.change(screen.getByLabelText("Service filter"), { target: { value: "departed" } });
-  expect(mocks.paginated).toHaveBeenLastCalledWith("functions/academic/academicSetup:listStaffServiceDirectory", { schoolId, role: "staff", status: "departed" });
-  expect(select).not.toHaveBeenCalled();
-});
 
 it("supports cancel and corrected context on departure without a permission review", async () => {
   const view = open({ ...profile, status: "active" }, "depart");

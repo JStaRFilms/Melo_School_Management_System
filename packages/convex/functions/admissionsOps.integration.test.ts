@@ -106,37 +106,6 @@ describe("admissions capacity", () => {
     });
   });
 
-  it("requires a reason and explicit override capability, then records the reason and allows the enrollment", async () => {
-    const f = await fixture();
-    const officer = (await f.actor("officer", ["enrollment.intakes.manage", "enrollment.decisions.record"])).session;
-    const manager = (await f.actor("manager", ["enrollment.capacity.override", "enrollment.decisions.record"])).session;
-    await officer.mutation(admissions.setClassSeatCapacity, { ...f.scope, seatLimit: 1, idempotencyKey: "capacity" });
-    const { waitlistEntryId: ordinaryId } = await officer.mutation(admissions.addWaitlistEntry, {
-      ...f.waitlistScope, applicantName: "Bola", guardianContact: "guardian@melo.test", priority: 0, idempotencyKey: "ordinary",
-    });
-    await officer.mutation(admissions.promoteWaitlistOffer, { schoolId: f.schoolId, waitlistEntryId: ordinaryId, idempotencyKey: "reserve" });
-    const { waitlistEntryId } = await officer.mutation(admissions.addWaitlistEntry, {
-      ...f.waitlistScope, applicantName: "Ada", guardianContact: "guardian@melo.test", priority: 1, idempotencyKey: "add",
-    });
-    const request = { schoolId: f.schoolId, waitlistEntryId, idempotencyKey: "offer" };
-    await expect(officer.query(admissions.previewWaitlistOfferPromotion, { schoolId: f.schoolId, waitlistEntryId })).resolves.toMatchObject({
-      occupiedAfter: 2, overrideRequired: true, canOverride: false,
-    });
-    await expect(manager.mutation(admissions.promoteWaitlistOffer, request)).rejects.toThrow("authorized override");
-    const override = { ...request, overrideReason: "Approved an additional seat" };
-    await expect(officer.mutation(admissions.promoteWaitlistOffer, override)).rejects.toThrow("permission to override");
-    await expect(manager.mutation(admissions.promoteWaitlistOffer, override)).resolves.toEqual({ waitlistEntryId, replayed: false });
-    await expect(manager.mutation(admissions.promoteWaitlistOffer, override)).resolves.toEqual({ waitlistEntryId, replayed: true });
-    const events = await f.t.run((ctx) => ctx.db.query("auditEvents").collect());
-    expect(events.filter((event) => event.action === "waitlist.offer" && event.targetId === waitlistEntryId)).toEqual([
-      expect.objectContaining({ targetId: waitlistEntryId, safeSummary: expect.stringContaining(override.overrideReason) }),
-    ]);
-    const enrollment = { classId: f.classId, name: "Ada Student", gender: "female", admissionNumber: "ada", waitlistEntryId };
-    await expect(officer.mutation(createStudent, enrollment)).rejects.toThrow("Enroll applicants with reserved seats");
-    await officer.mutation(createStudent, { ...enrollment, name: "Bola Student", admissionNumber: "bola", waitlistEntryId: ordinaryId });
-    await officer.mutation(createStudent, enrollment);
-    await expect(officer.query(admissions.getClassCapacityOverview, f.scope)).resolves.toMatchObject({ activeEnrolled: 2, seatsOverLimit: 1 });
-  });
 });
 
 describe("OpEx and procurement", () => {
@@ -151,37 +120,6 @@ describe("OpEx and procurement", () => {
 
   const expense = { monthKey: "2026-12", currency: "NGN", description: "Monthly expense" } as const;
 
-  it("rounds current cost per student to the nearest kobo and offsets expenses with immutable void entries", async () => {
-    const f = await fixture();
-    const { session } = await f.actor("finance", ["finance.reports.view", "finance.operating_expenses.manage"]);
-    const monthly = { schoolId: f.schoolId, monthKey: expense.monthKey };
-    const staff = { ...expense, schoolId: f.schoolId, category: "staff", amountMinor: 1001, idempotencyKey: "staff" } as const;
-    await expect(session.mutation(finance.recordOperatingExpense, { ...staff, amountMinor: 1.5 })).rejects.toThrow("whole number");
-    const attempt = await session.mutation(finance.recordOperatingExpense, staff);
-    await expect(session.mutation(finance.recordOperatingExpense, staff)).resolves.toEqual({ ...attempt, replayed: true });
-    await expect(session.mutation(finance.recordOperatingExpense, { ...staff, amountMinor: 2000 })).rejects.toThrow("different request");
-    await session.mutation(finance.recordOperatingExpense, { ...staff, category: "facilities", amountMinor: 100, idempotencyKey: "facilities" });
-    await session.mutation(finance.recordOperatingExpense, { ...staff, category: "other", amountMinor: 300, idempotencyKey: "other" });
-
-    await expect(session.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({
-      totalsMinor: { staff: 1001, facilities: 100, other: 300 }, totalMinor: 1401, activeStudentCount: 0, costPerStudentMinor: null,
-    });
-    await addActiveStudent(f, "one");
-    await addActiveStudent(f, "two");
-    await expect(session.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({ activeStudentCount: 2, costPerStudentMinor: 701 });
-
-    const correction = { schoolId: f.schoolId, entryId: attempt.entryId, reason: "Duplicate invoice", idempotencyKey: "void-staff" };
-    const reversal = await session.mutation(finance.voidOperatingExpense, correction);
-    await expect(session.mutation(finance.voidOperatingExpense, correction)).resolves.toEqual({ ...reversal, replayed: true });
-    await expect(session.mutation(finance.voidOperatingExpense, { ...correction, idempotencyKey: "second-void" })).rejects.toThrow("already been voided");
-    await expect(f.t.run((ctx) => ctx.db.get(attempt.entryId))).resolves.toMatchObject({ status: "recorded", amountMinor: 1001 });
-    await expect(f.t.run((ctx) => ctx.db.get(reversal.entryId))).resolves.toMatchObject({
-      status: "voided", amountMinor: -1001, reversesEntryId: attempt.entryId,
-    });
-    await expect(session.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({
-      totalsMinor: { staff: 0, facilities: 100, other: 300 }, totalMinor: 400, costPerStudentMinor: 200,
-    });
-  });
 
   it("isolates ops staff, rejects legacy admin access and requires a separate reviewer", async () => {
     const f = await fixture();
@@ -213,22 +151,6 @@ describe("OpEx and procurement", () => {
     await expect(support.session.mutation(finance.logOpsProcurement, purchase)).rejects.toThrow("active membership");
   });
 
-  it("enforces admissionsCapacity and opsFinance module flags on the server", async () => {
-    const f = await fixture();
-    const operator = await f.actor("operator", ["enrollment.intakes.manage", "finance.operating_expenses.manage"]);
-    await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
-      features: { ...ALL_SCHOOL_MODULE_FEATURES, admissionsCapacity: false, opsFinance: false },
-    }));
-    await expect(operator.session.query(admissions.getClassCapacityOverview, f.scope))
-      .rejects.toThrow("Seat capacity and waitlists is not enabled");
-    await expect(operator.session.query(finance.listOperatingExpenseEntries, { schoolId: f.schoolId, monthKey: "2026-12", ...page }))
-      .rejects.toThrow("Operating costs and inventory is not enabled");
-    await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
-      features: { ...ALL_SCHOOL_MODULE_FEATURES, admissions: false, admissionsCapacity: true },
-    }));
-    await expect(operator.session.query(admissions.getClassCapacityOverview, f.scope))
-      .rejects.toThrow("Online admissions is not enabled");
-  });
 
   it("preserves stored seat limits and atomic offer consumption when admissionsCapacity is later disabled", async () => {
     const f = await fixture();

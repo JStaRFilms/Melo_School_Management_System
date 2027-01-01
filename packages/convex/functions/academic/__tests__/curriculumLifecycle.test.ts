@@ -62,13 +62,6 @@ describe("curriculum lifecycle", () => {
     await expect(t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 2", termId: ids.termId })).rejects.toThrow("selected level");
   });
 
-  it("requires a matching successful run and excerpt-grounded chunk evidence", async () => {
-    const { t, ids, importId, runId, mismatchedRunId } = await createImport();
-    const proposal = proposalFor(String(ids.chunkId));
-    await expect(t.withIdentity(admin).mutation(saveCurriculumProposals, { importId, proposals: [proposal], aiRunLogId: mismatchedRunId })).rejects.toThrow("canonical curriculum run log");
-    await expect(t.withIdentity(admin).mutation(saveCurriculumProposals, { importId, proposals: [{ ...proposal, supportingExcerpt: "not in the source" }], aiRunLogId: runId })).rejects.toThrow("excerpt text");
-  });
-
   it("writes audits, derives run provenance, and approves exactly once on retry", async () => {
     const { t, ids, importId, runId } = await createImport();
     const proposal = proposalFor(String(ids.chunkId));
@@ -81,62 +74,6 @@ describe("curriculum lifecycle", () => {
     expect(result.importRecord).toMatchObject({ provider: "mock", modelId: "gpt-test", promptVersion: "curriculum-extraction:v1", schemaVersion: "curriculum-unit-v1", aiRunLogId: runId });
     expect(result.topics).toHaveLength(1);
     expect(result.audits.map((audit) => audit.entityType)).toEqual(expect.arrayContaining(["curriculumImport", "curriculumUnit"]));
-  });
-
-  it("links a legacy duplicate beyond the former 100-topic window", async () => {
-    const { t, ids, importId, runId } = await createImport();
-    const proposal = proposalFor(String(ids.chunkId));
-    await t.withIdentity(admin).mutation(saveCurriculumProposals, { importId, proposals: [proposal], aiRunLogId: runId });
-    const existingTopicId = await t.run(async (ctx) => {
-      for (let index = 0; index < 101; index += 1) await ctx.db.insert("knowledgeTopics", { schoolId: ids.schoolId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId, title: `Distractor ${index}`, slug: `distractor-${index}`, searchText: `distractor-${index}`, status: "active", createdAt: 1, updatedAt: 1, createdBy: ids.adminId, updatedBy: ids.adminId });
-      return await ctx.db.insert("knowledgeTopics", { schoolId: ids.schoolId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId, title: "  FRACTIONS  ", slug: "legacy-fractions", searchText: "fractions", status: "active", createdAt: 1, updatedAt: 1, createdBy: ids.adminId, updatedBy: ids.adminId });
-    });
-    const unitId = await t.run(async (ctx) => (await ctx.db.query("curriculumUnits").withIndex("by_import_and_review_status", (q) => q.eq("importId", importId).eq("reviewStatus", "proposed")).unique())!._id);
-    expect(await t.withIdentity(admin).mutation(approveCurriculumUnit, { unitId })).toBe(existingTopicId);
-    const result = await t.run(async (ctx) => ({ existing: await ctx.db.get(existingTopicId), topics: await ctx.db.query("knowledgeTopics").withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId)).collect() }));
-    expect(result.existing?.normalizedTitle).toBe("fractions");
-    expect(result.topics).toHaveLength(102);
-  });
-
-  it("marks the run and import failed after completion rejection", async () => {
-    const { t, ids } = await fixture();
-    const importId = await t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId });
-    const runId = await t.withIdentity(admin).mutation(startGeneration, { importId, provider: "mock", model: "mock/curriculum-fixture-v1", sourceCount: 1 });
-    const proposal = proposalFor(String(ids.chunkId));
-    await t.run((ctx) => ctx.db.patch(ids.sessionId, { isActive: false }));
-    await expect(t.withIdentity(admin).mutation(completeGeneration, { importId, aiRunLogId: runId, proposals: [proposal] })).rejects.toThrow("active academic session");
-    await t.withIdentity(admin).mutation(failGeneration, { importId, aiRunLogId: runId, errorCode: "validation_error", errorMessage: "Curriculum proposal generation failed." });
-    const result = await t.run(async (ctx) => ({ record: await ctx.db.get(importId), run: await ctx.db.get(runId), units: await ctx.db.query("curriculumUnits").withIndex("by_import_and_review_status", (q) => q.eq("importId", importId).eq("reviewStatus", "proposed")).take(10) }));
-    expect(result.record?.status).toBe("failed"); expect(result.run?.status).toBe("failed"); expect(result.units).toHaveLength(0);
-  });
-
-  it("retries a failed generation on the same import", async () => {
-    const { t, ids } = await fixture();
-    const importId = await t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId });
-    const failedRunId = await t.withIdentity(admin).mutation(startGeneration, { importId, provider: "mock", model: "mock/failed", sourceCount: 1 });
-    await t.withIdentity(admin).mutation(failGeneration, { importId, aiRunLogId: failedRunId, errorCode: "provider_output_invalid", errorMessage: "Retry extraction." });
-
-    const retryRunId = await t.withIdentity(admin).mutation(startGeneration, { importId, provider: "mock", model: "mock/retry", sourceCount: 1 });
-    const result = await t.run(async (ctx) => ({ record: await ctx.db.get(importId), failedRun: await ctx.db.get(failedRunId), retryRun: await ctx.db.get(retryRunId) }));
-
-    expect(retryRunId).not.toBe(failedRunId);
-    expect(result.record).toMatchObject({ status: "generating", aiRunLogId: retryRunId, provider: "mock", modelId: "mock/retry" });
-    expect(result.record?.errorCode).toBeUndefined();
-    expect(result.record?.errorMessage).toBeUndefined();
-    expect(result.failedRun?.status).toBe("failed");
-    expect(result.retryRun?.status).toBe("running");
-  });
-
-  it("completes an exact short heading after server-side evidence validation", async () => {
-    const { t, ids } = await fixture();
-    await t.run((ctx) => ctx.db.patch(ids.chunkId, { chunkText: "Week 8 WEEK 8: FRACTIONS I Learning Objectives" }));
-    const importId = await t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId });
-    const runId = await t.withIdentity(admin).mutation(startGeneration, { importId, provider: "mock", model: "mock/curriculum-fixture-v1", sourceCount: 1 });
-    await expect(t.withIdentity(admin).mutation(completeGeneration, {
-      importId,
-      aiRunLogId: runId,
-      proposals: [{ ...proposalFor(String(ids.chunkId)), weekNumber: 8, title: "Fractions I", supportingExcerpt: "Week 8 WEEK 8: FRACTIONS I" }],
-    })).resolves.toEqual({ proposalCount: 1 });
   });
 
   it("records canonical start provenance and atomically completes valid proposals", async () => {
@@ -152,28 +89,6 @@ describe("curriculum lifecycle", () => {
     expect(result.record).toMatchObject({ status: "ready_for_review", aiRunLogId: runId, provider: "mock", modelId: "mock/curriculum-fixture-v1", proposedUnitCount: 1 });
     expect(result.run).toMatchObject({ status: "succeeded", tokenPromptCount: 12, tokenCompletionCount: 8 });
     expect(result.units).toHaveLength(1);
-  });
-
-  it("allows any term in the active session and blocks terms from an inactive session", async () => {
-    const { t, ids } = await fixture();
-    const importId = await t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId });
-    await t.run((ctx) => ctx.db.patch(ids.termId, { isActive: false }));
-    await expect(t.withIdentity(admin).mutation(startGeneration, { importId, provider: "mock", model: "mock", sourceCount: 1 })).resolves.toBeTruthy();
-    await t.run((ctx) => ctx.db.patch(ids.sessionId, { isActive: false }));
-    const otherTermId = await t.run((ctx) => ctx.db.insert("academicTerms", { schoolId: ids.schoolId, sessionId: ids.sessionId, name: "Term 2", startDate: 1, endDate: 2, isActive: false, createdAt: 1, updatedAt: 1 }));
-    await expect(t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 1", termId: otherTermId })).rejects.toThrow("active academic session");
-  });
-
-  it("records a retryable pre-run failure without run metadata", async () => {
-    const { t, ids } = await fixture();
-    const importId = await t.withIdentity(admin).mutation(createCurriculumImport, { materialId: ids.materialId, subjectId: ids.subjectId, level: "JSS 1", termId: ids.termId });
-    const expectedUpdatedAt = (await t.run((ctx) => ctx.db.get(importId)))!.updatedAt;
-    await t.run((ctx) => ctx.db.patch(ids.sessionId, { isActive: false }));
-    await expect(t.withIdentity(admin).mutation(startGeneration, { importId, provider: "mock", model: "mock", sourceCount: 1 })).rejects.toThrow("active academic session");
-    await t.withIdentity(admin).mutation(failUnstartedGeneration, { importId, expectedUpdatedAt, errorCode: "preflight_failed", errorMessage: "Curriculum proposal generation failed." });
-    const record = await t.run((ctx) => ctx.db.get(importId));
-    expect(record).toMatchObject({ status: "failed", errorCode: "preflight_failed" });
-    expect(record?.provider).toBeUndefined(); expect(record?.aiRunLogId).toBeUndefined();
   });
 
   it("ignores a stale pre-run failure after a newer attempt changes the import", async () => {

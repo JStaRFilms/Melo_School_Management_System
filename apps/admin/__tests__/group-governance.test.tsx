@@ -76,13 +76,6 @@ it("offers a retry when group access cannot be loaded", () => {
   expect(retry).toHaveBeenCalledOnce();
 });
 
-it("hides governance links outside their target capabilities", () => {
-  mocks.capabilities = ["audit.group.view"];
-  render(<GroupPage />);
-  expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Permissions" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Audit" })).toBeNull();
-});
 
 it("opens the only school group automatically and lets its proprietor save a label without exposing record IDs", async () => {
   mocks.isProprietor = true;

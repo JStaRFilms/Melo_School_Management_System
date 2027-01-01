@@ -11,6 +11,7 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { once } from "node:events";
 import { chromium, expect as browserExpect } from "@playwright/test";
 import type { FunctionReference } from "convex/server";
+import type { WorkspaceAccessSummary } from "@school/shared";
 import { api } from "../../_generated/api";
 import schema from "../../schema";
 
@@ -49,11 +50,22 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
   // the browser never submits an auth token or an arbitrary user ID to a function.
   const sessions = {admin:t.withIdentity(identity("publisher")),reviewer:t.withIdentity(identity("reviewer")),platform:t.withIdentity(identity("operator"))};
   const calls: string[] = [];
+  const workspaceAccess = {
+    state: "ready",
+    branch: { schoolId, name: "Fixture school", slug: "fixture-school", status: "active" },
+    membership: null,
+    displayTitle: null,
+    effectiveCapabilities: ["settings.manage", "site.preview", "site.publish.standard", "site.domain.request"],
+    compatibility: { mode: "legacy_default", permissionManaged: true, legacyUserId: null,
+      legacyRole: "staff", legacyIsSchoolAdmin: false, adminParity: "not_applicable", legacyDefaultSchoolId: schoolId },
+    teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
+  } satisfies WorkspaceAccessSummary;
   const vite = await createServer({configFile:false,root:process.cwd().replace(/\/packages\/convex$/, ""),server:{middlewareMode:true,host:"127.0.0.1",hmr:false,fs:{allow:[process.cwd().replace(/\/packages\/convex$/, "")]}},esbuild:{jsx:"automatic"},resolve:{alias:[
     {find:"@school/convex",replacement:`${process.cwd()}`},
     {find:"@school/shared",replacement:`${process.cwd()}/../shared/src`},
     {find:"@/AuthProvider",replacement:"fixture-auth"},
     {find:"@/convex-runtime",replacement:"fixture-config"},
+    {find:"@/StreamPrivacy",replacement:`${process.cwd()}/../../apps/platform/lib/StreamPrivacy.tsx`},
     {find:"react-dom",replacement:`${process.cwd()}/../../apps/admin/node_modules/react-dom`},
     {find:/^@\//,replacement:`${process.cwd()}/../../apps/admin/lib/`},
     {find:"react/jsx-runtime",replacement:`${process.cwd()}/../../apps/admin/node_modules/react/jsx-runtime.js`},
@@ -62,7 +74,7 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     if (id === "\0fixture-convex") return `import {getFunctionName} from 'convex/server'; const callbacks = new Map(); function hook(ref,method){const name=getFunctionName(ref);const key=method+name;if(!callbacks.has(key))callbacks.set(key,async args=>{const role=location.pathname==='/platform'?'platform':location.pathname==='/reviewer'?'reviewer':'admin';const response=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role,method,name,args})});const result=await response.json();if(!response.ok)throw Error(result.error);return result.value});return callbacks.get(key)} export const useAction=ref=>hook(ref,'action'); export const useMutation=ref=>hook(ref,'mutation'); export const useConvex=()=>({query:(ref,args)=>hook(ref,'query')(args)});`;
     if (id === "\0fixture-link") return `import React from 'react'; export default function Link({href,children,...props}){return React.createElement('a',{href,...props},children)}`;
     if (id === "\0fixture-navigation") return `export const useParams=()=>({schoolId:${JSON.stringify(schoolId)}});export const usePathname=()=>location.pathname;`;
-    if (id === "\0fixture-auth") return `export const useAuth=()=>({workspaceAccess:{state:'ready',branch:{schoolId:${JSON.stringify(schoolId)}}}});`;
+    if (id === "\0fixture-auth") return `const access=${JSON.stringify(workspaceAccess)}; export const useAuth=()=>({workspaceAccess:location.pathname==='/reviewer'?{...access,effectiveCapabilities:['privacy.approve']}:access});`;
     if (id === "\0fixture-config") return `export const isConvexConfigured=()=>true;`;
   }}]});
   const route = async (req: IncomingMessage,res: ServerResponse,next: () => void) => {
@@ -98,10 +110,10 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     const page = await browser.newPage(); page.on("dialog",dialog => dialog.accept());page.on("pageerror",error => console.error("Browser error",error));
     await page.goto(`${base}/platform`);
     await page.getByRole("button",{name:"Provision synthetic renderer"}).click();
-    await browserExpect(page.getByText(/Managed renderer school-core-synthetic-v1/)).toBeVisible();
+    await browserExpect(page.getByText(/Site renderer: school-core-synthetic-v1/)).toBeVisible();
     await page.goto(`${base}/admin`);
-    await page.getByLabel("school_name (required)").fill("Fictional Academy");
-    await page.getByLabel("intro (required)").fill("Welcome to Fictional Academy");
+    await page.getByLabel("School name (required)").fill("Fictional Academy");
+    await page.getByLabel("Introduction (required)").fill("Welcome to Fictional Academy");
     await page.getByRole("button",{name:"Save draft"}).click();
     await browserExpect(page.getByText(/Draft version: 1/)).toBeVisible();
     const previewResponse = page.waitForResponse(response =>
@@ -122,7 +134,7 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     await page.goto(`${base}/reviewer`);
     await browserExpect(page.getByRole("button",{name:"Publish saved draft"})).toHaveCount(0);
     await browserExpect(page.getByRole("button",{name:"Save draft"})).toHaveCount(0);
-    await page.getByRole("button",{name:"Review school_name"}).click();
+    await page.getByRole("button",{name:"Review school name"}).click();
     await browserExpect(page.getByText(/SHA-256 digest/)).toBeVisible();
     await page.getByLabel("Independent source reference").fill("Fictional signed source document");
     const expiry = new Date(Date.now()+10*86_400_000).toISOString().slice(0,10);
@@ -130,6 +142,7 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     await page.getByLabel("Authorization source").selectOption("document_review");
     await page.getByRole("checkbox",{name:/I inspected the referenced documentation/}).check();
     await page.getByRole("button",{name:"Record independent approval"}).click();
+    await browserExpect(page.getByRole("heading", { name: "Approval candidate" })).toHaveCount(0);
     await page.goto(`${base}/admin`);
     await page.getByRole("button",{name:"Publish saved draft"}).click();
     await browserExpect(page.getByText(/Revision 1/)).toBeVisible();
@@ -140,16 +153,21 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     const match = instructions.match(/Publish TXT (\S+) = (\S+)\./);
     expect(match).not.toBeNull(); network.txt.set(match![1],match![2]);
     await page.goto(`${base}/platform`);
-    await page.getByRole("button",{name:"Fetch DNS and verification instructions"}).click();
+    const domain = page.getByRole("region", { name: "canonical.synthetic.edu" });
+    await domain.getByText("Review domain actions", { exact: true }).click();
+    await domain.getByText("DNS instructions and readiness", { exact: true }).click();
+    await domain.getByRole("button",{name:"Fetch DNS and verification instructions"}).click();
     await browserExpect(page.getByLabel("DNS instructions for canonical.synthetic.edu")).toContainText("Verification record owner _vercel.canonical.synthetic.edu, type TXT, value vc-domain-verify=fixture");
     await browserExpect(page.getByLabel("DNS instructions for canonical.synthetic.edu")).toContainText("type CNAME: rank 1: first.vercel-dns.test; rank 2: second.vercel-dns.test");
-    await browserExpect(page.getByText(/Readiness observations missing or stale/)).toBeVisible();
+    await browserExpect(domain.getByText("Readiness checks are missing or out of date.")).toBeVisible();
     expect(calls.some(call => call.includes("domainActions:checkReadiness"))).toBe(false);
-    await page.getByRole("button",{name:"Run read-only readiness check"}).click();
-    await browserExpect(page.getByRole("status")).toContainText("CNAME rank 1: first.vercel-dns.test; rank 2: second.vercel-dns.test, IPv4 rank 1: 198.51.100.7, 198.51.100.9; rank 2: 198.51.100.8");
-    expect(await page.getByRole("status").innerText()).not.toContain("[object Object]");
-    await page.getByRole("button",{name:"Activate host"}).click();
-    await browserExpect(page.getByText(/Status active\. Intent canonical/)).toBeVisible();
+    await domain.getByRole("button",{name:"Run read-only readiness check"}).click();
+    const recommendations = page.getByRole("status").filter({ hasText: "Provider recommendations:" });
+    await browserExpect(recommendations).toContainText("CNAME rank 1: first.vercel-dns.test; rank 2: second.vercel-dns.test, IPv4 rank 1: 198.51.100.7, 198.51.100.9; rank 2: 198.51.100.8");
+    expect(await recommendations.innerText()).not.toContain("[object Object]");
+    await domain.getByText("Public traffic", { exact: true }).click();
+    await domain.getByRole("button",{name:"Activate host"}).click();
+    await browserExpect(domain.getByRole("heading")).toContainText("Active");
     await page.goto(`${base}/public`);
     await browserExpect(page.getByRole("heading",{name:"Fictional Academy"})).toBeVisible();
     await browserExpect(page.getByText("Welcome to Fictional Academy")).toBeVisible();
@@ -159,14 +177,17 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
       expect(publicDto).not.toContain(privateValue);expect(publicHtml).not.toContain(privateValue);
     }
     await page.goto(`${base}/admin`);
-    await page.getByLabel("intro (required)").fill("A private revision only");
+    await page.getByLabel("Introduction (required)").fill("A private revision only");
     await page.getByRole("button",{name:"Save draft"}).click();
     await browserExpect(page.getByText(/Draft version: 3/)).toBeVisible();
     await page.goto(`${base}/public`);
     await browserExpect(page.getByText("Welcome to Fictional Academy")).toBeVisible();
     expect(await page.locator("body").innerText()).not.toContain("A private revision only");
     await page.goto(`${base}/platform`);
-    await page.getByRole("button",{name:"Suspend"}).click();
+    await domain.getByText("Review domain actions", { exact: true }).click();
+    await domain.getByText("Public traffic", { exact: true }).click();
+    await domain.getByRole("button",{name:"Suspend", exact:true}).click();
+    await browserExpect(domain.getByRole("heading")).toContainText("Suspended");
     await page.goto(`${base}/public`);
     await browserExpect(page.getByText("Site unavailable")).toBeVisible();
     expect(calls).toEqual(expect.arrayContaining([expect.stringContaining("platform action functions/sites/domainActions:checkReadiness"),expect.stringContaining("reviewer mutation functions/sites/evidence:approveCandidate"),expect.stringContaining("admin mutation functions/sites/content:publishDraft")]));

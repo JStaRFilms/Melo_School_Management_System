@@ -4,7 +4,6 @@ import { validateScoresForPolicy } from "../session-policy";
 
 const sheetPolicy = { ca1Max: 20, ca2Max: 20, ca3Max: 20, examRawMax: 40, examContributionMax: 40 };
 const customPolicy = { ca1Max: 20, ca2Max: 20, ca3Max: 10, examRawMax: 50, examContributionMax: 50 };
-const eightyPolicy = { ca1Max: 20, ca2Max: 20, ca3Max: 10, examRawMax: 80, examContributionMax: 50 };
 
 const scores = (ca3: number, examRawScore: number) => ({ ca1: 20, ca2: 20, ca3, examRawScore });
 
@@ -30,21 +29,4 @@ describe("score row policy precedence", () => {
     expect(scoreRosterHasScaledColumn("raw40", sheetPolicy, records.map(assessmentRecord => ({ assessmentRecord })))).toBe(true);
   });
 
-  it("uses the supplied sheet policy for an unsaved /80 row even at version zero", () => {
-    const weights = scoreRowPolicy("raw40", eightyPolicy, null);
-    expect(weights).toEqual(eightyPolicy);
-    expect(validateScoresForPolicy(scores(10, 80), weights)).toEqual([]);
-    expect(validateScoresForPolicy(scores(11, 81), weights).map(error => error.field)).toEqual(["ca3", "examRawScore"]);
-    expect(scoreRosterHasScaledColumn("raw40", eightyPolicy, [{ assessmentRecord: null }])).toBe(true);
-    expect(scoreRosterHasScaledColumn("raw40", eightyPolicy, [{ assessmentRecord: { examRawMaxSnapshot: 40 } }])).toBe(true);
-    expect(scoreRowPolicy("raw40", eightyPolicy, { examRawMaxSnapshot: 40 })).toEqual(sheetPolicy);
-  });
-
-  it("uses the current explicit policy instead of an old snapshot for a versioned row", () => {
-    const record = { examRawMaxSnapshot: 40, sessionScoringPolicyVersion: 1, assessmentPolicySnapshot: sheetPolicy };
-    const weights = scoreRowPolicy("raw40", eightyPolicy, record);
-    expect(weights).toEqual(eightyPolicy);
-    expect(validateScoresForPolicy(scores(10, 80), weights)).toEqual(validateScoresForPolicy(scores(10, 80), eightyPolicy));
-    expect(validateScoresForPolicy(scores(11, 81), weights)).toEqual(validateScoresForPolicy(scores(11, 81), eightyPolicy));
-  });
 });

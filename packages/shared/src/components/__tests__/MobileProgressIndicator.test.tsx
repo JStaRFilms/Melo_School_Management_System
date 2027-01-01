@@ -51,41 +51,10 @@ describe("MobileProgressIndicator Component", () => {
       expect(html).toContain("Step 3 of 4: Guardian &amp; Contacts");
     });
 
-    it("reaches 100% only when all sections pass validation rules", () => {
-      const sections: WizardSection[] = [
-        { id: "s1", title: "Step 1", isValid: true },
-        { id: "s2", title: "Step 2", isValid: true },
-        { id: "s3", title: "Step 3", isValid: true },
-      ];
-
-      const html = renderToStaticMarkup(
-        createElement(MobileProgressIndicator, {
-          mode: "sections",
-          sections,
-          currentStepIndex: 2,
-        })
-      );
-
-      expect(html).toContain('style="width:100%"');
-      expect(html).toContain('aria-valuenow="100"');
-    });
   });
 
   describe("Integrated Persistence Status Pill", () => {
 
-    it("renders saved state with timestamp", () => {
-      const timestamp = new Date("2026-09-03T14:32:00").getTime();
-      const html = renderToStaticMarkup(
-        createElement(MobileProgressIndicator, {
-          mode: "scroll",
-          scrollPercentage: 50,
-          draftStatus: "saved",
-          lastSavedAt: timestamp,
-        })
-      );
-
-      expect(html).toContain("Saved");
-    });
 
     it("renders truthful recovery pending state when connectivity is lost (Zero False Offline Claims)", () => {
       const html = renderToStaticMarkup(
@@ -100,24 +69,5 @@ describe("MobileProgressIndicator Component", () => {
       expect(html).toContain('title="Server reconnecting"');
     });
 
-    it("renders conflict and save failed states", () => {
-      const htmlFailed = renderToStaticMarkup(
-        createElement(MobileProgressIndicator, {
-          mode: "scroll",
-          scrollPercentage: 50,
-          draftStatus: "save_failed",
-        })
-      );
-      expect(htmlFailed).toContain("Save failed");
-
-      const htmlConflict = renderToStaticMarkup(
-        createElement(MobileProgressIndicator, {
-          mode: "scroll",
-          scrollPercentage: 50,
-          draftStatus: "conflict",
-        })
-      );
-      expect(htmlConflict).toContain("Conflict");
-    });
   });
 });

@@ -3,6 +3,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import AdminPage from "../../../apps/admin/app/admin/settings/site/page";
 import PlatformPage from "../../../apps/platform/app/schools/[schoolId]/site/page";
+import { StreamPrivacyProvider } from "../../../apps/platform/lib/StreamPrivacy";
 import { admitSite } from "../../../apps/sites/core/public";
 import { renderSite } from "../../../apps/sites/core/registry";
 
@@ -12,4 +13,8 @@ if (location.pathname === "/public") {
     const result = admitSite(value, "home", "canonical.synthetic.edu");
     root.render(result.status === "available" ? renderSite(result.site, "home") : <p>Site unavailable</p>);
   });
-} else root.render(location.pathname === "/platform" ? <PlatformPage /> : <AdminPage />);
+} else if (location.pathname === "/platform") {
+  root.render(<StreamPrivacyProvider><PlatformPage /></StreamPrivacyProvider>);
+} else {
+  root.render(<AdminPage />);
+}

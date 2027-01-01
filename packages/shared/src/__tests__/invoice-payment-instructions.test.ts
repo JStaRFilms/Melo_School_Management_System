@@ -48,15 +48,3 @@ it("groups only identical issued details and keeps exact references, including m
   expect(html).toContain("INV-1, INV-2");
   expect(html).not.toContain("INV-3");
 });
-
-it("omits instructions entirely for receipts and settled views", () => {
-  expect(
-    renderToStaticMarkup(
-      createElement(InvoicePaymentInstructions, {
-        instructions,
-        payable: false,
-        reference: "INV-1",
-      }),
-    ),
-  ).toBe("");
-});

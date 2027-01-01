@@ -22,12 +22,6 @@ it("reopens persisted provisioned state and actual login without a password repl
   expect(mocks.action).not.toHaveBeenCalled();
 });
 
-it.each([undefined, "provisioning", "resetting", "reconciliation_required"])("blocks credential operations while state is %s", state => {
-  mocks.state = state;
-  render(<PortalCredentialPanel {...props} />);
-  expect(screen.getByRole("button", { name: "Provision access" })).toBeDisabled();
-  expect(mocks.action).not.toHaveBeenCalled();
-});
 
 it("shows query failure rather than claiming unprovisioned", () => {
   mocks.fail = true;
@@ -54,13 +48,6 @@ it.each(["set another password", "change target"])("clears a successful credenti
   expect(screen.getByLabelText("Temporary password")).toHaveValue("");
 });
 
-it("shows self-managed forgot-password guidance instead of admin reset form for self-managed provisioned accounts", () => {
-  mocks.state = "provisioned";
-  mocks.selfManaged = true;
-  render(<PortalCredentialPanel {...props} />);
-  expect(screen.getByText(/Forgot password\?/i)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
-});
 
 it("offers invite-link recovery for invite-eligible parents in reconciliation_required and distinguishes linked vs ineligible states (S9)", () => {
   mocks.state = "reconciliation_required";

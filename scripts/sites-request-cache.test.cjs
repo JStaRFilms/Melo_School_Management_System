@@ -90,10 +90,11 @@ const React = fromSites("react");
 const { renderToPipeableStream } = fromSites("next/dist/compiled/react-server-dom-webpack/server.node");
 const { default: Page, generateMetadata } = require(path.join(sites, "app/[[...slug]]/page.tsx"));
 const { resolvePath } = require(path.join(sites, "app/[[...slug]]/resolve.ts"));
-const { proxy } = require(path.join(sites, "proxy.ts"));
+const { proxy, SITES_SEARCH_HEADER } = require(path.join(sites, "proxy.ts"));
+const { GET: apply } = require(path.join(sites, "app/apply/route.ts"));
 const { NextRequest } = fromSites("next/server");
 
-async function render(host, pathnames = ["/"], extra = []) {
+async function render(host, pathnames = ["/"], extra = [], forwarded = {}) {
   const errors = [];
   const metadata = [];
   async function Metadata({ pathname }) {
@@ -105,7 +106,7 @@ async function render(host, pathnames = ["/"], extra = []) {
     React.createElement(Metadata, { key: `meta-${pathname}`, pathname }),
     React.createElement(Page, { key: `page-${pathname}`, params: Promise.resolve({ slug: pathname.split("/").filter(Boolean) }) }),
   ]);
-  return request.run({ headers: { host } }, async () => {
+  return request.run({ headers: { host, ...forwarded } }, async () => {
     const output = new PassThrough();
     const chunks = [];
     output.on("data", chunk => chunks.push(chunk));
@@ -216,23 +217,38 @@ test("unknown routes and upstream errors keep metadata denied and Page unavailab
   assert.doesNotMatch(failed.body, /Private upstream failure|xxxxxxxx/);
 });
 
-test("proxy redirects remain outside RSC memoization", async () => {
+test("the proxy validates queries, and redirects use fresh publication state", async () => {
   calls.length = 0;
-  const alias = await proxy(new NextRequest("https://alias.example.edu/about?lang=yo", { headers: { host: "alias.example.edu" } }));
-  assert.equal(alias.status, 308);
-  assert.equal(alias.headers.get("location"), "https://school.example.edu/about?lang=yo");
-  assert.match(alias.headers.get("cache-control"), /no-store/);
-  const apply = await proxy(new NextRequest("https://school.example.edu/apply", { headers: { host: "school.example.edu" } }));
-  assert.equal(apply.status, 307);
-  assert.equal(apply.headers.get("location"), "https://apply.example.edu/s/synthetic-school");
-  const unsafe = await proxy(new NextRequest("https://alias.example.edu/?x=%5c", { headers: { host: "alias.example.edu" } }));
+  const aliasHost = "alias.example.edu";
+  const alias = proxy(new NextRequest(`https://${aliasHost}/about?lang=yo`, { headers: { host: aliasHost } }));
+  const search = alias.headers.get(`x-middleware-request-${SITES_SEARCH_HEADER}`);
+  assert.equal(search, "?lang=yo");
+  assert.equal(calls.length, 0, "the proxy does not look up the publication");
+  const rendered = await render(aliasHost, ["/about"], [], { [SITES_SEARCH_HEADER]: search });
+  assert.equal(rendered.errors.length, 1);
+  assert.match(rendered.errors[0].digest, /^NEXT_REDIRECT;replace;https:\/\/school\.example\.edu\/about\?lang=yo;308;$/);
+  assert.equal(calls.length, 1, "metadata and the alias page share a lookup");
+
+  const applyRequest = () => new NextRequest("https://school.example.edu/apply", { headers: { host: "school.example.edu" } });
+  const intake = await apply(applyRequest());
+  assert.equal(intake.status, 307);
+  assert.equal(intake.headers.get("location"), "https://apply.example.edu/s/synthetic-school");
+  assert.match(intake.headers.get("cache-control"), /no-store/);
+  const unsafe = proxy(new NextRequest(`https://${aliasHost}/?x=%5c`, { headers: { host: aliasHost } }));
   assert.equal(unsafe.status, 400);
   assert.equal(calls.length, 2);
+
   published = false;
-  const revoked = await proxy(new NextRequest("https://alias.example.edu/about", { headers: { host: "alias.example.edu" } }));
-  assert.equal(revoked.status, 200);
-  assert.equal(revoked.headers.get("location"), null);
-  assert.match(revoked.headers.get("cache-control"), /no-store/);
-  assert.equal(calls.length, 3, "proxy lookup must be fresh outside RSC");
-  published = true;
+  try {
+    const revoked = await render(aliasHost, ["/about"]);
+    assert.equal(revoked.errors.length, 1);
+    assert.match(revoked.errors[0].digest, /404/);
+    const deniedIntake = await apply(applyRequest());
+    assert.equal(deniedIntake.status, 404);
+    assert.equal(deniedIntake.headers.get("location"), null);
+    assert.match(deniedIntake.headers.get("cache-control"), /no-store/);
+    assert.equal(calls.length, 4, "both routes must see the revocation on the next request");
+  } finally {
+    published = true;
+  }
 });

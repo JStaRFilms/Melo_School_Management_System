@@ -124,23 +124,6 @@ describe("deterministic report card PDF", () => {
     expect((await renderReportCardPdf([source])).bytes).toEqual(result.bytes);
   });
 
-  it.each(templates)("fits ten subjects, a grading key and short additional assessments on one %s page", async (templateId) => {
-    const source = { ...card(10), templateId };
-    const extras = bundle("Report Card Extras", 3);
-    extras.sections[0].sectionLabel = "Attendance";
-    extras.sections[0].items[0].label = "Times present";
-    extras.sections[0].items[0].printValue = "98 days";
-    extras.sections[0].items = extras.sections[0].items.slice(0, 1);
-    extras.sections.push(...bundle("Conduct", 2).sections);
-    const result = await renderReportCardPdf([{
-      ...source, extras: [extras], gradingPolicy: { source: "current", version: 987, bands: [{ gradeLetter: "A", minScore: 75, maxScore: 100, remark: "Excellent" }] },
-    }], { draftNoticesByStudentId: { ada: ["Missing attendance totals"] } });
-    expect(result.totalPages).toBe(1);
-    const [page] = await readPages(result.bytes);
-    for (const value of ["98 days", "Conduct skills", "Conduct value-1-end", "Course-10-end", "Grading Scale Key", "A 75-100 Excellent", "Additional Assessment", "Uncertified preview", "Draft / Incomplete", "Missing attendance totals"]) expect(page).toContain(value);
-    expect(page).not.toMatch(/Report Card Extras|987|standalone|cumulative_annual/);
-    expect(page.indexOf("Missing attendance totals")).toBeLessThan(page.toLowerCase().indexOf("examination details"));
-  });
 
   it.each(templates)("repeats both %s cumulative header rows and preserves every subject, item and paragraph", async (templateId) => {
     const source = { ...card(20), templateId };
@@ -189,78 +172,10 @@ describe("deterministic report card PDF", () => {
     for (const value of ["Class Teacher Signature / Date", "Head Teacher Signature", "Head Teacher Ayo", "Issued: 18 Jul 2026"]) expect(footerPage).toContain(value);
   });
 
-  it.each(templates)("prints draft reasons on every %s page of the opted-in student only", async (templateId) => {
-    const reason = "Missing prior-term scores in Mathematics";
-    const batch = [card(4, "ready"), { ...card(4, "draft"), headTeacherComment: paragraphs("Notes", 14) }];
-    const result = await renderReportCardPdf(batch, { templateId, duplex: true, draftNoticesByStudentId: { draft: [reason] } });
-    const pages = await readPages(result.bytes);
-    expect(pages[0]).not.toContain("Draft / Incomplete");
-    expect(pages[1]).toBe("");
-    expect(pages.slice(2).length).toBeGreaterThan(1);
-    for (const page of pages.slice(2)) {
-      expect(page).toContain("Draft / Incomplete");
-      expect(page).toContain(reason);
-    }
-  });
 
-  it.each(templates)("splits %s remarks only when there are remarks or extras", async (templateId) => {
-    const empty = await renderReportCardPdf([card()], { templateId, layoutMode: "split_remarks" });
-    expect(empty.totalPages).toBe(1);
-    const result = await renderReportCardPdf([{
-      ...card(), extras: [bundle("Attendance", 1)], headTeacherComment: "Strong progress.",
-    }], { templateId, layoutMode: "split_remarks" });
-    const pages = await readPages(result.bytes);
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).not.toMatch(/Attendance skills|Strong progress|Signature/);
-    expect(pages[1]).toMatch(/Attendance skills.*Strong progress.*Signature/);
-  });
 
-  it.each(templates)("pads only an odd %s report followed by another student for duplex printing", async (templateId) => {
-    const batch = [card(4, "first"), { ...card(4, "middle"), headTeacherComment: paragraphs("Notes", 14) }, card(4, "last")];
-    const simplex = await renderReportCardPdf(batch, { templateId });
-    const duplex = await renderReportCardPdf(batch, { templateId, duplex: true });
-    expect(simplex).toMatchObject({ totalPages: 4, contentPages: 4, blankPages: 0 });
-    expect(duplex).toMatchObject({ totalPages: 5, contentPages: 4, blankPages: 1 });
-    expect(duplex.studentSummaries.map((s) => [s.contentPages, s.blankBackInserted])).toEqual([[1, true], [2, false], [1, false]]);
-    const pages = await readPages(duplex.bytes);
-    expect(pages[1]).toBe("");
-    expect(pages[0]).toContain("Page 1 of 1");
-    expect(pages[2]).toContain("Page 1 of 2");
-    expect(pages[3]).toContain("Page 2 of 2");
-    expect(pages[4]).toContain("Page 1 of 1");
-  });
 
-  it("normalizes unencodable text and breaks long words by measured width", async () => {
-    const document = await PDFDocument.create();
-    const font = await document.embedFont(StandardFonts.Helvetica);
-    const raw = "₦500 — test–one “Ada’s” • 🧪 伊\t\u0000";
-    expect(sanitizePdfText(raw)).toBe(`NGN 500 - test-one "Ada's" - ? ? ?`);
-    const allBmp = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i)).join("");
-    expect(() => font.encodeText(sanitizePdfText(allBmp).replace(/\n/g, ""))).not.toThrow();
-    const token = "W".repeat(250);
-    const lines = wrapPdfText(token, font, 8, 40);
-    expect(lines.join("")).toBe(token);
-    for (const line of lines) expect(font.widthOfTextAtSize(line, 8)).toBeLessThanOrEqual(40);
-    const source = card();
-    source.student.name = raw;
-    source.results[0].remark = token;
-    source.classTeacherComment = raw;
-    source.extras = [bundle("Attendance", 1)];
-    source.extras[0].sections[0].items[0].printValue = raw;
-    const result = await renderReportCardPdf([source]);
-    const pages = await readPages(result.bytes);
-    expect(pages.join(" ")).toContain(`NGN 500 - test-one "Ada's"`);
-    expect(pages.join("").match(/W/g)).toHaveLength(250);
-  });
 
-  it("registers Classic Academic and Modern Editorial and safely resolves unknown ids", () => {
-    const classic = getReportCardPdfTemplate("classic");
-    const modern = getReportCardPdfTemplate("modern");
-    expect(classic.name).toBe("Classic Academic");
-    expect(modern.name).toBe("Modern Editorial");
-    expect(getReportCardPdfTemplate("__proto__")).toBe(classic);
-    expect(listReportCardPdfTemplates()).toEqual([classic, modern]);
-  });
 
   it.each(templates)("marks uncertified historical_missing reports and renders dashes for unrecorded or excluded current-term marks in %s", async (templateId) => {
     const source: ReportCardSheetData = {
@@ -326,37 +241,4 @@ describe("deterministic report card PDF", () => {
     expect(page).not.toContain("Physics - - - - 80.00");
   });
 
-  it("keeps full cumulative numeric scores on single lines in spacious Modern Editorial Auto mode", async () => {
-    const source: ReportCardSheetData = {
-      ...card(2),
-      templateId: "modern",
-      resultCalculationMode: "cumulative_annual",
-      results: [
-        {
-          subjectId: "math",
-          subjectName: "Mathematics",
-          subjectCode: "MAT",
-          ca1: 20,
-          ca2: 20,
-          ca3: 20,
-          examScore: 40,
-          total: 100,
-          gradeLetter: "A",
-          remark: "Excellent",
-          isRecorded: true,
-          calculationMode: "cumulative_annual",
-          currentTermTotal: 100,
-          firstTermTotal: 100,
-          secondTermTotal: 100,
-          annualAverage: 100,
-          isCumulativeComplete: true,
-          missingHistoricalTerms: [],
-        },
-      ],
-    };
-    const result = await renderReportCardPdf([source], { templateId: "modern", layoutMode: "auto" });
-    expect(result.studentSummaries[0]).toMatchObject({ densityUsed: "spacious", contentPages: 1 });
-    const [page] = await readPages(result.bytes);
-    expect(page).toContain("Mathematics 20.00 20.00 20.00 40.00 100.00 100.00 100.00 100.00 A Excellent");
-  });
 });

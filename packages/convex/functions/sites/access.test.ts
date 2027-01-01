@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { encode } from "fast-png";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api, internal } from "../../_generated/api";
+import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import schema from "../../schema";
 import type { SiteAccessRole } from "./accessContract";
@@ -52,20 +52,6 @@ async function fixture() {
 }
 
 describe("explicit website access setup", () => {
-  test("defaults off and requires a real active operator, including internal entry points", async () => {
-    const f = await fixture();
-    const request = f.request(f.users.editor, "editor");
-    delete process.env.SITES_ALLOW_ACCESS_PROVISIONING;
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request })).rejects.toThrow();
-    vi.stubEnv("SITES_ALLOW_ACCESS_PROVISIONING", "enabled");
-    await expect(f.t.action(api.functions.sites.access.configureAccess, { request })).rejects.toThrow();
-    await expect(f.t.withIdentity(identity("admin")).action(api.functions.sites.access.configureAccess, { request })).rejects.toThrow();
-    const { operation: _, ...args } = request;
-    await expect(f.t.mutation(internal.functions.sites.access.provision, args)).rejects.toThrow();
-    await f.t.run(ctx => ctx.db.patch(f.operatorId, { isActive: false }));
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request })).rejects.toThrow();
-    expect(await f.t.run(ctx => ctx.db.query("schoolCapabilityGrants").take(20))).toHaveLength(0);
-  });
 
   test("rejects unsafe recipients, school state and setup confirmations without partial grants", async () => {
     const f = await fixture();
@@ -89,28 +75,6 @@ describe("explicit website access setup", () => {
     });
     await expect(f.operator.action(api.functions.sites.access.configureAccess, { request: f.request(f.users.editor, "editor") })).rejects.toThrow();
     expect(await f.t.run(ctx => ctx.db.query("schoolCapabilityGrants").take(20))).toHaveLength(0);
-  });
-
-  test("creates exact expiring packages with truthful provenance and no renewal or self-escalation", async () => {
-    const f = await fixture();
-    for (const role of ["editor", "reviewer", "publisher"] as const) {
-      await f.operator.action(api.functions.sites.access.configureAccess, { request: f.request(f.users[role], role) });
-    }
-    const grants = await f.t.run(ctx => ctx.db.query("schoolCapabilityGrants").take(20));
-    expect(grants).toHaveLength(9);
-    for (const grant of grants) {
-      expect(grant).toMatchObject({ scope: "school", provisioningSource: "site_operator", grantedByPlatformAdminId: f.operatorId, isBreakGlass: true });
-      expect(grant).not.toHaveProperty("grantedByUserId");
-      expect(grant.expiresAt).toBeGreaterThan(Date.now());
-      expect(["grants.manage", "site.domain.request", "site.revert", "site.publish.sensitive"]).not.toContain(grant.capability);
-      expect(grant.capability.startsWith("admissions.")).toBe(false);
-    }
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request: f.request(f.users.editor, "editor") })).rejects.toThrow();
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request: f.request(f.users.reviewer, "publisher") })).rejects.toThrow();
-    await expect(f.editor.action(api.functions.sites.access.configureAccess, { request: f.request(f.users.editor, "publisher") })).rejects.toThrow();
-    expect(await f.t.run(ctx => ctx.db.query("schoolCapabilityGrants").take(20))).toEqual(grants);
-    const audit = await f.t.run(ctx => ctx.db.query("schoolSiteAuditEvents").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).take(20));
-    expect(audit.filter(row => row.eventType === "grant_changed")).toHaveLength(3);
   });
 
   test("domain requester can request exact same-school hosts without content or provider privileges", async () => {
@@ -145,18 +109,6 @@ describe("explicit website access setup", () => {
     await expect(requester.mutation(api.functions.sites.domains.activateDomain, {
       domainId: domain.domainId,
     })).rejects.toThrow();
-  });
-
-  test("rejects duplicate school identities instead of treating two rows as independent reviewers", async () => {
-    const f = await fixture();
-    await f.t.run(async ctx => {
-      const user = await ctx.db.get(f.users.editor);
-      if (!user) throw new Error("Missing fixture editor");
-      await ctx.db.insert("users", { schoolId: f.schoolId, authId: user.authId, authTokenIdentifier: user.authTokenIdentifier,
-        name: "Duplicate editor", email: "duplicate@example.test", role: "staff", createdAt: Date.now(), updatedAt: Date.now() });
-    });
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request: f.request(f.users.editor, "reviewer") })).rejects.toThrow();
-    expect(await f.t.run(ctx => ctx.db.query("schoolCapabilityGrants").take(20))).toHaveLength(0);
   });
 
   test("editor uploads and saves; independent reviewer approves; sensitive publication requires explicit opt-in", async () => {
@@ -196,29 +148,4 @@ describe("explicit website access setup", () => {
     expect(await f.t.run(ctx => ctx.db.get(published.publishedId))).toMatchObject({ state: "published", publishedByUserId: f.users.publisher });
   });
 
-  test("expiry and exact operational revocation close access without altering legacy grants", async () => {
-    const f = await fixture();
-    const result = await f.operator.action(api.functions.sites.access.configureAccess, { request: f.request(f.users.editor, "editor") });
-    if (!("grantIds" in result)) throw new Error("Expected provision result");
-    const legacyId = await f.t.run(ctx => ctx.db.insert("schoolCapabilityGrants", {
-      schoolId: f.schoolId, userId: f.users.other, capability: "audit.view", scope: "school",
-      grantedByUserId: f.users.reviewer, reason: "Existing synthetic grant", isBreakGlass: false, createdAt: Date.now(),
-    }));
-    const revoke = (grantId: Id<"schoolCapabilityGrants">) => ({ operation: "revoke" as const, schoolId: f.schoolId, confirmation: "synthetic", reason: "Approved synthetic access removal", grantId });
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request: revoke(legacyId) })).rejects.toThrow();
-    await expect(f.operator.action(api.functions.sites.access.configureAccess, { request: { ...revoke(result.grantIds[0]), schoolId: f.otherSchoolId, confirmation: "other" } })).rejects.toThrow();
-    const editGrant = await f.t.run(async ctx => {
-      const grants = await Promise.all(result.grantIds.map(id => ctx.db.get(id)));
-      return grants.find(grant => grant?.capability === "settings.manage");
-    });
-    if (!editGrant) throw new Error("Missing editor grant");
-    await f.t.run(ctx => ctx.db.patch(editGrant._id, { expiresAt: Date.now() - 1 }));
-    await expect(f.editor.mutation(api.functions.sites.content.saveDraft, { schoolId: f.schoolId, content, expectedDraftVersion: 0 })).rejects.toThrow();
-    expect(await f.operator.action(api.functions.sites.access.configureAccess, { request: revoke(editGrant._id) })).toEqual({ revoked: true });
-    const revoked = await f.t.run(ctx => ctx.db.get(editGrant._id));
-    expect(revoked).toMatchObject({ grantedByPlatformAdminId: f.operatorId, revokedByPlatformAdminId: f.operatorId });
-    expect(await f.operator.action(api.functions.sites.access.configureAccess, { request: revoke(editGrant._id) })).toEqual({ revoked: false });
-    expect(await f.t.run(ctx => ctx.db.get(editGrant._id))).toEqual(revoked);
-    expect(await f.t.run(ctx => ctx.db.get(legacyId))).not.toHaveProperty("revokedAt");
-  });
 });

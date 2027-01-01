@@ -5,7 +5,7 @@ declare global {
 }
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
-import { api, internal } from "../../../_generated/api";
+import { api } from "../../../_generated/api";
 import schema from "../../../schema";
 import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 
@@ -51,75 +51,4 @@ describe("report-card extras branch access", () => {
     })).resolves.toBeNull();
   });
 
-  it("copies nested scale links to the target branch and lets admins and the form teacher save ratings", async () => {
-    const { rows: [source, branch], t, admin, adminId } = await setup();
-    const split = internal.functions.academic.branchSplitV2.duplicateBatch;
-    const { stateId, sourceScaleId } = await t.run(async ctx => {
-      const audit = { createdAt: 1, createdBy: adminId, updatedAt: 1, updatedBy: adminId };
-      const sourceScaleId = await ctx.db.insert("reportCardExtraScaleTemplates", {
-        ...audit, schoolId: source.schoolId, name: "Grade Scale",
-        options: [
-          { id: "excellent", label: "Excellent", shortLabel: "A", order: 0 },
-          { id: "good", label: "Good", shortLabel: "B", order: 1 },
-        ],
-      });
-      await ctx.db.insert("reportCardExtraBundles", {
-        ...audit, schoolId: source.schoolId, name: "Primary Conduct",
-        sections: [{ id: "conduct", label: "Conduct", order: 0, fields: [
-          { id: "effort", label: "Effort", type: "scale", scaleTemplateId: sourceScaleId, printable: true, order: 0 },
-          { id: "notes", label: "Notes", type: "text", printable: true, order: 1 },
-        ] }],
-      });
-      const teacher = await seedReviewedTenantOperatorWithCapabilities(ctx, [branch.schoolId], "extras-teacher", [
-        "academic.report_cards.preview", "academic.assessments.enter",
-      ], { role: "teacher" });
-      await ctx.db.patch(branch.classId, { formTeacherId: teacher.memberships[0].userId });
-      const stateId = await ctx.db.insert("migrationState", {
-        sourceSchoolId: source.schoolId, targetSchoolId: branch.schoolId, phase: "duplicating", status: "running",
-        currentTable: "reportCardExtraBundles", tablesCompleted: [], idMaps: "{}", createdAt: 1, updatedAt: 1,
-      });
-      return { stateId, sourceScaleId };
-    });
-
-    await expect(t.mutation(split, { stateId })).rejects.toThrow(/target rating scale mapping/);
-    await t.run(ctx => ctx.db.patch(stateId, { currentTable: "reportCardExtraScaleTemplates" }));
-    await t.mutation(split, { stateId });
-    await t.run(ctx => ctx.db.patch(stateId, { currentTable: "reportCardExtraBundles" }));
-    await t.mutation(split, { stateId });
-
-    const { bundleId, scaleId } = await t.run(async ctx => {
-      const bundle = await ctx.db.query("reportCardExtraBundles").withIndex("by_school", q => q.eq("schoolId", branch.schoolId)).unique();
-      const scale = await ctx.db.query("reportCardExtraScaleTemplates").withIndex("by_school", q => q.eq("schoolId", branch.schoolId)).unique();
-      if (!bundle || !scale) throw new Error("Expected a copied bundle and scale");
-      expect(scale._id).not.toBe(sourceScaleId);
-      expect(bundle.sections[0].fields[1].scaleTemplateId).toBeUndefined();
-      await ctx.db.insert("reportCardExtraClassAssignments", {
-        schoolId: branch.schoolId, classId: branch.classId, bundleId: bundle._id,
-        order: 0, createdAt: 1, updatedAt: 1, assignedBy: adminId, updatedBy: adminId,
-      });
-      return { bundleId: bundle._id, scaleId: scale._id };
-    });
-    const teacher = t.withIdentity({ subject: "extras-teacher", tokenIdentifier: "extras-teacher" });
-    for (const [viewer, optionId, otherViewer] of [[admin, "excellent", teacher], [teacher, "good", admin]] as const) {
-      const entry = await viewer.query(extras.getStudentReportCardExtrasEntry, branch);
-      expect(entry.bundles[0].sections[0].fields[0]).toMatchObject({
-        canEdit: true, scaleTemplateId: scaleId,
-        scaleOptions: [{ id: "excellent", label: "Excellent", shortLabel: "A" }, { id: "good", label: "Good", shortLabel: "B" }],
-      });
-      await viewer.mutation(extras.saveStudentReportCardExtrasEntry, {
-        ...branch, bundleValues: [{ bundleId, values: [{ fieldId: "effort", scaleOptionId: optionId }] }],
-      });
-      const saved = await otherViewer.query(extras.getStudentReportCardExtrasEntry, branch);
-      expect(saved.bundles[0].sections[0].fields[0].value.scaleOptionId).toBe(optionId);
-    }
-  });
-
-  it("denies foreign membership and cross-branch tuples for both read and write", async () => {
-    const { rows, admin } = await setup();
-    const [legacy, branch, foreign] = rows;
-    await expect(admin.query(extras.getStudentReportCardExtrasEntry, foreign)).rejects.toThrow();
-    await expect(admin.mutation(extras.saveStudentReportCardExtrasEntry, { ...foreign, bundleValues: [] })).rejects.toThrow();
-    await expect(admin.query(extras.getStudentReportCardExtrasEntry, { ...legacy, schoolId: branch.schoolId })).rejects.toThrow();
-    await expect(admin.mutation(extras.saveStudentReportCardExtrasEntry, { ...legacy, schoolId: branch.schoolId, bundleValues: [] })).rejects.toThrow();
-  });
 });

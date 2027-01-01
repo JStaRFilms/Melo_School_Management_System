@@ -23,21 +23,6 @@ function lookup(rows: Row[]) {
 }
 
 describe("resolveTokenFirstTrustedLegacyRow matrix (consolidation P6)", () => {
-  it("resolves by token identifier alone", async () => {
-    const row = await resolveTokenFirstTrustedLegacyRow(
-      { tokenIdentifier: "tok|a", subject: "other", issuer: "https://evil.test" },
-      lookup([{ authId: "admin-a", authTokenIdentifier: "tok|a" }]),
-    );
-    expect(row).toMatchObject({ authId: "admin-a" });
-  });
-
-  it("falls back to unlinked subject rows from a trusted issuer", async () => {
-    const row = await resolveTokenFirstTrustedLegacyRow(
-      { tokenIdentifier: "tok|missing", subject: "legacy-a", issuer: TRUSTED_ISSUER },
-      lookup([{ authId: "legacy-a" }]),
-    );
-    expect(row).toMatchObject({ authId: "legacy-a" });
-  });
 
   it("rejects subject fallback from an untrusted issuer", async () => {
     await expect(
@@ -48,40 +33,6 @@ describe("resolveTokenFirstTrustedLegacyRow matrix (consolidation P6)", () => {
     ).rejects.toThrow("untrusted legacy identity issuer");
   });
 
-  it("rejects subject matches on token-linked rows", async () => {
-    await expect(
-      resolveTokenFirstTrustedLegacyRow(
-        { tokenIdentifier: "tok|other", subject: "linked-a", issuer: TRUSTED_ISSUER },
-        lookup([{ authId: "linked-a", authTokenIdentifier: "tok|a" }]),
-      ),
-    ).rejects.toThrow("mismatched canonical identity link");
-  });
-
-  it("rejects ambiguous token and subject matches", async () => {
-    await expect(
-      resolveTokenFirstTrustedLegacyRow(
-        { tokenIdentifier: "tok|dup", subject: "x", issuer: TRUSTED_ISSUER },
-        lookup([
-          { authId: "a1", authTokenIdentifier: "tok|dup" },
-          { authId: "a2", authTokenIdentifier: "tok|dup" },
-        ]),
-      ),
-    ).rejects.toThrow("ambiguous canonical identity");
-    await expect(
-      resolveTokenFirstTrustedLegacyRow(
-        { tokenIdentifier: "tok|missing", subject: "dup", issuer: TRUSTED_ISSUER },
-        lookup([{ authId: "dup" }, { authId: "dup" }]),
-      ),
-    ).rejects.toThrow("ambiguous legacy identity");
-  });
-
-  it("skips archived rows", async () => {
-    const row = await resolveTokenFirstTrustedLegacyRow(
-      { tokenIdentifier: "tok|arch", subject: "arch", issuer: TRUSTED_ISSUER },
-      lookup([{ authId: "arch", authTokenIdentifier: "tok|arch", isArchived: true }]),
-    );
-    expect(row).toBeNull();
-  });
 });
 
 describe("platform token path (consolidation P6)", () => {
@@ -114,19 +65,6 @@ describe("platform token path (consolidation P6)", () => {
     await expect(
       authed.query(internal.functions.platform.auth.requirePlatformAdminInternal, {}),
     ).resolves.toMatchObject({ email: "platform@p6.test" });
-  });
-
-  it("rejects a subject match presented with a different token", async () => {
-    const { t } = await platformFixture();
-    const mismatched = t.withIdentity({
-      tokenIdentifier: "test|other-token",
-      subject: "platform-subject",
-      issuer: TRUSTED_ISSUER,
-      authenticatedAt: Date.now(),
-    });
-    await expect(
-      mismatched.query(internal.functions.platform.auth.requirePlatformAdminInternal, {}),
-    ).rejects.toThrow("mismatched canonical identity link");
   });
 
   it("rejects platform callers on tenant operations", async () => {

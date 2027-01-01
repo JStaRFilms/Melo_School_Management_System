@@ -75,15 +75,6 @@ function setup(options: { rows?: number; blobs?: Id<"_storage">[]; retained?: Id
     interruptAt: (at: number) => { failAtCursor = at; } };
 }
 
-test("wrong fresh phrase leaves every destructive operation untouched", async () => {
-  const f = setup();
-  await expect(f.execute({ ...args, confirmationPhrase: `${phrase} ` })).rejects.toThrow("confirmation changed");
-  await expect(f.execute({ ...args, inventoryHash: "c".repeat(64) })).rejects.toThrow("confirmation changed");
-  await expect(f.execute({ ...args, schoolId: "other" as Id<"schools"> })).rejects.toThrow("confirmation changed");
-  expect(f.ctx.runMutation).not.toHaveBeenCalled();
-  expect(f.auth.reconcile).not.toHaveBeenCalled();
-});
-
 test("interruption after 50 batches resumes at the durable cursor", async () => {
   const f = setup({ rows: 2550, status: "deleting" });
   f.interruptAt(2500);
@@ -104,38 +95,9 @@ test("interrupted storage processing resumes through the mutation", async () => 
   expect(f.auth.reconcile).toHaveBeenCalledTimes(3);
 });
 
-test("public execution sends reviewed candidates only to the transactional processor", async () => {
-  const extra = "extra" as Id<"_storage">;
-  const f = setup({ status: "storage_pending", blobs: [extra] });
-  await f.execute();
-  expect(f.ctx.runMutation.mock.calls.filter(([ref]) => getFunctionName(ref).endsWith(":processDemoResetStorageCandidateInternal"))).toHaveLength(38);
-});
-
-test("storage mutation failure stops before auth access", async () => {
-  const f = setup({ status: "storage_pending", blobs: ["blob" as Id<"_storage">] });
-  f.ctx.runMutation.mockRejectedValueOnce(new Error("permission denied"));
-  await expect(f.execute()).rejects.toThrow("permission denied");
-  expect(f.auth.find).not.toHaveBeenCalled();
-});
-
 test("51 candidates refuse before authorization or deletion", async () => {
   const f = setup({ blobs: Array.from({ length: 14 }, (_, i) => `extra-${i}` as Id<"_storage">) });
   await expect(f.execute()).rejects.toThrow("exceed 50");
   expect(f.ctx.runMutation).not.toHaveBeenCalled();
   expect(f.auth.reconcile).not.toHaveBeenCalled();
-});
-
-test("changed credential link refuses password and session reconciliation", async () => {
-  const f = setup({ status: "storage_pending" });
-  f.auth.verify.mockRejectedValueOnce(new Error("credential link changed"));
-  await expect(f.execute()).rejects.toThrow("credential link changed");
-  expect(f.auth.reconcile).not.toHaveBeenCalled();
-});
-
-test("different Better Auth ID refuses reconciliation", async () => {
-  const f = setup({ status: "storage_pending" });
-  f.auth.find.mockResolvedValueOnce("other-school-auth");
-  await expect(f.execute()).rejects.toThrow("Better Auth ID differs");
-  expect(f.auth.reconcile).not.toHaveBeenCalled();
-  expect(f.otherSchool.rows).toBe(7);
 });

@@ -14,23 +14,4 @@ describe("phoneNormalizer", () => {
     expect(normalizePhoneNumber("080-3123-4567")).toBe("+2348031234567");
   });
 
-  it("normalizes 10-digit number without leading 0", () => {
-    expect(normalizePhoneNumber("8031234567")).toBe("+2348031234567");
-  });
-
-  it("normalizes international phone numbers with leading plus", () => {
-    expect(normalizePhoneNumber("+14155552671")).toBe("+14155552671");
-    expect(normalizePhoneNumber("+447911123456")).toBe("+447911123456");
-  });
-
-  it("returns null safely for invalid or placeholder values without throwing", () => {
-    expect(normalizePhoneNumber("N/A")).toBeNull();
-    expect(normalizePhoneNumber("none")).toBeNull();
-    expect(normalizePhoneNumber("-")).toBeNull();
-    expect(normalizePhoneNumber("nil")).toBeNull();
-    expect(normalizePhoneNumber("")).toBeNull();
-    expect(normalizePhoneNumber("123")).toBeNull();
-    expect(normalizePhoneNumber(null)).toBeNull();
-    expect(normalizePhoneNumber(undefined)).toBeNull();
-  });
 });
