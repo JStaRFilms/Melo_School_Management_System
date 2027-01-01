@@ -120,8 +120,8 @@ export default function PlanningIndexPage() {
 function PlanningWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
   const selectors = api.functions.academic.teacherSelectors;
   const knowledge = api.functions.academic.lessonKnowledgeTeacher;
-  const classes = useQuery(selectors.getTeacherAssignableClasses, { schoolId });
-  const terms = useQuery(selectors.getTeacherActiveTerms, { schoolId });
+  const classes: ClassOption[] | undefined = useQuery(selectors.getTeacherAssignableClasses, { schoolId });
+  const terms: TermOption[] | undefined = useQuery(selectors.getTeacherActiveTerms, { schoolId });
 
   const [topicClassId, setTopicClassId] = useState("");
   const [topicTermId, setTopicTermId] = useState("");

@@ -304,7 +304,8 @@ describe("teacher selected-branch shell", () => {
 
     const tools = within(screen.getByRole("region", { name: "Teacher tools" }));
     expect(tools.getByRole("link", { name: "Open report cards" })).toHaveAttribute("href", "/assessments/report-cards");
-    expect(tools.getAllByRole("link")).toHaveLength(1);
+    expect(tools.getByRole("link", { name: "Open workbench" })).toHaveAttribute("href", "/assessments/report-card-workbench");
+    expect(tools.getAllByRole("link")).toHaveLength(2);
   });
 
   it("does not require a teacher assignment from an authorized school administrator", () => {

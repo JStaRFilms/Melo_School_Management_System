@@ -99,7 +99,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     const releaseKind = current.searchParams.get("releaseKind");
     current.search = "";
     current.hash = "";
-    if (releaseKind) current.searchParams.set("releaseKind", releaseKind);
+    if (releaseKind === "midterm_ca" || releaseKind === "full_term") current.searchParams.set("releaseKind", releaseKind);
     if (current.href !== window.location.href) window.history.replaceState(null, "", current);
     select();
     // A detail path also embeds the old school's application ID.

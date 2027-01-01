@@ -1,4 +1,3 @@
-/// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { expect, it, vi } from "vitest";
 import schema from "../../../schema";

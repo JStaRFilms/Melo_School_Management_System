@@ -5,6 +5,7 @@ import { api } from "@school/convex/_generated/api";
 import { useDirtyForm } from "@school/shared/drafts";
 import { useRouter } from "next/navigation";
 import { NarrativeSubjectEntry, type CommentRow } from "@school/shared";
+import type { Id as ConvexId } from "@school/convex/_generated/dataModel";
 import type { SelectionState, Id } from "@/lib/types";
 
 function UnsavedNarrativeDraft({ dirty, discard }: { dirty: boolean; discard: () => void }) {
@@ -40,7 +41,15 @@ export function LiveNarrativeEntry({ selection, schoolId }: { selection: Selecti
     if (!sessionId || !termId || !classId || !subjectId || !validSubject) throw new Error("Select a subject first");
     saving.current += 1;
     try {
-      await save({ schoolId, studentId: studentId as Id<"students">, comment, sessionId, termId, classId, subjectId });
+      await save({
+        schoolId: schoolId as ConvexId<"schools">,
+        studentId: studentId as ConvexId<"students">,
+        sessionId: sessionId as ConvexId<"academicSessions">,
+        termId: termId as ConvexId<"academicTerms">,
+        classId: classId as ConvexId<"classes">,
+        subjectId: subjectId as ConvexId<"subjects">,
+        comment,
+      });
     } finally { saving.current -= 1; }
   }} /></div>;
 }

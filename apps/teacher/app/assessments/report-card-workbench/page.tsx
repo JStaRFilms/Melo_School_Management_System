@@ -92,7 +92,7 @@ function ReportCardWorkbench({ access }: { access: Extract<WorkspaceAccessSummar
     ? urlSessionId
     : normalizedSessions[0]?.id ?? null;
 
-  const terms = useQuery(
+  const terms: SelectorOption[] | undefined = useQuery(
     api.functions.academic.teacherSelectors.getTermsBySession,
     effectiveSessionId ? { schoolId, sessionId: effectiveSessionId as Id<"academicSessions"> } : "skip",
   );

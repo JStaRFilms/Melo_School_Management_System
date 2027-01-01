@@ -487,11 +487,32 @@ describe("selected branch route adapters", () => {
     expect(getBranchScopedWorkspaceAccess("admin", "/admin/assets", selected).state).toBe("forbidden");
   });
 
+  it.each([
+    ["/assessments/exams", "academic.assessments.enter"],
+    ["/assessments/report-card-workbench", "academic.report_cards.preview"],
+    ["/assessments/report-card-extras", "academic.report_cards.preview"],
+    ["/planning", "academic.planning.use"],
+    ["/planning/videos", "academic.planning.use"],
+    ["/planning/question-bank", "academic.planning.use"],
+  ])("requires a target Teacher workspace role and authority on %s", (path, capability) => {
+    const viewer = {
+      ...selected, effectiveCapabilities: [capability],
+      compatibility: { ...selected.compatibility, permissionManaged: true, legacyRole: "teacher" },
+    };
+    expect(getBranchScopedWorkspaceAccess("teacher", path, viewer).state).toBe("allowed");
+    expect(getBranchScopedWorkspaceAccess("teacher", path, { ...viewer, effectiveCapabilities: [] }).state).toBe("forbidden");
+    for (const change of [{ legacyRole: "staff" }, { legacyUserId: null }]) {
+      expect(getBranchScopedWorkspaceAccess("teacher", path, {
+        ...viewer, compatibility: { ...viewer.compatibility, ...change },
+      }).state).toBe("forbidden");
+    }
+  });
+
   it("allows only the fully scoped teacher assessment, enrollment, and planning chains", () => {
     const teacher = {
       ...selected,
       effectiveCapabilities: ["academic.assessments.enter", "enrollment.intakes.manage", "academic.planning.use"],
-      compatibility: { ...selected.compatibility, legacyRole: "teacher" },
+      compatibility: { ...selected.compatibility, legacyRole: "teacher", permissionManaged: true },
       teacherAssignments: { source: "domain_checks_required" as const, legacyTeacherId: "teacher-two" },
     };
     expect(isWorkspaceBranchScopedRoute("teacher", "/")).toBe(true);
@@ -500,16 +521,16 @@ describe("selected branch route adapters", () => {
     expect(isWorkspaceBranchScopedRoute("teacher", "/enrollment/subjects")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/planning/lesson-plans")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/planning/library")).toBe(true);
-    expect(isWorkspaceBranchScopedRoute("teacher", "/planning/videos")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("teacher", "/planning/videos")).toBe(true);
     expect(getAccessibleWorkspaceSections("teacher", { access: teacher, branchScopedOnly: true }).map(section => section.href))
-      .toEqual(["/", "/assessments/exams/entry", "/enrollment/subjects", "/planning/library"]);
+      .toEqual(["/", "/assessments/exams/entry", "/enrollment/subjects", "/planning", "/planning/library", "/planning/videos"]);
     expect(getAccessibleWorkspaceSections("teacher", { access: teacher, branchScopedOnly: true, teacherHasAssignments: false }).map(section => section.href))
-      .toEqual(["/", "/planning/library"]);
+      .toEqual(["/", "/planning", "/planning/library", "/planning/videos"]);
     expect(getBranchScopedWorkspaceAccess("teacher", "/assessments/report-cards", {
       ...teacher,
       effectiveCapabilities: [...teacher.effectiveCapabilities, "academic.report_cards.preview"],
     }).state).toBe("allowed");
-    const unscopedDecision = getBranchScopedWorkspaceAccess("teacher", "/planning/videos", teacher);
+    const unscopedDecision = getBranchScopedWorkspaceAccess("teacher", "/planning/videos/unreviewed", teacher);
     expect(unscopedDecision.state).toBe("reconciliation_required");
     expect("message" in unscopedDecision ? unscopedDecision.message : "").not.toMatch(/domain adapters|data calls/i);
 

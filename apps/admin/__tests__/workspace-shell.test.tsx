@@ -632,8 +632,8 @@ describe("default-school shell", () => {
     const original = window.location.href;
     window.history.replaceState(null, "", `${path}?returnTo=old-queue#private`);
     availableBranches = [
-      { ...ready.branch, isHeadquarters: true },
-      { ...ready.branch, schoolId: "annex", name: "Annex", slug: "annex", isHeadquarters: false },
+      { ...ready.branch, status: "active", isHeadquarters: true },
+      { status: "active", schoolId: "annex", name: "Annex", slug: "annex", isHeadquarters: false },
     ];
     mocks.query.mockReturnValue({ ...ready.branch, features: { admissions: true } });
     mocks.departure.mockResolvedValueOnce(false);
@@ -659,19 +659,19 @@ describe("default-school shell", () => {
   it("clears the old report tuple before selecting another branch", async () => {
     path = "/assessments/report-cards";
     const original = window.location.href;
-    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&student=old&reference=old&trxref=old&melo_ref=old&releaseKind=final#private`);
+    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&student=old&reference=old&trxref=old&melo_ref=old&releaseKind=full_term#private`);
     access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview"] };
     availableBranches = [
       { ...ready.branch, status: "active", isHeadquarters: true },
       { ...ready.branch, status: "active", schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
     ];
     try {
-      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=final"));
+      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=full_term"));
       render(<StaffWorkspace><p>Report cards</p></StaffWorkspace>);
       fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
       fireEvent.click(screen.getByRole("option", { name: "Annex" }));
       await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
-      expect(window.location.search).toBe("?releaseKind=final");
+      expect(window.location.search).toBe("?releaseKind=full_term");
       expect(window.location.hash).toBe("");
     } finally {
       window.history.replaceState(null, "", original);

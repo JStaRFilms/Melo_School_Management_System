@@ -8,7 +8,7 @@ function getConvexUrl() {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ materialId: string }> }
 ) {
   const token = await getToken();
