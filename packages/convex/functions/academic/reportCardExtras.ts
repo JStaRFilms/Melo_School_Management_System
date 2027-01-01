@@ -208,11 +208,12 @@ function normalizeAttendanceText(value: string | null | undefined) {
 }
 
 export const listReportCardExtraScaleTemplates = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(scaleTemplateValidator),
-  handler: async (ctx) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
+  handler: async (ctx, args) => {
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: args.schoolId ? "academic.grading_bands.manage" : ACADEMIC_CONTEXT_CAPABILITIES });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
     const templates = await ctx.db
       .query("reportCardExtraScaleTemplates")
       .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
@@ -237,6 +238,7 @@ export const listReportCardExtraScaleTemplates = query({
 
 export const saveReportCardExtraScaleTemplate = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     templateId: v.optional(v.union(v.id("reportCardExtraScaleTemplates"), v.null())),
     name: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
@@ -245,8 +247,9 @@ export const saveReportCardExtraScaleTemplate = mutation({
   },
   returns: v.id("reportCardExtraScaleTemplates"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.grading_bands.manage" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.grading_bands.manage" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
 
     const name = args.name.trim();
     if (!name) throw new ConvexError("Scale template name is required");
@@ -292,11 +295,12 @@ export const saveReportCardExtraScaleTemplate = mutation({
 });
 
 export const listReportCardExtraBundles = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(bundleValidator),
-  handler: async (ctx) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
+  handler: async (ctx, args) => {
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: args.schoolId ? "academic.grading_bands.manage" : ACADEMIC_CONTEXT_CAPABILITIES });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
 
     const bundles = await ctx.db
       .query("reportCardExtraBundles")
@@ -339,6 +343,7 @@ export const listReportCardExtraBundles = query({
 
 export const saveReportCardExtraBundle = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     bundleId: v.optional(v.union(v.id("reportCardExtraBundles"), v.null())),
     name: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
@@ -347,8 +352,9 @@ export const saveReportCardExtraBundle = mutation({
   },
   returns: v.id("reportCardExtraBundles"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.grading_bands.manage" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.grading_bands.manage" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
 
     const name = args.name.trim();
     if (!name) throw new ConvexError("Bundle name is required");
@@ -395,13 +401,15 @@ export const saveReportCardExtraBundle = mutation({
 
 export const setClassReportCardExtraBundles = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     classId: v.id("classes"),
     bundleIds: v.array(v.id("reportCardExtraBundles")),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.grading_bands.manage" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.grading_bands.manage" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
 
     const classDoc = await ctx.db.get(args.classId);
     if (!classDoc || classDoc.schoolId !== schoolId || classDoc.isArchived) {
@@ -423,6 +431,7 @@ export const setClassReportCardExtraBundles = mutation({
       .withIndex("by_class", (q) => q.eq("classId", args.classId))
       .collect();
     for (const assignment of existingAssignments) {
+      if (assignment.schoolId !== schoolId) throw new ConvexError("Conflicting bundle assignment");
       await ctx.db.delete(assignment._id);
     }
 
@@ -481,13 +490,14 @@ export const getClassReportCardExtraBundles = query({
 });
 
 export const listSchoolReportCardExtraBundleAssignments = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(classBundleAssignmentValidator),
-  handler: async (ctx) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
+  handler: async (ctx, args) => {
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: args.schoolId ? "academic.grading_bands.manage" : ACADEMIC_CONTEXT_CAPABILITIES });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
 
-    const [assignments, bundles] = await Promise.all([
+    const [assignments, bundles, classes] = await Promise.all([
       ctx.db
         .query("reportCardExtraClassAssignments")
         .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
@@ -496,6 +506,7 @@ export const listSchoolReportCardExtraBundleAssignments = query({
         .query("reportCardExtraBundles")
         .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
         .collect(),
+      ctx.db.query("classes").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).collect(),
     ]);
 
     const bundleNames = new Map(
@@ -513,7 +524,9 @@ export const listSchoolReportCardExtraBundleAssignments = query({
       }
     >();
 
+    const classIds = new Set(classes.map((row) => row._id));
     for (const assignment of assignments) {
+      if (!classIds.has(assignment.classId)) continue;
       const bundleName = bundleNames.get(String(assignment.bundleId));
       if (!bundleName) {
         continue;
@@ -564,8 +577,8 @@ export const getStudentReportCardExtrasEntry = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
     const scopedStaff = args.schoolId && role !== "teacher";
-    if (scopedStaff) {
-      await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+    if (args.schoolId) {
       const classDoc = await ctx.db.get(args.classId);
       if (!classDoc || classDoc.schoolId !== schoolId || classDoc.isArchived) throw new ConvexError("Class not found");
     }
@@ -618,7 +631,7 @@ export const getStudentReportCardExtrasEntry = query({
 
     return {
       studentId: args.studentId,
-      studentName: getReadableUserName(studentUser).displayName || "Unnamed Student",
+      studentName: getReadableUserName(studentUser?.schoolId === schoolId ? studentUser : null).displayName || "Unnamed Student",
       classId: args.classId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -653,6 +666,7 @@ export const saveStudentReportCardExtrasEntry = mutation({
       schoolId: args.schoolId,
       capability: "academic.assessments.enter",
     });
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "academic.assessments.enter");
     const access = await getExtrasWorkspaceAccess(ctx, {
       userId,
       schoolId,
@@ -719,7 +733,7 @@ export const saveStudentReportCardExtrasEntry = mutation({
       .query("reportCardExtraClassAssignments")
       .withIndex("by_class", (q) => q.eq("classId", args.classId))
       .collect();
-    const assignedBundleIds = new Set(assignments.map((assignment) => String(assignment.bundleId)));
+    const assignedBundleIds = new Set(assignments.filter(assignment => assignment.schoolId === schoolId).map(assignment => String(assignment.bundleId)));
     const existingDocs = await ctx.db
       .query("reportCardExtraStudentValues")
       .withIndex("by_student_session_term", (q) =>

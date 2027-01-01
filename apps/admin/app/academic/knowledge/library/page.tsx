@@ -39,6 +39,8 @@ import { AdminSheet } from "@/components/ui/AdminSheet";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
+import { useDirtyForm } from "@school/shared/drafts";
 import type { SubjectRecord } from "@/types";
 import type { Id } from "@school/convex/_generated/dataModel";
 
@@ -174,14 +176,16 @@ function matchesSearch(material: KnowledgeLibraryListResponse["materials"][numbe
 }
 
 export default function KnowledgeLibraryPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <KnowledgeLibraryContent key={schoolId} schoolId={schoolId} /> : <LoadingShell />;
+}
+
+function KnowledgeLibraryContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const { workspaceAccess } = useAuth();
   const convex = useConvex();
-  const schoolId = workspaceAccess?.state === "ready"
-    ? workspaceAccess.branch.schoolId as Id<"schools">
-    : undefined;
-  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never) as SubjectRecord[] | undefined;
-  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never) as ClassOptionRecord[] | undefined;
-  const topics = useQuery("functions/academic/lessonKnowledgeAdmin:listAdminKnowledgeTopics" as never) as Array<{ _id: string; title: string; subjectId: string; subjectName: string; level: string; termId: string; status: string; }> | undefined;
+  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never, { schoolId } as never) as SubjectRecord[] | undefined;
+  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never, { schoolId } as never) as ClassOptionRecord[] | undefined;
+  const topics = useQuery("functions/academic/lessonKnowledgeAdmin:listAdminKnowledgeTopics" as never, { schoolId } as never) as Array<{ _id: string; title: string; subjectId: string; subjectName: string; level: string; termId: string; status: string; }> | undefined;
 
   const [filters, setFilters] = useState<KnowledgeLibraryFilterState>(DEFAULT_FILTERS);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -190,7 +194,7 @@ export default function KnowledgeLibraryPage() {
   const queryArgs = useKnowledgeLibraryQueryArgs(filters, debouncedSearch);
   const libraryData = useQuery(
     "functions/academic/lessonKnowledgeAdmin:listAdminKnowledgeMaterials" as never,
-    queryArgs as never
+    { ...queryArgs, schoolId } as never
   ) as KnowledgeLibraryListResponse | undefined;
   const [readinessObservedAt, setReadinessObservedAt] = useState(() => Date.now());
   useEffect(() => {
@@ -201,7 +205,7 @@ export default function KnowledgeLibraryPage() {
   }, [isUploadOpen]);
   const uploadReadinessData = useQuery(
     "functions/academic/knowledgeUploadReadiness:getKnowledgeMaterialUploadReadiness" as never,
-    schoolId && isUploadOpen ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
+    isUploadOpen ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
   ) as {
     fingerprintVersion?: 0 | 1;
     hasPlanningPermission: boolean;
@@ -249,6 +253,13 @@ export default function KnowledgeLibraryPage() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [trackedUploadIds, setTrackedUploadIds] = useState<string[]>([]);
+  useDirtyForm({
+    name: "Knowledge library", isDirty: isUploadOpen || isSavingDetails || isSavingState,
+    discard: () => {
+      if (isUploading || isSavingDetails || isSavingState) throw new Error("Wait for the library changes to finish saving.");
+      setIsUploadOpen(false);
+    },
+  });
 
   const requestKnowledgeMaterialUpload = useMutation(
     "functions/academic/lessonKnowledgeIngestion:requestSecureKnowledgeMaterialUpload" as never,
@@ -261,7 +272,7 @@ export default function KnowledgeLibraryPage() {
   const createTopic = useMutation("functions/academic/lessonKnowledgeAdmin:createAdminKnowledgeTopic" as never);
   const trackedUploadStatuses = useQuery(
     "functions/academic/knowledgeUploadReadiness:getTrackedKnowledgeMaterialProcessingStatuses" as never,
-    schoolId && trackedUploadIds.length > 0
+    trackedUploadIds.length > 0
       ? ({ schoolId, materialIds: trackedUploadIds } as never)
       : ("skip" as never),
   ) as Array<{
@@ -272,7 +283,7 @@ export default function KnowledgeLibraryPage() {
 
   const detailQuery = useQuery(
     "functions/academic/lessonKnowledgeAdmin:getAdminKnowledgeMaterial" as never,
-    selectedMaterialId ? ({ materialId: selectedMaterialId } as never) : ("skip" as never)
+    selectedMaterialId ? ({ schoolId, materialId: selectedMaterialId } as never) : ("skip" as never)
   ) as KnowledgeLibraryDetailResponse | undefined;
 
   useEffect(() => {
@@ -389,6 +400,7 @@ export default function KnowledgeLibraryPage() {
       );
       const uploadToken = crypto.randomUUID();
       const upload = (await requestKnowledgeMaterialUpload({
+        schoolId,
         uploadToken,
         fileName: data.file.name,
         contentType: data.contentType,
@@ -421,6 +433,7 @@ export default function KnowledgeLibraryPage() {
       );
       if (!response.ok) throw new Error("The secure file transfer was rejected.");
       const finalized = await finalizeKnowledgeMaterialUpload({
+        schoolId,
         uploadIntentId: upload.uploadIntentId as never,
       } as never) as { materialId: string };
       setTrackedUploadIds((current) =>
@@ -443,7 +456,6 @@ export default function KnowledgeLibraryPage() {
   };
 
   const handleDuplicateCheck = async (sha256: string): Promise<boolean> => {
-    if (!schoolId) throw new Error("Select an active school before uploading.");
     const result = await convex.query(
       "functions/academic/knowledgeUploadReadiness:checkKnowledgeMaterialFileDuplicate" as never,
       { schoolId, sha256 } as never,
@@ -464,6 +476,7 @@ export default function KnowledgeLibraryPage() {
     setIsSavingDetails(true);
     try {
       await updateDetails({
+        schoolId,
         materialId: args.materialId,
         title: args.title,
         description: args.description ?? null,
@@ -495,6 +508,7 @@ export default function KnowledgeLibraryPage() {
     setIsSavingDetails(true);
     try {
       const result = (await createTopic({
+        schoolId,
         title: args.title,
         summary: args.summary ?? null,
         subjectId: args.subjectId,
@@ -537,6 +551,7 @@ export default function KnowledgeLibraryPage() {
     setIsSavingState(true);
     try {
       const result = (await updateState({
+        schoolId,
         materialId: args.materialId,
         ...(args.visibility ? { visibility: args.visibility } : {}),
         ...(args.reviewStatus ? { reviewStatus: args.reviewStatus } : {}),

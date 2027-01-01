@@ -3,23 +3,29 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 
 export function CommentSection({
   reportCard,
   isLoading,
+  canEdit = true,
   canEditHeadTeacherComment,
   onSave,
 }: {
   reportCard?: ReportCardSheetData;
   isLoading: boolean;
+  canEdit?: boolean;
   canEditHeadTeacherComment: boolean;
   onSave: (payload: {
     classTeacherComment: string | null;
     headTeacherComment?: string | null;
   }) => Promise<void>;
 }) {
-  const [classDraft, setClassDraft] = useState("");
-  const [headDraft, setHeadDraft] = useState("");
+  const initialClassVal = reportCard?.classTeacherComment || "";
+  const initialHeadVal = reportCard?.headTeacherComment || "";
+  const [classDraft, setClassDraft] = useState(initialClassVal);
+  const [headDraft, setHeadDraft] = useState(initialHeadVal);
+  const [saved, setSaved] = useState({ classText: initialClassVal, headText: initialHeadVal });
   const [status, setStatus] = useState<
     | { type: "idle" }
     | { type: "saving" }
@@ -27,48 +33,55 @@ export function CommentSection({
     | { type: "error"; message: string }
   >({ type: "idle" });
 
-  const initialClassVal = reportCard?.classTeacherComment || "";
   const authorityTitle = reportCard?.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE;
-  const initialHeadVal = reportCard?.headTeacherComment || "";
   const txRef = useRef<number | null>(null);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const cancelTimer = () => {
+    if (txRef.current !== null) window.clearTimeout(txRef.current);
+    txRef.current = null;
+  };
+  useEffect(() => cancelTimer, []);
 
-  useEffect(() => {
-    setClassDraft(initialClassVal);
-    setHeadDraft(initialHeadVal);
-    setStatus({ type: "idle" });
-  }, [
-    initialClassVal,
-    initialHeadVal,
-    reportCard?.student._id,
-    reportCard?.sessionName,
-    reportCard?.termName,
-  ]);
+  const save = async (classText: string, headText: string) => {
+    try {
+      const operation = (inFlight.current ?? Promise.resolve()).catch(() => {}).then(async () => {
+        await onSave({ classTeacherComment: classText || null, headTeacherComment: headText || null });
+        setSaved({ classText, headText });
+      });
+      inFlight.current = operation;
+      try { await operation; } finally { if (inFlight.current === operation) inFlight.current = null; }
+      setStatus({ type: "success" });
+    } catch (err) {
+      setStatus({ type: "error", message: err instanceof Error ? err.message : "Failed to save comment" });
+      throw err;
+    }
+  };
+  useDirtyForm({
+    name: "Report comments",
+    isDirty: classDraft !== saved.classText || headDraft !== saved.headText || status.type === "saving",
+    save: async () => {
+      cancelTimer();
+      await save(classDraft, headDraft);
+    },
+    discard: () => {
+      if (inFlight.current) throw new Error("Wait for the comments to finish saving.");
+      cancelTimer();
+      setClassDraft(saved.classText);
+      setHeadDraft(saved.headText);
+      setStatus({ type: "idle" });
+    },
+  });
 
   const handleChange = (type: "class" | "head", value: string) => {
     const next = value.slice(0, 1000);
     if (type === "class") setClassDraft(next);
     if (type === "head") setHeadDraft(next);
 
-    if (txRef.current) clearTimeout(txRef.current);
-
+    cancelTimer();
     setStatus({ type: "saving" });
-    txRef.current = window.setTimeout(async () => {
-      try {
-        await onSave({
-          classTeacherComment:
-            type === "class" ? next || null : classDraft || null,
-          headTeacherComment:
-            type === "head" ? next || null : headDraft || null,
-        });
-        setStatus({ type: "success" });
-        setTimeout(() => setStatus({ type: "idle" }), 2000);
-      } catch (err) {
-        setStatus({
-          type: "error",
-          message:
-            err instanceof Error ? err.message : "Failed to save comment",
-        });
-      }
+    txRef.current = window.setTimeout(() => {
+      txRef.current = null;
+      void save(type === "class" ? next : classDraft, type === "head" ? next : headDraft).catch(() => {});
     }, 1200);
   };
 
@@ -84,7 +97,7 @@ export function CommentSection({
   return (
     <section className="flex flex-col gap-4">
       {/* ---- Head Teacher Comment ---- */}
-      {canEditHeadTeacherComment ? (
+      {canEdit && canEditHeadTeacherComment ? (
         <div className="flex flex-col rounded-xl border border-ui-border bg-ui-surface p-5 shadow-sm overflow-hidden">
           <div className="mb-3 flex items-center justify-between">
             <label className="text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
@@ -123,11 +136,11 @@ export function CommentSection({
             >
               {headDraft.length}/1000
             </span>
-            {headDraft !== initialHeadVal && status.type !== "saving" && (
+            {headDraft !== saved.headText && status.type !== "saving" && (
               <button
                 type="button"
                 onClick={() => {
-                  setHeadDraft(initialHeadVal);
+                  setHeadDraft(saved.headText);
                   setStatus({ type: "idle" });
                 }}
                 className="text-[11px] font-semibold text-ui-fg-muted transition hover:text-ui-fg"
@@ -174,7 +187,8 @@ export function CommentSection({
         </div>
 
         <textarea
-          value={classDraft}
+          value={canEdit ? classDraft : initialClassVal}
+          readOnly={!canEdit}
           onChange={(e) => handleChange("class", e.target.value)}
           placeholder="Enter comments about this student's performance..."
           className="min-h-[120px] w-full resize-y rounded-xl border border-ui-border bg-ui-surface p-4 text-[13px] font-medium leading-relaxed text-ui-fg shadow-sm transition placeholder:text-ui-fg-muted focus:border-ui-border focus:ring-1 focus:ring-ui-accent-fg outline-none"
@@ -189,11 +203,11 @@ export function CommentSection({
           >
             {classDraft.length}/1000
           </span>
-          {classDraft !== initialClassVal && status.type !== "saving" && (
+          {classDraft !== saved.classText && status.type !== "saving" && (
             <button
               type="button"
               onClick={() => {
-                setClassDraft(initialClassVal);
+                setClassDraft(saved.classText);
                 setStatus({ type: "idle" });
               }}
               className="text-[11px] font-semibold text-ui-fg-muted transition hover:text-ui-fg"

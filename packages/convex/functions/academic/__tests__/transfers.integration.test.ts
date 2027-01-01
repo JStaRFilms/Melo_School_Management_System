@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import schema from "../../../schema";
 import { api } from "../../../_generated/api";
 import type { Doc, Id } from "../../../_generated/dataModel";
+import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 
 declare global {
   interface ImportMeta {
@@ -716,6 +717,65 @@ describe("Task B-09 / M8: Within-Group Transfer Foundation & Verification (F4/MX
     );
   });
 
+  it("rejects a suspended source and blocks departure while a governed transfer is open", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const source = t.withIdentity(h.adminAIdentity);
+    const args = { sourceSchoolId: h.schoolA, destinationSchoolId: h.schoolB, studentId: h.studentId, guardianConsentRecorded: true, guardianConsentMethod: "Reviewed consent" };
+    const initiated = await source.mutation(initiateStudentTransferRef, args);
+    await expect(source.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, { studentId: h.studentId, action: "suspend", expectedRevision: 0, operationKey: "blocked-departure", reason: "Leave" })).rejects.toThrow("open governed transfer");
+    await source.mutation(rejectOrCancelTransferRef, { transferId: initiated.transferId, action: "cancelled", reason: "Cancelled proposal for review" });
+    await source.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, { studentId: h.studentId, action: "suspend", expectedRevision: 0, operationKey: "suspended-source", reason: "Leave" });
+    await expect(source.mutation(initiateStudentTransferRef, args)).rejects.toThrow("inactive");
+  });
+
+  it("2. Negative: Attempting transfer between schools in different groups is strictly rejected (Cross-Group Gate)", async () => {
+    const t = convexTest(schema, modules);
+    const harness = await setupTestHarness(t);
+
+    const adminA = t.withIdentity(harness.adminAIdentity);
+
+    // Attempt transfer between School A (Group A) and School C (Group B)
+    await expect(
+      adminA.mutation(initiateStudentTransferRef, {
+        sourceSchoolId: harness.schoolA,
+        destinationSchoolId: harness.schoolC,
+        studentId: harness.studentId,
+        guardianConsentRecorded: true,
+        guardianConsentMethod: "written_parental_consent",
+      }),
+    ).rejects.toThrow(
+      "Cross-group transfers are not permitted. Transferee schools must belong to the same verified school group.",
+    );
+  });
+
+  it("3. Negative: Attempting to accept before source release is rejected (Two-Phase Commit Gate)", async () => {
+    const t = convexTest(schema, modules);
+    const harness = await setupTestHarness(t);
+
+    const adminA = t.withIdentity(harness.adminAIdentity);
+    const adminB = t.withIdentity(harness.adminBIdentity);
+
+    // 1. Initiate transfer (status is "initiated")
+    const { transferId } = await adminA.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: harness.schoolA,
+      destinationSchoolId: harness.schoolB,
+      studentId: harness.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "in_person_declaration",
+    });
+
+    // 2. Destination Admin attempts to accept BEFORE source branch release
+    await expect(
+      adminB.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: harness.classBId,
+      }),
+    ).rejects.toThrow(
+      "Cannot accept transfer: transfer is in status 'initiated', expected 'source_released'",
+    );
+  });
+
   it("4. Privacy verification: Sensitive safeguarding notes, disciplinary incidents, and parent debt balances are strictly omitted from portable transfer record", async () => {
     const t = convexTest(schema, modules);
     const harness = await setupTestHarness(t);
@@ -903,6 +963,188 @@ describe("Task B-09 / M8: Within-Group Transfer Foundation & Verification (F4/MX
     ).toBeUndefined();
   });
 
+  it("5a. treats legacy schools without an explicit status as active", async () => {
+    const t = convexTest(schema, modules);
+    const harness = await setupTestHarness(t);
+    const adminA = t.withIdentity(harness.adminAIdentity);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(harness.schoolA, { status: undefined });
+      await ctx.db.patch(harness.schoolB, { status: undefined });
+    });
+
+    const workspace = await adminA.query(transfersApi.getTransferWorkspace, {
+      schoolId: harness.schoolA,
+    });
+    expect(workspace.allowed).toBe(true);
+    if (!workspace.allowed) throw new Error("Expected allowed workspace");
+    expect(workspace.destinations.map((school) => school._id)).toContain(
+      harness.schoolB,
+    );
+    await expect(
+      adminA.mutation(initiateStudentTransferRef, {
+        sourceSchoolId: harness.schoolA,
+        destinationSchoolId: harness.schoolB,
+        studentId: harness.studentId,
+        guardianConsentRecorded: true,
+        guardianConsentMethod: "signed_form",
+      }),
+    ).resolves.toMatchObject({ status: "initiated" });
+  });
+
+  it("5b. paginates established branch history and filters status in the index", async () => {
+    const t = convexTest(schema, modules);
+    const harness = await setupTestHarness(t);
+    const adminA = t.withIdentity(harness.adminAIdentity);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 501; index += 1) {
+        await ctx.db.insert("studentTransfers", {
+          groupId: harness.groupA,
+          sourceSchoolId: harness.schoolA,
+          destinationSchoolId: harness.schoolB,
+          studentId: harness.studentId,
+          sourceStudentUserId: harness.studentUserId,
+          studentName: `Student ${index}`,
+          guardianConsentRecorded: true,
+          guardianConsentMethod: "signed_form",
+          status: index === 500 ? "completed" : "initiated",
+          createdAt: index,
+          updatedAt: index,
+        });
+      }
+    });
+
+    const first = await adminA.query(listTransfersBySchoolRef, {
+      schoolId: harness.schoolA,
+      direction: "source",
+      paginationOpts: { numItems: 500, cursor: null },
+    });
+    expect(first.page).toHaveLength(500);
+    expect(first.page[0]?.status).toBe("completed");
+    expect(first.isDone).toBe(false);
+    const second = await adminA.query(listTransfersBySchoolRef, {
+      schoolId: harness.schoolA,
+      direction: "source",
+      paginationOpts: { numItems: 500, cursor: first.continueCursor },
+    });
+    expect(second.page).toHaveLength(1);
+    expect(second.isDone).toBe(true);
+
+    const completed = await adminA.query(listTransfersBySchoolRef, {
+      schoolId: harness.schoolA,
+      direction: "source",
+      status: "completed",
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+    expect(completed.page).toHaveLength(1);
+    expect(completed.page[0]?.status).toBe("completed");
+  });
+
+  it("6. Manual destination admission number supports explicit reviewed counter advance and exact replay", async () => {
+    const t = convexTest(schema, modules);
+    const harness = await setupTestHarness(t);
+    const adminA = t.withIdentity(harness.adminAIdentity);
+    const adminB = t.withIdentity(harness.adminBIdentity);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(harness.adminBMembershipId, {
+        permissionsManagedAt: Date.now(),
+      });
+      await ctx.db.insert("membershipDirectGrants", {
+        membershipId: harness.adminBMembershipId,
+        capability: "enrollment.intakes.manage",
+        grantedAt: Date.now(),
+        reason: "Managed destination transfer authority",
+      });
+    });
+    const { transferId } = await adminA.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: harness.schoolA,
+      destinationSchoolId: harness.schoolB,
+      studentId: harness.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "signed_form",
+    });
+    await adminA.mutation(authorizeSourceReleaseRef, { transferId });
+
+    await expect(
+      adminB.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: harness.classBId,
+        admissionNumberOverride: "IKY-2026-0001",
+        admissionNumberOverrideConfirmed: true,
+        admissionNumberOverrideReason: "Registrar correction",
+      }),
+    ).rejects.toThrow("enrollment.admissions.override_number");
+
+    const levelCounterId = await t.run(async (ctx) => {
+      await ctx.db.insert("membershipDirectGrants", {
+        membershipId: harness.adminBMembershipId,
+        capability: "enrollment.admissions.override_number",
+        grantedAt: Date.now(),
+        reason: "Transfer admissions registrar",
+      });
+      return await ctx.db.insert("admissionNumberSequences", {
+        schoolId: harness.schoolB,
+        key: "jss1",
+        name: "JSS 1 admissions",
+        level: "jss1",
+        currentSequence: 7,
+        resetFrequency: "continuous",
+        resetPeriod: "continuous",
+        status: "active",
+        configVersion: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    });
+
+    await expect(
+      adminB.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: harness.classBId,
+        admissionNumberOverride: "IKY-2026-0001",
+        admissionNumberOverrideConfirmed: true,
+      }),
+    ).rejects.toThrow("requires a reason");
+
+    const numbering = await reviewedNumbering(t, harness.adminBIdentity, harness.schoolB, harness.classBId);
+    expect(numbering.expectedCounterKey).toBe("jss1");
+    const acceptance = {
+      transferId,
+      destinationClassId: harness.classBId,
+      admissionNumberOverride: "IKY-2026-0001",
+      admissionNumberOverrideConfirmed: true,
+      admissionNumberOverrideReason: "Registrar correction",
+      admissionNumberCounterDecision: "advance" as const,
+      advanceCounterTo: 10,
+      ...numbering,
+    };
+    const accepted = await adminB.mutation(acceptDestinationTransferRef, acceptance);
+    expect(await adminB.mutation(acceptDestinationTransferRef, acceptance)).toEqual(accepted);
+    expect(accepted.destinationAdmissionNumber).toBe("IKY-2026-0001");
+    const manualClaims = await t.run((ctx) =>
+      ctx.db.query("admissionNumberClaims").collect(),
+    );
+    expect(manualClaims).toHaveLength(1);
+    const counters = await t.run(async (ctx) => ({
+      reviewedLevel: await ctx.db.get(levelCounterId),
+      defaultPolicy: await ctx.db.query("admissionNumberPolicies").first(),
+    }));
+    expect(counters.reviewedLevel?.currentSequence).toBe(10);
+    expect(counters.defaultPolicy?.currentSequence).toBe(1);
+    const audit = await t.run(async (ctx) =>
+      ctx.db
+        .query("auditEvents")
+        .withIndex("by_module_and_action", (q) =>
+          q
+            .eq("module", "enrollment")
+            .eq("action", "student_transfer.destination_accept"),
+        )
+        .first(),
+    );
+    expect(audit?.safeSummary).toContain(
+      "confirmed manual override: Registrar correction",
+    );
+  });
+
   it("7. Additional Gates: Guardian consent requirement and transfer cancellation/rejection lifecycle", async () => {
     const t = convexTest(schema, modules);
     const harness = await setupTestHarness(t);
@@ -1015,6 +1257,74 @@ describe("Task B-09 / M8: Within-Group Transfer Foundation & Verification (F4/MX
 });
 
 describe("U6 routed workflow contracts", () => {
+  it("keeps the transfer pilot default-off and normalizes invalid history IDs", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const source = t.withIdentity(h.adminAIdentity);
+    await t.run((ctx) => ctx.db.patch(h.groupA, { studentTransfersEnabled: undefined }));
+    expect(await source.query(transfersApi.getTransferWorkspace, { schoolId: h.schoolA })).toEqual({ allowed: false });
+    await expect(source.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA,
+      destinationSchoolId: h.schoolB,
+      studentId: h.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "Written consent",
+    })).rejects.toThrow("not enabled");
+    expect(await source.query(getStudentTransferHistoryRef, { studentId: "not-a-convex-id" })).toEqual([]);
+  });
+
+  it("does not let finalized transfer history exhaust active-transfer checks", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 501; index += 1) {
+        await ctx.db.insert("studentTransfers", {
+          groupId: h.groupA,
+          sourceSchoolId: h.schoolA,
+          destinationSchoolId: h.schoolB,
+          studentId: h.studentId,
+          sourceStudentUserId: h.studentUserId,
+          studentName: "Historical student",
+          guardianConsentRecorded: true,
+          guardianConsentMethod: "Written",
+          status: "cancelled",
+          cancellationReason: "Historical attempt",
+          createdAt: index,
+          updatedAt: index,
+        });
+      }
+    });
+    await expect(t.withIdentity(h.adminAIdentity).mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA,
+      destinationSchoolId: h.schoolB,
+      studentId: h.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "Written consent",
+    })).resolves.toMatchObject({ status: "initiated" });
+  });
+
+  it("scopes dual-authorized operators to the selected transfer party", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const tokenIdentifier = "https://transfer.test|regional";
+    await t.run(ctx => seedReviewedTenantOperatorWithCapabilities(ctx, [h.schoolA, h.schoolB, h.schoolC], tokenIdentifier, ["enrollment.intakes.manage"]));
+    const operator = t.withIdentity({ subject: "regional", tokenIdentifier });
+    const { transferId } = await operator.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA, destinationSchoolId: h.schoolB, studentId: h.studentId,
+      guardianConsentRecorded: true, guardianConsentMethod: "Signed form",
+    });
+    await expect(operator.query(getTransferRef, { schoolId: h.schoolC, transferId })).resolves.toBeNull();
+    await expect(operator.query(getStudentTransferHistoryRef, { schoolId: h.schoolB, studentId: h.studentId })).resolves.toEqual([]);
+    await expect(t.withIdentity(h.adminAIdentity).query(getTransferRef, { schoolId: h.schoolB, transferId })).rejects.toThrow();
+    await expect(operator.mutation(authorizeSourceReleaseRef, { schoolId: h.schoolB, transferId })).rejects.toThrow("Transfer record not found");
+    await expect(operator.mutation(rejectOrCancelTransferRef, { schoolId: h.schoolB, transferId, action: "cancelled", reason: "Wrong side" })).rejects.toThrow("not available in this branch");
+    await expect(operator.mutation(acceptDestinationTransferRef, { schoolId: h.schoolA, transferId, destinationClassId: h.classBId })).rejects.toThrow("Transfer record not found");
+    await operator.mutation(authorizeSourceReleaseRef, { schoolId: h.schoolA, transferId, sourceReleaseNote: "Private source evidence" });
+    const destinationView = await operator.query(getTransferRef, { schoolId: h.schoolB, transferId });
+    expect(destinationView).toMatchObject({ status: "source_released", sourceReleaseRecorded: true });
+    expect(destinationView).not.toHaveProperty("sourceReleaseNote");
+    await expect(operator.query(getTransferRef, { transferId })).resolves.toMatchObject({ sourceReleaseNote: "Private source evidence" });
+  });
 
   it("replays transfer idempotently, rejects altered or stale intent, and keeps numbering claims", async () => {
     const t = convexTest(schema, modules);
@@ -1143,6 +1453,179 @@ describe("U6 routed workflow contracts", () => {
     expect(sourceView).not.toHaveProperty("destinationSessionId");
   });
 
+  it("selectors expose only same-group names and own rosters; sessions, group and source state are rechecked", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const source = t.withIdentity(h.adminAIdentity);
+    const destination = t.withIdentity(h.adminBIdentity);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 501; index += 1) {
+        await ctx.db.insert("classes", {
+          schoolId: h.schoolA,
+          name: `Archived ${index}`,
+          level: "Legacy",
+          isArchived: true,
+          createdAt: index,
+          updatedAt: index,
+        });
+        await ctx.db.insert("students", {
+          schoolId: h.schoolA,
+          classId: h.classAId,
+          userId: h.studentUserId,
+          admissionNumber: `HIST-${index}`,
+          enrollmentStatus: "transferred_out",
+          createdAt: index,
+          updatedAt: index,
+        });
+        await ctx.db.insert("academicSessions", {
+          schoolId: h.schoolA,
+          name: `Archived session ${index}`,
+          startDate: index * 2,
+          endDate: index * 2 + 1,
+          isActive: false,
+          isArchived: true,
+          createdAt: index,
+          updatedAt: index,
+        });
+      }
+    });
+    const workspace = await source.query(transfersApi.getTransferWorkspace, {
+      schoolId: h.schoolA,
+    });
+    expect(
+      workspace.allowed && workspace.destinations.map((d) => d._id),
+    ).toEqual([h.schoolB]);
+    await expect(
+      source.query(transfersApi.listTransferCandidates, {
+        schoolId: h.schoolA,
+        classId: h.classBId,
+      }),
+    ).rejects.toThrow();
+    expect(
+      await source.query(transfersApi.getTransferWorkspace, {
+        schoolId: h.schoolB,
+      }),
+    ).toEqual({ allowed: false });
+    expect(
+      await source.query(transfersApi.listTransferCandidates, {
+        schoolId: h.schoolA,
+        classId: h.classAId,
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        _id: h.studentId,
+        name: "Oluwaseun Adeyemi",
+      }),
+    ]);
+    await t.run(async (ctx) => {
+      const membership = await ctx.db.get(h.adminBMembershipId);
+      if (!membership?.legacyUserId) throw new Error("Missing foreign user");
+      await ctx.db.patch(h.studentId, { userId: membership.legacyUserId });
+    });
+    expect(
+      await source.query(transfersApi.listTransferCandidates, {
+        schoolId: h.schoolA,
+        classId: h.classAId,
+      }),
+    ).toEqual([]);
+    await expect(
+      source.mutation(initiateStudentTransferRef, {
+        sourceSchoolId: h.schoolA,
+        destinationSchoolId: h.schoolB,
+        studentId: h.studentId,
+        guardianConsentRecorded: true,
+        guardianConsentMethod: "Written consent",
+      }),
+    ).rejects.toThrow("reconciliation");
+    await t.run(async (ctx) => {
+      await ctx.db.patch(h.studentId, { userId: h.studentUserId });
+      await ctx.db.patch(h.studentUserId, { isArchived: true });
+    });
+    expect(
+      await source.query(transfersApi.listTransferCandidates, {
+        schoolId: h.schoolA,
+        classId: h.classAId,
+      }),
+    ).toEqual([]);
+    await t.run((ctx) =>
+      ctx.db.patch(h.studentUserId, { isArchived: false }),
+    );
+    const { transferId } = await source.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA,
+      destinationSchoolId: h.schoolB,
+      studentId: h.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "Written consent",
+    });
+    await t.run((ctx) => ctx.db.patch(h.groupA, { status: "archived" }));
+    await expect(
+      source.mutation(authorizeSourceReleaseRef, { transferId }),
+    ).rejects.toThrow("active school group");
+    await t.run((ctx) => ctx.db.patch(h.groupA, { status: "active" }));
+    await source.mutation(authorizeSourceReleaseRef, { transferId });
+    const session = await t.run(async (ctx) =>
+      ctx.db.insert("academicSessions", {
+        schoolId: h.schoolA,
+        name: "Foreign",
+        isActive: true,
+        startDate: 1,
+        endDate: 2,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await expect(
+      destination.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: h.classBId,
+        destinationSessionId: session,
+      }),
+    ).rejects.toThrow("active academic session");
+    const numbering = await reviewedNumbering(t, h.adminBIdentity, h.schoolB, h.classBId);
+    const foreignUserId = await t.run(async (ctx) => {
+      const membership = await ctx.db.get(h.adminBMembershipId);
+      if (!membership?.legacyUserId) throw new Error("Missing destination operator");
+      await ctx.db.patch(h.studentId, { userId: membership.legacyUserId });
+      return membership.legacyUserId;
+    });
+    await expect(
+      destination.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: h.classBId,
+        ...numbering,
+      }),
+    ).rejects.toThrow("account changed after review");
+    await t.run(async (ctx) => {
+      if (!foreignUserId) throw new Error("Missing foreign user");
+      await ctx.db.patch(h.studentId, { userId: h.studentUserId, enrollmentStatus: "withdrawn" });
+    });
+    await expect(
+      destination.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: h.classBId,
+        ...numbering,
+      }),
+    ).rejects.toThrow("Source student record");
+    const reason = {
+      transferId,
+      reason: "Family withdrew enrollment",
+      action: "cancelled" as const,
+    };
+    const cancelled = await source.mutation(rejectOrCancelTransferRef, reason);
+    expect(await source.mutation(rejectOrCancelTransferRef, reason)).toEqual(
+      cancelled,
+    );
+    expect(
+      (await t.run((ctx) => ctx.db.get(h.studentId)))?.enrollmentStatus,
+    ).toBe("withdrawn");
+    await expect(
+      destination.mutation(rejectOrCancelTransferRef, {
+        ...reason,
+        action: "rejected",
+      }),
+    ).rejects.toThrow("finalized");
+  });
+
   it("redacts legacy health data, filters unrelated group records and gives destination a released/rejected timeline", async () => {
     const t = convexTest(schema, modules);
     const h = await setupTestHarness(t);
@@ -1206,6 +1689,84 @@ describe("U6 routed workflow contracts", () => {
 });
 
 describe("U6 continuous history and current branch authority", () => {
+  it("follows two enrollment contexts while keeping each branch's private release data scoped", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const source = t.withIdentity(h.adminAIdentity);
+    const destination = t.withIdentity(h.adminBIdentity);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("academicSessions", {
+        schoolId: h.schoolA,
+        name: "2026/27",
+        startDate: Date.UTC(2026, 8, 1),
+        endDate: Date.UTC(2027, 7, 31),
+        isActive: true,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.insert("admissionNumberPolicies", {
+        schoolId: h.schoolA,
+        pattern: "{SCHOOL}-{SEQ:4}",
+        schoolCode: "SRC",
+        campusCode: "A",
+        currentSequence: 1,
+        resetFrequency: "continuous",
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const first = await source.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA,
+      destinationSchoolId: h.schoolB,
+      studentId: h.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "Written consent",
+    });
+    await source.mutation(authorizeSourceReleaseRef, {
+      transferId: first.transferId,
+      sourceReleaseNote: "First branch note",
+    });
+    const arrived = await destination.mutation(acceptDestinationTransferRef, {
+      transferId: first.transferId,
+      destinationClassId: h.classBId,
+      ...(await reviewedNumbering(t, h.adminBIdentity, h.schoolB, h.classBId)),
+    });
+    const second = await destination.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolB,
+      destinationSchoolId: h.schoolA,
+      studentId: arrived.destinationStudentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "New written consent",
+    });
+    await destination.mutation(authorizeSourceReleaseRef, {
+      transferId: second.transferId,
+      sourceReleaseNote: "Second branch private note",
+    });
+    const returned = await source.mutation(acceptDestinationTransferRef, {
+      transferId: second.transferId,
+      destinationClassId: h.classAId,
+      ...(await reviewedNumbering(t, h.adminAIdentity, h.schoolA, h.classAId)),
+    });
+    const history = await source.query(getStudentTransferHistoryRef, {
+      studentId: returned.destinationStudentId,
+    });
+    expect(history).toHaveLength(2);
+    expect(JSON.stringify(history)).not.toContain("Second branch private note");
+    expect(
+      await source.query(getStudentTransferHistoryRef, {
+        studentId: h.studentId,
+      }),
+    ).toHaveLength(2);
+    await expect(
+      destination.query(getStudentTransferHistoryRef, {
+        studentId: h.studentId,
+      }),
+    ).rejects.toThrow();
+    expect((await t.run((ctx) => ctx.db.get(h.studentId)))?.schoolId).toBe(
+      h.schoolA,
+    );
+  });
   it("capability-only transfer authority is branch-scoped and revocation also denies replay", async () => {
     const t = convexTest(schema, modules);
     const h = await setupTestHarness(t);
@@ -1552,4 +2113,196 @@ describe("U6 Portal canonical identity continuity", () => {
     expect(counts.destinationStudents).toHaveLength(1);
   }, 15_000);
 
+  it("omits unrelated projections and fails selected destination access after membership revocation", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const { accepted } = await completeTransfer(t, h);
+    const studentLogin = t.withIdentity({
+      tokenIdentifier: "https://auth.melo.test|student-seun",
+      subject: "auth-student-seun",
+    });
+    const unrelated = await t.run(async (ctx) => {
+      const classId = await ctx.db.insert("classes", {
+        schoolId: h.schoolC,
+        name: "Unrelated",
+        level: "Y6",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const userId = await ctx.db.insert("users", {
+        schoolId: h.schoolC,
+        authId: "unrelated-subject",
+        authTokenIdentifier: "https://auth.melo.test|student-seun",
+        name: "Wrong branch projection",
+        email: "seun.adeyemi@family.test",
+        role: "student",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return await ctx.db.insert("students", {
+        schoolId: h.schoolC,
+        classId,
+        userId,
+        admissionNumber: "WRONG-1",
+        enrollmentStatus: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const before = await studentLogin.query(portalApi.getWorkspaceData, { now: Date.now() });
+    expect(before.students.map((student) => student.studentId)).not.toContain(
+      unrelated,
+    );
+
+    await t.run(async (ctx) => {
+      const destinationStudent = await ctx.db.get(
+        accepted.destinationStudentId,
+      );
+      const destinationUser =
+        destinationStudent && (await ctx.db.get(destinationStudent.userId));
+      if (!destinationUser?.personId)
+        throw new Error("Missing canonical destination fixture");
+      const personId = destinationUser.personId;
+      const membership = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_person_and_school", (q) =>
+          q.eq("personId", personId).eq("schoolId", h.schoolB),
+        )
+        .unique();
+      if (!membership)
+        throw new Error("Missing destination membership fixture");
+      await ctx.db.patch(membership._id, { status: "suspended" });
+    });
+    const after = await studentLogin.query(portalApi.getWorkspaceData, { now: Date.now() });
+    expect(after.selectedStudentId).toBe(h.studentId);
+    expect(after.students.map((student) => student.studentId)).toEqual([
+      h.studentId,
+    ]);
+    await expect(
+      studentLogin.query(portalApi.getWorkspaceData, {
+      now: Date.now(),
+        studentId: accepted.destinationStudentId,
+      }),
+    ).rejects.toThrow("Student not found");
+  });
+
+  it("denies a suspended canonical person and never falls back to a same-email legacy row", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const login = t.withIdentity({
+      tokenIdentifier: "https://auth.melo.test|student-seun",
+      subject: "auth-student-seun",
+    });
+    await t.run(async (ctx) => {
+      const user = await ctx.db.get(h.studentUserId);
+      if (!user?.personId) throw new Error("Missing person fixture");
+      await ctx.db.insert("users", {
+        schoolId: h.schoolB,
+        authId: "auth-student-seun",
+        name: "Same email is not identity",
+        email: user.email,
+        role: "student",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.patch(user.personId, { status: "suspended" });
+    });
+    expect(await login.query(portalApi.canAccessPortal, {})).toBe(false);
+    await expect(login.query(portalApi.getWorkspaceData, { now: Date.now() })).rejects.toThrow(
+      "Canonical account is inactive",
+    );
+  });
+
+  it("retains only exact trusted-subject compatibility for an unlinked legacy Portal row", async () => {
+    const t = convexTest(schema, modules);
+    const { studentId } = await t.run(async (ctx) => {
+      const schoolId = await ctx.db.insert("schools", {
+        name: "Legacy Portal School",
+        slug: "legacy-portal-school",
+        status: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const classId = await ctx.db.insert("classes", {
+        schoolId,
+        name: "Legacy Class",
+        level: "Y5",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const userId = await ctx.db.insert("users", {
+        schoolId,
+        authId: "exact-legacy-student",
+        name: "Legacy Student",
+        email: "contact-only@legacy.test",
+        role: "student",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const studentId = await ctx.db.insert("students", {
+        schoolId,
+        classId,
+        userId,
+        admissionNumber: "LEGACY-1",
+        enrollmentStatus: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return { studentId };
+    });
+    const trusted = t.withIdentity({
+      tokenIdentifier: "https://legacy-auth.test|not-prelinked",
+      subject: "exact-legacy-student",
+      issuer: "https://legacy-auth.test",
+      email: "not-the-contact@legacy.test",
+    });
+    expect(await trusted.query(portalApi.canAccessPortal, {})).toBe(true);
+    expect((await trusted.query(portalApi.getWorkspaceData, { now: Date.now() })).selectedStudentId).toBe(studentId);
+    const wrongSubject = t.withIdentity({
+      tokenIdentifier: "https://legacy-auth.test|not-prelinked",
+      subject: "wrong-subject",
+      issuer: "https://legacy-auth.test",
+      email: "contact-only@legacy.test",
+    });
+    expect(await wrongSubject.query(portalApi.canAccessPortal, {})).toBe(false);
+  });
+
+  it("fails acceptance closed when reviewed canonical source linkage is missing and consumes nothing", async () => {
+    const t = convexTest(schema, modules);
+    const h = await setupTestHarness(t);
+    const source = t.withIdentity(h.adminAIdentity);
+    const destination = t.withIdentity(h.adminBIdentity);
+    const { transferId } = await source.mutation(initiateStudentTransferRef, {
+      sourceSchoolId: h.schoolA,
+      destinationSchoolId: h.schoolB,
+      studentId: h.studentId,
+      guardianConsentRecorded: true,
+      guardianConsentMethod: "Reviewed written guardian consent",
+    });
+    await source.mutation(authorizeSourceReleaseRef, { transferId });
+    const numbering = await reviewedNumbering(t, h.adminBIdentity, h.schoolB, h.classBId);
+    await t.run((ctx) =>
+      ctx.db.patch(h.studentUserId, { personId: undefined }),
+    );
+    await expect(
+      destination.mutation(acceptDestinationTransferRef, {
+        transferId,
+        destinationClassId: h.classBId,
+        ...numbering,
+      }),
+    ).rejects.toThrow("reviewed canonical person");
+    const state = await t.run(async (ctx) => ({
+      transfer: await ctx.db.get(transferId),
+      students: await ctx.db
+        .query("students")
+        .withIndex("by_school", (q) => q.eq("schoolId", h.schoolB))
+        .collect(),
+      claims: await ctx.db.query("admissionNumberClaims").collect(),
+      policy: await ctx.db.query("admissionNumberPolicies").first(),
+    }));
+    expect(state.transfer?.status).toBe("source_released");
+    expect(state.students).toHaveLength(0);
+    expect(state.claims).toHaveLength(0);
+    expect(state.policy?.currentSequence).toBe(1);
+  });
 });

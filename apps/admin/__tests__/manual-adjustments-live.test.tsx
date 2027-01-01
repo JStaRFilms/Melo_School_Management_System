@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ManualAdjustmentsPage from "../app/assessments/report-cards/manual-adjustments/page";
+import ManualAdjustmentsRoute from "../app/assessments/report-cards/manual-adjustments/page";
 import type { ReportCardSheetData } from "@school/shared";
+import { DepartureGuardProvider } from "@school/shared/drafts";
+
+vi.mock("@/useActiveBranch", () => ({ useActiveBranch: () => ({ activeBranchId: "school-b" }) }));
+
+function ManualAdjustmentsPage() {
+  return <DepartureGuardProvider><ManualAdjustmentsRoute /></DepartureGuardProvider>;
+}
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -144,7 +151,48 @@ describe("manual adjustments live preview integration", () => {
     );
   });
 
+  it("skips getStudentReportCard and shows unavailable state on conflict or regrade lock when livePreview is null", () => {
+    certState = {
+      drift: "unavailable",
+      livePreview: null,
+      driftUnavailableReason: "Conflicting report or release records need review.",
+    };
+    render(<ManualAdjustmentsPage />);
+    expect(
+      screen.getByText("Live scores unavailable for manual adjustment"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Conflicting report or release records need review."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Mathematics")).not.toBeInTheDocument();
+    expect(mocks.query).toHaveBeenCalledWith(
+      "functions/academic/reportCards:getStudentReportCard",
+      "skip",
+    );
+  });
 
+  it("loads getStudentReportCard normally when the student report is not yet certified", () => {
+    certState = {
+      drift: "not_certified",
+      livePreview: null,
+      driftUnavailableReason: null,
+    };
+    mocks.query.mockImplementation((ref: string, args: unknown) => {
+      if (args === "skip") return undefined;
+      if (ref.endsWith(":getAdminSessions")) return [{ id: "s1", name: "2025/2026" }];
+      if (ref.endsWith(":getTermsBySession")) return [{ id: "t3", name: "Third Term" }];
+      if (ref.endsWith(":getAllClasses")) return [{ id: "c1", name: "Primary 4" }];
+      if (ref.endsWith(":getStudentsForReportCardBatch"))
+        return [{ studentId: "st1", studentName: "Ada Obi", admissionNumber: "ADM/001" }];
+      if (ref.endsWith(":getStudentReportCard")) return makeReport();
+      if (ref.endsWith(":getStudentReportCardCertificationState")) return certState;
+      if (ref.endsWith(":listManualAdjustmentsForStudent")) return [];
+      return undefined;
+    });
+    render(<ManualAdjustmentsPage />);
+    expect(screen.getByText("Mathematics")).toBeInTheDocument();
+    expect(issuedReport.certifiedAt).toBeDefined();
+  });
 
   it("requires a reason and saves the scoped annual override without changing term scores", async () => {
     let confirmSave: (result: { created: number; updated: number; reset: number }) => void = () => {};
@@ -163,7 +211,7 @@ describe("manual adjustments live preview integration", () => {
     expect(mocks.save).not.toHaveBeenCalled();
     fireEvent.change(reason, { target: { value: "First term was not recorded" } });
     fireEvent.click(save);
-    expect(mocks.save).toHaveBeenCalledWith({ sessionId: "s1", termId: "t3", classId: "c1", studentId: "st1", entries: [{
+    expect(mocks.save).toHaveBeenCalledWith({ schoolId: "school-b", sessionId: "s1", termId: "t3", classId: "c1", studentId: "st1", entries: [{
       subjectId: "subj-math", reset: false, includedTerms: ["second", "current"], finalTotalOverride: 82, reason: "First term was not recorded",
     }] });
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();

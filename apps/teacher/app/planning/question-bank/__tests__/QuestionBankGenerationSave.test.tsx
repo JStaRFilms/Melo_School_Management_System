@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import { QuestionBankWorkspaceScreen } from "../components/QuestionBankWorkspaceScreen";
 import type { AssessmentBankSaveResult, AssessmentWorkspaceData } from "../types";
 
@@ -39,12 +40,29 @@ function saveResult(title: string): AssessmentBankSaveResult {
 }
 function renderScreen(onSaveDraft: Parameters<typeof QuestionBankWorkspaceScreen>[0]["onSaveDraft"], onGenerateDraft: Parameters<typeof QuestionBankWorkspaceScreen>[0]["onGenerateDraft"]) {
   render(<QuestionBankWorkspaceScreen workspace={workspace()} onDraftModeChange={vi.fn()}
-    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={onSaveDraft} onGenerateDraft={onGenerateDraft} />);
+    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={onSaveDraft} onGenerateDraft={onGenerateDraft} />, { wrapper: DepartureGuardProvider });
 }
 function editDraft() {
   fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Unsaved title" } });
   fireEvent.change(screen.getByDisplayValue("Original prompt"), { target: { value: "Unsaved question" } });
 }
+function editAndGenerate() {
+  editDraft();
+  fireEvent.click(screen.getByRole("button", { name: "Review and generate" }));
+}
+
+it("saves dirty assessment text and items before starting quote preparation", async () => {
+  let finishSave!: (value: AssessmentBankSaveResult) => void;
+  const save = vi.fn().mockImplementation(() => new Promise(resolve => { finishSave = resolve; }));
+  const generate = vi.fn().mockImplementation(async () => ({ ...saveResult("AI draft"), items: [initialItem] }));
+  renderScreen(save, generate);
+  editAndGenerate();
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ title: "Unsaved title",
+    items: [expect.objectContaining({ promptText: "Unsaved question" })] })));
+  expect(generate).not.toHaveBeenCalled();
+  await act(async () => { finishSave(saveResult("Unsaved title")); });
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+});
 
 it("serializes an older autosave before the latest generation save and quotes only the newest stored draft", async () => {
   vi.useFakeTimers();
@@ -89,6 +107,57 @@ it("serializes an older autosave before the latest generation save and quotes on
   await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
   expect(quotedStored).toMatchObject({ title: "Newest title",
     items: [expect.objectContaining({ promptText: "Newer question" })] });
+});
+
+it("retries the latest snapshot after an older autosave fails without quoting early", async () => {
+  vi.useFakeTimers();
+  let failOld!: (error: Error) => void;
+  const save = vi.fn().mockImplementationOnce(() => new Promise((_resolve, reject) => { failOld = reject; }))
+    .mockImplementation(async draft => saveResult(draft.title));
+  const generate = vi.fn().mockImplementation(async () => ({ ...saveResult("AI draft"), items: [initialItem] }));
+  renderScreen(save, generate);
+  fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Older autosave" } });
+  await act(async () => { vi.advanceTimersByTime(1200); });
+  vi.useRealTimers();
+  fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Latest local edit" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review and generate" }));
+  expect(generate).not.toHaveBeenCalled();
+  await act(async () => { failOld(new Error("Old save failed")); });
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1][0].title).toBe("Latest local edit");
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+});
+
+it("does not save or quote after unmount while an older autosave is pending", async () => {
+  vi.useFakeTimers();
+  let finishOld!: (value: AssessmentBankSaveResult) => void;
+  const save = vi.fn().mockImplementation(() => new Promise(resolve => { finishOld = resolve; }));
+  const generate = vi.fn();
+  const view = render(<QuestionBankWorkspaceScreen workspace={workspace()} onDraftModeChange={vi.fn()}
+    onRemoveSource={vi.fn()} onOpenLibrary={vi.fn()} onSaveDraft={save} onGenerateDraft={generate} />, { wrapper: DepartureGuardProvider });
+  fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Older autosave" } });
+  await act(async () => { vi.advanceTimersByTime(1200); });
+  vi.useRealTimers();
+  fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Local edit before leaving" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review and generate" }));
+  view.unmount();
+  await act(async () => { finishOld(saveResult("Older autosave")); });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(generate).not.toHaveBeenCalled();
+});
+
+it("keeps assessment edits made while generation is pending", async () => {
+  let finish!: (value: AssessmentBankSaveResult & { items: typeof initialItem[] }) => void;
+  const generate = vi.fn(() => new Promise<AssessmentBankSaveResult & { items: typeof initialItem[] }>(resolve => { finish = resolve; }));
+  renderScreen(vi.fn(), generate);
+  fireEvent.click(screen.getByRole("button", { name: "Review and generate" }));
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz"), { target: { value: "Teacher's newer title" } });
+  fireEvent.change(screen.getByDisplayValue("Original prompt"), { target: { value: "Teacher's newer question" } });
+  await act(async () => { finish({ ...saveResult("AI generated"), items: [{ ...initialItem, promptText: "AI question" }] }); });
+  expect(screen.getByPlaceholderText("e.g. Mid-term Physics Quiz")).toHaveValue("Teacher's newer title");
+  expect(screen.getByDisplayValue("Teacher's newer question")).toHaveValue("Teacher's newer question");
+  expect(screen.getByRole("button", { name: "Review and generate" })).not.toBeDisabled();
 });
 
 it("keeps unsaved edits and never prepares a quote when the pre-generation save fails", async () => {

@@ -136,7 +136,7 @@ describe("settings navigation", () => {
       .toHaveAttribute("href", path);
   });
 
-  it("removes default-branch-only settings after branch selection", () => {
+  it("keeps authorized settings available after branch selection", () => {
     path = "/admin/settings";
     access = { ...settingsAccess, effectiveCapabilities: ["settings.branding.manage", "settings.domains.manage", "enrollment.intakes.manage"] };
     const view = render(<SettingsNavigationTabs />);
@@ -144,15 +144,49 @@ describe("settings navigation", () => {
     expect(screen.getByRole("link", { name: "Group defaults" })).toBeVisible();
     selectedSchoolId = "other-school";
     view.rerender(<SettingsNavigationTabs />);
-    expect(screen.queryByRole("link", { name: "School website" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Group defaults" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "School website" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Group defaults" })).toBeVisible();
     expect(screen.getByRole("link", { name: "School profile and branding", current: "page" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Admission numbering" })).toBeVisible();
   });
 });
 
 describe("default-school shell", () => {
+  it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
+    access = { state, message: "Your school administrator needs to review this account." };
+    selectedSchoolId = "revoked";
+    mocks.signOut.mockReturnValueOnce(new Promise<void>(() => {}));
+    const view = render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
 
+    expect(screen.getByRole("alert")).toHaveTextContent(access.message);
+    expect(screen.queryByText("Private records")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out / use another account" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Return to default branch" }));
+    expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out / use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+
+    mocks.signOut.mockClear();
+    mocks.signOut.mockReturnValueOnce(new Promise<void>(() => {}));
+    selectedSchoolId = null;
+    view.rerender(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.getByRole("alert")).toHaveTextContent(access.message);
+    expect(screen.queryByRole("button", { name: "Return to default branch" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out / use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts the dashboard with its overview capability and no implied module access", () => {
+    access = { ...ready, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    render(<StaffWorkspace><p>Dashboard overview</p></StaffWorkspace>);
+    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "default" });
+    expect(screen.getByText("Dashboard overview")).toBeInTheDocument();
+    const primary = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
+  });
 
   it("toggles the First Bell theme, remembers it on reload and locates reconnecting in the header", () => {
     const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
@@ -294,7 +328,24 @@ describe("default-school shell", () => {
     expect(directory.queryByRole("link", { name: "Bank accounts" })).not.toBeInTheDocument();
   });
 
+  it("opens notifications without requesting alerts for an account that lacks access", () => {
+    render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(within(screen.getByRole("dialog", { name: "Notifications" })).getByText("Notifications aren’t available for this account.")).toBeVisible();
+    expect(mocks.queries).not.toHaveBeenCalled();
+  });
 
+  it("loads leadership alerts only when opened and keeps them scoped to the active school", () => {
+    access = { ...ready, effectiveCapabilities: ["settings.general.view", "audit.branch.view"] };
+    mocks.queries.mockReturnValue({ alerts: [{ _id: "alert", title: "Permissions updated", message: "Review audit history." }] });
+    render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    expect(mocks.queries).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    const notifications = within(screen.getByRole("dialog", { name: "Notifications" }));
+    expect(notifications.getByText("Permissions updated")).toBeVisible();
+    expect(notifications.getByRole("link", { name: "Open audit history" })).toHaveAttribute("href", "/admin/audit");
+    expect(mocks.queries).toHaveBeenCalledWith({ alerts: { query: expect.anything(), args: { schoolId: "default" } } });
+  });
 
   it("keeps the bursar’s phone navigation and keyboard search limited to permitted pages", async () => {
     access = { ...ready, effectiveCapabilities: ["finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
@@ -418,6 +469,40 @@ describe("default-school shell", () => {
     expect(await search.findByRole("link", { name: /JSS 1 Orchid/ })).toHaveAttribute("href", roster);
   });
 
+  it.each([
+    ["/admin/records/student", "enrollment.intakes.manage"],
+    ["/admin/records/staff", "staff.list.view"],
+    ["/admin/records/class", "academic.classes.manage"],
+    ["/academic/students/onboarding", "enrollment.intakes.manage"],
+    ["/students/import", "system.migration.execute"],
+    ["/billing/bank-accounts", "finance.bank_details.manage"],
+    ["/admin/permissions", "staff.permissions.manage"],
+    ["/admin/assets/trash", "assets.trash.manage"],
+  ])("denies managed legacy direct URL %s before any child subscription", (url, capability) => {
+    path = url;
+    access = { ...ready, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true }, effectiveCapabilities: [] };
+    const child = vi.fn(() => <p>Private operation</p>);
+    const Child = child;
+    render(<StaffWorkspace><Child /></StaffWorkspace>);
+    expect(child).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("permissions");
+    expect(mocks.query.mock.calls.at(-1)?.[1]).toBe("skip");
+    expect(access.effectiveCapabilities).not.toContain(capability);
+  });
+  it.each([
+    ["audit.group.view", "School group"],
+    ["audit.branch.view", "Audit"],
+    ["staff.permissions.manage", "Permissions"],
+  ])("renders the governance destination for managed capability %s", (capability, label) => {
+    access = {
+      ...ready,
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+      effectiveCapabilities: ["settings.general.view", capability],
+    };
+    render(<StaffWorkspace><p>Dashboard overview</p></StaffWorkspace>);
+    fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
+    expect(within(screen.getByRole("dialog")).getByRole("link", { name: label })).toBeInTheDocument();
+  });
   it("does not mount domain content or request branding during loading or denied access", () => {
     loading = true;
     access = undefined;
@@ -518,7 +603,9 @@ describe("default-school shell", () => {
     const group = within(dialog.getByRole("region", { name: "School settings" }));
     expect(group.getAllByRole("link")).toEqual([
       group.getByRole("link", { name: "School Settings" }),
+      group.getByRole("link", { name: "School Website" }),
       group.getByRole("link", { name: "Institutional Email" }),
+      group.getByRole("link", { name: "Group Defaults" }),
       group.getByRole("link", { name: "Admission Numbering" }),
     ]);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
@@ -526,7 +613,7 @@ describe("default-school shell", () => {
   });
 
   it("blocks a persisted selected branch on an unscoped route and offers an explicit reset", () => {
-    path = "/admin/settings/group-defaults";
+    path = "/admin/settings/unreviewed";
     selectedSchoolId = "branch-two";
     access = {
       ...ready,
@@ -540,22 +627,52 @@ describe("default-school shell", () => {
     expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
   });
 
+  it("drops the old application path and filters only after a confirmed switch", async () => {
+    path = "/admin/admissions/old-application";
+    const original = window.location.href;
+    window.history.replaceState(null, "", `${path}?returnTo=old-queue#private`);
+    availableBranches = [
+      { ...ready.branch, status: "active", isHeadquarters: true },
+      { status: "active", schoolId: "annex", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    mocks.query.mockReturnValue({ ...ready.branch, features: { admissions: true } });
+    mocks.departure.mockResolvedValueOnce(false);
+    try {
+      render(<StaffWorkspace><p>Application</p></StaffWorkspace>);
+      const choose = async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
+        await act(async () => { fireEvent.click(screen.getByRole("option", { name: "Annex" })); });
+      };
+      await choose();
+      expect(selectSchool).not.toHaveBeenCalled();
+      expect(window.location.search).toBe("?returnTo=old-queue");
+      expect(mocks.replace).not.toHaveBeenCalled();
+      await choose();
+      expect(selectSchool).toHaveBeenCalledWith("annex");
+      expect(window.location.search).toBe("");
+      expect(mocks.replace).toHaveBeenCalledWith("/admin/admissions");
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("clears the old report tuple before selecting another branch", async () => {
     path = "/assessments/report-cards";
     const original = window.location.href;
-    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&releaseKind=final`);
+    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&student=old&reference=old&trxref=old&melo_ref=old&releaseKind=full_term#private`);
     access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview"] };
     availableBranches = [
       { ...ready.branch, status: "active", isHeadquarters: true },
       { ...ready.branch, status: "active", schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
     ];
     try {
-      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=final"));
+      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=full_term"));
       render(<StaffWorkspace><p>Report cards</p></StaffWorkspace>);
       fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
       fireEvent.click(screen.getByRole("option", { name: "Annex" }));
       await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
-      expect(window.location.search).toBe("?releaseKind=final");
+      expect(window.location.search).toBe("?releaseKind=full_term");
+      expect(window.location.hash).toBe("");
     } finally {
       window.history.replaceState(null, "", original);
     }
@@ -587,8 +704,8 @@ describe("default-school shell", () => {
   });
 
   it.each([
-    "/assessments/report-cards/manual-adjustments", "/assessments/report-cards/backfill",
-    "/assessments/report-card-extras", "/admin/unreviewed",
+    "/assessments/report-cards/unreviewed", "/admin/assets/unreviewed",
+    "/assessments/report-card-extras/unknown", "/admin/unreviewed",
   ])("does not mount an unaudited page after a branch switch: %s", route => {
     path = route;
     selectedSchoolId = "branch-two";
@@ -603,6 +720,16 @@ describe("default-school shell", () => {
     expect(mocks.query.mock.calls.at(-1)?.[1]).toBe("skip");
   });
 
+  it("unmounts records after revocation and never renders a target header over default data", () => {
+    const view = render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.getByText("Private records")).toBeInTheDocument();
+    access = { ...ready, branch: { ...ready.branch, schoolId: "target", name: "Target School" } };
+    view.rerender(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.queryByText("Private records")).not.toBeInTheDocument();
+    expect(screen.queryByText("Target School")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Workspace access needs review");
+    expect(mocks.query.mock.calls.at(-1)?.[1]).toBe("skip");
+  });
 });
 
 describe("branch and departure seams", () => {
@@ -679,7 +806,75 @@ describe("branch and departure seams", () => {
     expect(beforeUnload).toHaveBeenCalledTimes(1);
     expect(popState).toHaveBeenCalledTimes(1);
   });
+  it.each([true, false])("closes mobile navigation on the current page (departure guard: %s)", (guarded) => {
+    const requestDeparture = vi.fn().mockResolvedValue(false);
+    const navigate = vi.fn();
+    render(
+      <WorkspaceNavbar
+        workspace="admin"
+        currentPath="/admin/dashboard"
+        requestDeparture={guarded ? requestDeparture : undefined}
+        onNavigate={navigate}
+        renderLink={({ href, children }) => <a key={href} href={href}>{children}</a>}
+      >
+        <p>Open form</p>
+      </WorkspaceNavbar>
+    );
+    const dashboardLinks = screen.getAllByRole("link", { name: "Home" });
 
+    const toggle = screen.getByRole("button", { name: "Open navigation" });
+    fireEvent.click(toggle);
+    const mobileLink = screen.getAllByRole("link", { name: "Home" })
+      .find((link) => !dashboardLinks.includes(link));
+    if (!mobileLink) throw new Error("Home link was not rendered in the mobile drawer");
+    fireEvent.click(mobileLink);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Close navigation" })).not.toBeInTheDocument();
+    expect(requestDeparture).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("closes mobile navigation on the current page even with a real dirty form in DepartureGuardProvider", () => {
+    const previousPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.history.replaceState(null, "", "/admin/dashboard");
+    const navigate = vi.fn();
+    function DirtyPage() {
+      useDirtyForm({ name: "Class record", isDirty: true, discard: vi.fn() });
+      return <p>Dirty form</p>;
+    }
+    function GuardedShell() {
+      const { requestDeparture } = useDepartureGuard();
+      return (
+        <WorkspaceNavbar
+          workspace="admin"
+          currentPath="/admin/dashboard"
+          requestDeparture={requestDeparture}
+          onNavigate={navigate}
+          renderLink={({ href, children }) => <a key={href} href={href}>{children}</a>}
+        >
+          <DirtyPage />
+        </WorkspaceNavbar>
+      );
+    }
+    try {
+      render(<DepartureGuardProvider><GuardedShell /></DepartureGuardProvider>);
+      const dashboardLinks = screen.getAllByRole("link", { name: "Home" });
+      const toggle = screen.getByRole("button", { name: "Open navigation" });
+      fireEvent.click(toggle);
+      const mobileLink = screen.getAllByRole("link", { name: "Home" })
+        .find((link) => !dashboardLinks.includes(link));
+      if (!mobileLink) throw new Error("Home link was not rendered in the mobile drawer");
+      fireEvent.click(mobileLink);
+
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("button", { name: "Close navigation" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previousPath || "/");
+    }
+  });
 
   it("awaits the guard for links, stays on rejection, and exposes failure without departing", async () => {
     const requestDeparture = vi.fn().mockResolvedValue(false);

@@ -249,12 +249,13 @@ export const archiveEvent = mutation({
 
 export const restoreEvent = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     eventId: v.id("schoolEvents"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const event = await ctx.db.get(args.eventId);

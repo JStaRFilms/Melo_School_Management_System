@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { BadgeCheck, Copy, KeyRound, Link2, RefreshCw } from "lucide-react";
 import { getUserFacingErrorMessage } from "@school/shared";
+import { useDirtyForm } from "@school/shared/drafts";
 import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 
 import { api } from "@school/convex/_generated/api";
@@ -31,7 +32,7 @@ interface PortalCredentialResult {
 }
 
 export function PortalCredentialPanel(props: PortalCredentialPanelProps) {
-  return <QueryErrorBoundary key={props.userId} message="Could not check portal access."><PortalCredentialPanelContent {...props} /></QueryErrorBoundary>;
+  return <QueryErrorBoundary key={`${props.schoolId}:${props.userId}`} message="Could not check portal access."><PortalCredentialPanelContent {...props} /></QueryErrorBoundary>;
 }
 
 function PortalCredentialPanelContent({
@@ -59,6 +60,15 @@ function PortalCredentialPanelContent({
   const [isInviting, setIsInviting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useDirtyForm({
+    name: "Portal access",
+    isDirty: Boolean(temporaryPassword) || isSubmitting || isInviting,
+    discard: () => {
+      if (isSubmitting || isInviting) throw new Error("Wait for the portal access update to finish.");
+      setTemporaryPassword("");
+    },
+  });
 
   const effectiveEmail = account?.email ?? email;
   const isSyntheticStudentLogin = effectiveEmail.toLowerCase().endsWith(".local");

@@ -21,7 +21,7 @@ import {
   type NormalizedInstructionTemplatePayload,
   type SupportedInstructionTemplateOutputType,
 } from "./lessonKnowledgeTemplatesHelpers";
-import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
+import { requireAdminCurriculumAccess } from "./adminCurriculumAccess";
 
 const supportedOutputTypeSet = new Set<SupportedInstructionTemplateOutputType>([
   "lesson_plan",
@@ -300,13 +300,13 @@ async function writeTemplateAuditEvent(args: {
 
 export const listInstructionTemplates = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     outputType: instructionTemplateOutputTypeValidator,
     searchQuery: v.optional(v.string()),
   },
   returns: instructionTemplateListResponseValidator,
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
 
     const templates = await loadInstructionTemplateRows(ctx, schoolId, args.outputType, args.searchQuery ?? null);
     const subjectIds = [
@@ -345,11 +345,10 @@ export const listInstructionTemplates = query({
 });
 
 export const saveInstructionTemplate = mutation({
-  args: instructionTemplateDraftValidator,
+  args: instructionTemplateDraftValidator.extend({ schoolId: v.optional(v.id("schools")) }),
   returns: v.id("instructionTemplates"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.curriculum.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId } = await requireAdminCurriculumAccess(ctx, args.schoolId);
 
     assertSupportedOutputType(args.outputType);
 

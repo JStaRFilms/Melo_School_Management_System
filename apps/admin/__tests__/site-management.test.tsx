@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { appToast } from "@school/shared/toast";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as renderPage, screen, waitFor } from "@testing-library/react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
+const render = (page: React.ReactElement) => renderPage(page, { wrapper: DepartureGuardProvider });
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import SiteSettingsPage from "../app/admin/settings/site/page";
@@ -88,6 +90,21 @@ it("lets a publisher check and publish the saved draft without editing or review
     for (const name of ["Save draft","Review school name","Preview saved draft","Clone as draft","Upload privately"]) expect(screen.queryByRole("button",{name})).not.toBeInTheDocument();
   } finally {confirm.mockRestore();}
 });
+it("does not fetch an Admin logo on view or copy a different school's branding", async () => {
+  mocks.read.mockResolvedValue(view);
+  mocks.query.mockResolvedValue({schoolId:"differentSchool01",logoUrl:"https://private.example.test/logo.png"});
+  const fetcher = vi.spyOn(globalThis,"fetch");
+  const confirm = vi.spyOn(window,"confirm").mockReturnValue(true);
+  try {
+    render(<SiteSettingsPage />);
+    const button = await screen.findByRole("button",{name:"Copy Admin logo privately"});
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No accessible Admin logo for this school");
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {fetcher.mockRestore();confirm.mockRestore();}
+});
 it("copies only an explicitly requested same-school logo through the authenticated website byte upload", async () => {
   mocks.read.mockResolvedValue(view);
   mocks.query.mockResolvedValue({schoolId:"schoolSynthetic01",logoUrl:"https://private-storage.test/selected-logo"});
@@ -111,6 +128,42 @@ it("copies only an explicitly requested same-school logo through the authenticat
     expect(mocks.save).not.toHaveBeenCalled();
     expect(mocks.publish).not.toHaveBeenCalled();
   } finally {fetcher.mockRestore();confirm.mockRestore();}
+});
+it("shows the separate sensitive publication requirement without granting edit access",async () => {
+  mocks.read.mockResolvedValue({...view,canEdit:false,canReview:false,canPublishSensitive:false,canPreview:false,draft:{...view.draft,content:{...view.draft.content,fields:[...view.draft.content.fields,{fieldId:"site_favicon",value:{kind:"asset_ref",assetId:"assetSynthetic01"}}]}}});
+  render(<SiteSettingsPage />);
+  expect(await screen.findByRole("button",{name:"Publish saved draft"})).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("site.publish.sensitive");
+  expect(screen.queryByRole("button",{name:"Save draft"})).not.toBeInTheDocument();
+});
+it("sends Unicode upload metadata as versioned ASCII headers",async () => {
+  mocks.read.mockResolvedValue(view);
+  const fetcher = vi.spyOn(globalThis,"fetch").mockResolvedValue(Response.json({assetId:"assetSynthetic01"},{status:201}));
+  try {
+    render(<SiteSettingsPage />);
+    const file = new File([new Uint8Array(16)],"学校-Àwọn-صورة.png",{type:"image/png"});
+    fireEvent.change(await screen.findByLabelText("Image file"),{target:{files:[file]}});
+    fireEvent.change(screen.getByLabelText("Alternative text"),{target:{value:"学校 Àwọn صورة"}});
+    fireEvent.click(screen.getByRole("button",{name:"Upload privately"}));
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
+    const headers = fetcher.mock.calls[0][1]?.headers as Record<string,string>;
+    expect(headers["x-site-filename-uri-v1"]).toBe(encodeURIComponent(file.name));
+    expect(headers["x-site-alt-uri-v1"]).toBe(encodeURIComponent("学校 Àwọn صورة"));
+    expect(headers["X-Site-Filename"]).toBeUndefined();
+  } finally {fetcher.mockRestore();}
+});
+it("does not preselect a child's image classification or submit without one",async () => {
+  mocks.read.mockResolvedValue({...view,assets:[{id:"assetSynthetic01",kind:"hero",fileName:"fictional.png",checksum:"a".repeat(64),status:"draft",rightsStatus:"pending",childApplicability:"unknown",decorative:false}],domains:[]});
+  render(<SiteSettingsPage />);
+  fireEvent.click(await screen.findByRole("button",{name:"asset child applicability"}));
+  const select = screen.getByLabelText("Child classification");
+  expect(select).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Independent source reference"),{target:{value:"Synthetic photo source record"}});
+  fireEvent.change(screen.getByLabelText("Approval expires on"),{target:{value:"2030-01-01"}});
+  fireEvent.change(screen.getByLabelText("Authorization source"),{target:{value:"document_review"}});
+  fireEvent.click(screen.getByRole("checkbox",{name:/I inspected the referenced documentation/}));
+  expect(screen.getByRole("button",{name:"Record independent approval"})).toBeDisabled();
+  expect(mocks.approve).not.toHaveBeenCalled();
 });
 it("uses the returned publish version for the next intentional save", async () => {
   mocks.read.mockResolvedValue(view);

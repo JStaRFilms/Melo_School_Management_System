@@ -136,12 +136,14 @@ export const stageRecordsBatch = mutation({
     const existingStaged = await ctx.db
       .query("stagedImportRecords")
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .take(500);
 
     // 4. Track feature signals to write
     const existingSignals = await ctx.db
       .query("migrationFeatureSignals")
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .take(200);
 
     const registeredHeaders = new Set(
@@ -183,7 +185,10 @@ export const stageRecordsBatch = mutation({
           q.eq("workspaceId", args.workspaceId).eq("rowNumber", rec.rowNumber),
         )
         .unique();
-      if (existingRow) continue;
+      if (existingRow) {
+        if (existingRow.schoolId !== args.schoolId) throw new ConvexError("Import row belongs to another school");
+        continue;
+      }
 
       const data = { ...rec.parsedData };
       const validationErrors: string[] = [];

@@ -1,10 +1,12 @@
 import { ConvexError, v } from "convex/values";
-import type { Id } from "../../_generated/dataModel";
 import { mutation, query } from "../../_generated/server";
 import {
   assertAdminForSchool,
   getAuthenticatedSchoolMembership,
 } from "./auth";
+import { requireCapability } from "./rbac";
+import { getActiveSession } from "./sessionScope";
+import { classifySessionPhase, isStudentEnrolledInClassForSession } from "./studentClassMembership";
 
 function normalizeNotes(value: string | null | undefined) {
   if (!value) return undefined;
@@ -14,6 +16,7 @@ function normalizeNotes(value: string | null | undefined) {
 
 export const listHistoricalTermTotalsForClassTerm = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
     classId: v.id("classes"),
@@ -40,8 +43,9 @@ export const listHistoricalTermTotalsForClassTerm = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.assessments.adjust" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.assessments.adjust" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.assessments.adjust");
 
     const [session, term, classDoc] = await Promise.all([
       ctx.db.get(args.sessionId),
@@ -79,6 +83,7 @@ export const listHistoricalTermTotalsForClassTerm = query({
 
 export const saveHistoricalTermTotalsBulk = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
     classId: v.id("classes"),
@@ -99,8 +104,9 @@ export const saveHistoricalTermTotalsBulk = mutation({
     updated: v.number(),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.assessments.adjust" });
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.assessments.adjust" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.assessments.adjust");
 
     const [session, term, classDoc] = await Promise.all([
       ctx.db.get(args.sessionId),
@@ -121,20 +127,11 @@ export const saveHistoricalTermTotalsBulk = mutation({
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session; numeric totals cannot be saved");
 
-    const subjectIds = Array.from(new Set(args.entries.map((entry) => String(entry.subjectId))));
-    const studentIds = Array.from(new Set(args.entries.map((entry) => String(entry.studentId))));
-
+    const subjectIds = [...new Set(args.entries.map((entry) => entry.subjectId))];
+    const studentIds = [...new Set(args.entries.map((entry) => entry.studentId))];
     const [subjects, students] = await Promise.all([
-      Promise.all(
-        subjectIds.map((subjectId) =>
-          ctx.db.get(subjectId as Id<"subjects">)
-        )
-      ),
-      Promise.all(
-        studentIds.map((studentId) =>
-          ctx.db.get(studentId as Id<"students">)
-        )
-      ),
+      Promise.all(subjectIds.map((id) => ctx.db.get(id))),
+      Promise.all(studentIds.map((id) => ctx.db.get(id))),
     ]);
 
     for (const subject of subjects) {
@@ -149,13 +146,29 @@ export const saveHistoricalTermTotalsBulk = mutation({
       }
     }
 
+    if (args.schoolId) {
+      const activeSession = await getActiveSession(ctx, schoolId);
+      const isHistoricalSession = classifySessionPhase(session, activeSession) === "historical";
+      const [studentMemberships, offerings] = await Promise.all([
+        Promise.all(students.map((student) => student && isStudentEnrolledInClassForSession(ctx, {
+          student, schoolId, classId: args.classId, sessionId: args.sessionId, session, activeSession,
+          allowGraduatedInSession: true, allowHistoricalNonActive: isHistoricalSession,
+        }))),
+        Promise.all(subjectIds.map((id) => ctx.db.query("classSubjects")
+          .withIndex("by_class_and_subject", (q) => q.eq("classId", args.classId).eq("subjectId", id))
+          .first())),
+      ]);
+      if (studentMemberships.some((enrolled) => !enrolled)) throw new ConvexError("One of the students is not in this class for the selected session");
+      if (offerings.some((offering) => !offering || offering.schoolId !== schoolId || offering.inactive)) throw new ConvexError("One of the subjects is not assigned to this class");
+    }
+
     let created = 0;
     let updated = 0;
     const now = Date.now();
     const source = args.source ?? "manual_backfill";
 
     for (const entry of args.entries) {
-      if (entry.total < 0 || entry.total > 100) {
+      if (!Number.isFinite(entry.total) || entry.total < 0 || entry.total > 100) {
         throw new ConvexError("Historical totals must be between 0 and 100");
       }
 

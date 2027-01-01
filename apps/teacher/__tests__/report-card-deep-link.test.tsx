@@ -49,7 +49,14 @@ afterEach(() => {
   state.extrasHref = undefined;
   state.releaseKind = "full_term";
 });
-it("threads the selected non-default schoolId through report-card queries and hides unscoped extras link", () => {
+it("opens the verified graded report from a teacher legacy link", () => {
+  state.mode = "graded";
+  render(<TeacherReportCardPage />);
+  expect(screen.getByText("Graded results")).toBeTruthy();
+  expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-default" });
+  expect(state.extrasHref).toBe("/assessments/report-card-extras");
+});
+it("threads the selected non-default schoolId through report-card queries and keeps the scoped extras link", () => {
   state.mode = "graded";
   state.schoolId = "school-branch-b";
   state.selectedSchoolId = "school-branch-b";
@@ -58,7 +65,7 @@ it("threads the selected non-default schoolId through report-card queries and hi
   expect(state.calls.find(call => call.name.endsWith("getStaffPeriodReportMode"))?.args).toMatchObject({ schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentsForReportCardBatch"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
-  expect(state.extrasHref).toBeUndefined();
+  expect(state.extrasHref).toBe("/assessments/report-card-extras");
 });
 it("opens a midterm report in its own lane without exam or grade columns in raw mode", () => {
   state.mode = "graded";
@@ -68,4 +75,10 @@ it("opens a midterm report in its own lane without exam or grade columns in raw 
   expect(screen.getByText("CA progress")).toBeTruthy();
   expect(screen.getByText("12.00 / 20.00")).toBeTruthy();
   expect(screen.queryByRole("columnheader", { name: /exam|grade/i })).toBeNull();
+});
+it("keeps a narrative legacy link away from graded printing", () => {
+  state.mode = "narrative";
+  render(<TeacherReportCardPage />);
+  expect(screen.getByText(/This class uses subject comments/)).toBeTruthy();
+  expect(state.calls.some(call => call.name.endsWith("getStudentReportCard") && call.args !== "skip")).toBe(false);
 });
