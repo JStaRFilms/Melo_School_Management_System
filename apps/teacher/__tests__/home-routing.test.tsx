@@ -78,6 +78,8 @@ describe("teacher home", () => {
     render(<HomePage />);
 
     expect(screen.getByRole("heading", { name: "Joan Teacher" })).toBeInTheDocument();
+    expect(screen.getByText("No teacher tools are available with your current access.")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 });

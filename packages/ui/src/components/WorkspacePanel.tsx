@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-export function WorkspacePanel({ title, action, description, compact = false, stackActionOnMobile = false, headingTone = "default", eyebrow, children }: {
+export function WorkspacePanel({ title, titleContent, action, description, compact = false, stackActionOnMobile = false, headingTone = "default", eyebrow, children }: {
   title: string;
+  titleContent?: ReactNode;
   action?: ReactNode;
   description?: string;
   compact?: boolean;
@@ -15,7 +16,7 @@ export function WorkspacePanel({ title, action, description, compact = false, st
       <header className={`flex gap-2 ${action && stackActionOnMobile ? "flex-col items-start py-2.5 min-[721px]:flex-row min-[721px]:items-center min-[721px]:justify-between" : "items-center justify-between"} ${headingTone === "hero" ? "rounded-t-[inherit] bg-[color:var(--melo-hero)] px-3.5 py-2.5 text-[color:var(--melo-hero-fg)]" : compact ? "min-h-[45px] px-2.5 min-[721px]:min-h-[49px] min-[721px]:px-[15px]" : "min-h-12 border-b border-ui-border px-4 sm:px-5"}`}>
         <div className="min-w-0">
           {eyebrow && <p className={`mb-1 font-[family-name:var(--melo-font-mono)] text-[10px] font-semibold uppercase tracking-[.13em] ${headingTone === "hero" ? "text-[color:var(--melo-lime)]" : "text-ui-fg-muted"}`}>{eyebrow}</p>}
-          <h2 className={headingTone === "hero" ? "text-xl font-extrabold leading-tight tracking-tight" : compact ? "text-[15px] font-extrabold leading-tight tracking-[-.027em] min-[721px]:text-[17px]" : "font-sans text-sm font-semibold text-ui-fg"}>{title}</h2>
+          <h2 className={headingTone === "hero" ? "text-xl font-extrabold leading-tight tracking-tight" : compact ? "text-[15px] font-extrabold leading-tight tracking-[-.027em] min-[721px]:text-[17px]" : "font-sans text-sm font-semibold text-ui-fg"}>{titleContent ?? title}</h2>
           {description && <p className="mt-0.5 text-[11px] text-ui-fg-muted">{description}</p>}
         </div>
         {action}

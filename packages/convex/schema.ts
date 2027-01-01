@@ -4830,7 +4830,8 @@ export default defineSchema({
     // Optional only for pools created before idempotent creation was introduced.
     journalSchoolId: v.optional(v.id("schools")), idempotencyKey: v.optional(v.string()),
     totalUnits: v.number(), startAt: v.number(), endAt: v.number(), reason: v.string(), createdAt: v.number(),
-  }).index("by_group", ["groupId"]).index("by_group_and_idempotencyKey", ["groupId", "idempotencyKey"]),
+  }).index("by_group", ["groupId"]).index("by_group_and_idempotencyKey", ["groupId", "idempotencyKey"])
+    .index("by_group_and_endAt", ["groupId", "endAt"]),
   usageBranchPoolAllocations: defineTable({
     poolId: v.id("usageGroupPools"), schoolId: v.id("schools"), cycleId: v.id("usageCycles"),
     // Optional only for pre-idempotency historical rows; every new allocation supplies it.

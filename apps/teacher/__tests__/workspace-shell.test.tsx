@@ -4,6 +4,7 @@ import { getFunctionName } from "convex/server";
 import { deriveSchoolTheme } from "@school/shared/theme";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import type { BranchSummary } from "@school/shared";
+import HomePage from "../app/page";
 import { StaffWorkspace } from "../lib/StaffWorkspace";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), replace: vi.fn(), push: vi.fn(), departure: vi.fn(), select: vi.fn(), clear: vi.fn(), signOut: vi.fn() }));
@@ -244,12 +245,57 @@ describe("teacher selected-branch shell", () => {
         : { schoolId: "default", name: "Default", status: "active", features: {} };
     });
 
-    render(<StaffWorkspace><p>Teacher dashboard content</p></StaffWorkspace>);
+    render(<StaffWorkspace><HomePage /></StaffWorkspace>);
 
-    expect(screen.getByText("Teacher dashboard content")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Teacher", level: 1 })).toBeInTheDocument();
     expect(screen.getByText("No class or subject has been assigned yet.").closest('[role="status"]')).toHaveTextContent("No class or subject has been assigned yet");
-    expect(within(screen.getByRole("region", { name: "Teacher tools" })).getByRole("link", { name: "Planning" })).toBeInTheDocument();
+    const tools = within(screen.getByRole("region", { name: "Teacher tools" }));
+    expect(tools.getByRole("link", { name: "Open plans" })).toHaveAttribute("href", "/planning/lesson-plans");
+    expect(tools.getByRole("link", { name: "Open library" })).toHaveAttribute("href", "/planning/library");
+    expect(tools.getAllByRole("link")).toHaveLength(2);
     expect(screen.queryByRole("link", { name: "Exam Entry" })).not.toBeInTheDocument();
+  });
+
+  it("lists all six teacher home destinations when allowed and hides disabled modules", () => {
+    path = "/";
+    access = {
+      ...defaultAccess,
+      effectiveCapabilities: [...defaultAccess.effectiveCapabilities, "academic.report_cards.preview", "academic.planning.use"],
+    };
+    const view = render(<StaffWorkspace><HomePage /></StaffWorkspace>);
+    const tools = () => within(screen.getByRole("region", { name: "Teacher tools" }));
+
+    for (const [label, href] of [
+      ["Open score entry", "/assessments/exams/entry"],
+      ["Open workbench", "/assessments/report-card-workbench"],
+      ["Open report cards", "/assessments/report-cards"],
+      ["Open plans", "/planning/lesson-plans"],
+      ["Open library", "/planning/library"],
+      ["Open enrollment", "/enrollment/subjects"],
+    ]) {
+      expect(tools().getByRole("link", { name: label })).toHaveAttribute("href", href);
+    }
+
+    mocks.query.mockImplementation((reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === "skip") return undefined;
+      if (getFunctionName(reference).includes("hasTeacherAssignments")) return true;
+      return { schoolId: "default", name: "Default", status: "active", features: { curriculum: false, knowledgeLibrary: false } };
+    });
+    view.rerender(<StaffWorkspace><HomePage /></StaffWorkspace>);
+    expect(tools().queryByRole("link", { name: "Open plans" })).not.toBeInTheDocument();
+    expect(tools().queryByRole("link", { name: "Open library" })).not.toBeInTheDocument();
+    expect(tools().getAllByRole("link")).toHaveLength(4);
+  });
+
+  it("shows only branch-safe and permitted tools on a selected branch home", () => {
+    path = "/";
+    selectedSchoolId = "branch-two";
+    access = { ...branchAccess, effectiveCapabilities: ["academic.report_cards.preview"] };
+    render(<StaffWorkspace><HomePage /></StaffWorkspace>);
+
+    const tools = within(screen.getByRole("region", { name: "Teacher tools" }));
+    expect(tools.getByRole("link", { name: "Open report cards" })).toHaveAttribute("href", "/assessments/report-cards");
+    expect(tools.getAllByRole("link")).toHaveLength(1);
   });
 
   it("does not require a teacher assignment from an authorized school administrator", () => {

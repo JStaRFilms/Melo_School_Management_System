@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export interface PageHeaderProps {
   eyebrow?: ReactNode;
   tone?: "default" | "first-bell";
-  title: string;
+  title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   className?: string;

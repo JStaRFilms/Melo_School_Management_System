@@ -26,9 +26,11 @@ const staff = api.functions.academic.academicSetup;
 export function StaffLifecyclePanel({
   schoolId,
   userId,
+  inWorkspace = false,
 }: {
   schoolId: Id<"schools">;
   userId: Id<"users">;
+  inWorkspace?: boolean;
 }) {
   const { workspaceAccess } = useAuth();
   const allowed = hasEffectiveCapability(workspaceAccess, "staff.list.view");
@@ -75,11 +77,11 @@ export function StaffLifecyclePanel({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <h2 className="truncate text-sm font-bold text-ui-fg">
-            {profile.name} · Service {formatLifecycleStatus(profile.status)}
+            {inWorkspace ? "Service record" : `${profile.name} · Service ${formatLifecycleStatus(profile.status)}`}
           </h2>
-          <p className="truncate text-xs text-ui-fg-muted">
+          {!inWorkspace && <p className="truncate text-xs text-ui-fg-muted">
             <span className="capitalize">{profile.role}</span> · {profile.email}
-          </p>
+          </p>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <LifecycleStatusBadge status={profile.status} />
@@ -201,6 +203,7 @@ export function StaffLifecyclePanel({
         <StaffLifecycleActionModal
           key={`${userId}-${action}`}
           profile={profile}
+          inWorkspace={inWorkspace}
           schoolId={schoolId}
           action={action}
           onClose={() => setAction(undefined)}

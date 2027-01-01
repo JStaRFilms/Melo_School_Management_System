@@ -2,28 +2,24 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PageHeader, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import {
+  MetricCard,
+  PageHeader,
+  StatusBadge,
+  WorkspaceDialog,
+  WorkspacePanel,
+  workspaceContentClass,
+  workspaceControlClass,
+  workspaceDangerTextClass,
+  workspaceInputClass,
+  workspacePrimaryClass,
+} from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
 import { PlatformPrivateFields, PlatformRedactable, useStreamPrivacy } from "@/StreamPrivacy";
-import {
-  SlidersHorizontal,
-  KeyRound,
-  UserCheck,
-  Building2,
-  CheckCircle2,
-  Clock,
-  Search,
-  Plus,
-  Ban,
-  Play,
-  AlertTriangle,
-  Loader2,
-  HardDrive,
-  Mail,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Plus } from "lucide-react";
 import { FreeTrialStorageModal } from "./FreeTrialStorageModal";
-import { Avatar, PLATFORM_MODULE_DEFINITIONS, type ProductModuleKey } from "@school/shared";
+import { PLATFORM_MODULE_DEFINITIONS } from "@school/shared";
 import { ManageFeaturesModal, type SchoolFeatureSet } from "./ManageFeaturesModal";
 import {
   PlatformSheet,
@@ -39,7 +35,6 @@ import { SchoolGovernanceModal } from "./SchoolGovernanceModal";
 import { SiteOperations } from "./SiteOperations";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast, getErrorMessage } from "@school/shared/toast";
-import { useAutoAnimate } from "@school/shared";
 
 interface SchoolItem {
   _id: Id<"schools">;
@@ -55,489 +50,94 @@ interface SchoolItem {
   features: SchoolFeatureSet;
 }
 
-const MODULE_BADGE_STYLES: Record<ProductModuleKey, string> = {
-  familyPortal: "border-status-info-border bg-status-info-bg text-status-info-fg",
-  billing: "border-status-success-border bg-status-success-bg text-status-success-fg",
-  curriculum: "border-ui-border bg-ui-surface-subtle text-ui-accent-fg",
-  knowledgeLibrary: "border-status-warning-border bg-status-warning-bg text-status-warning-fg",
-  admissions: "border-status-info-border bg-status-info-bg text-status-info-fg",
-  collectionsV2: "border-status-success-border bg-status-success-bg text-status-success-fg",
-  bulkCertification: "border-status-info-border bg-status-info-bg text-status-info-fg",
-  admissionsCapacity: "border-status-info-border bg-status-info-bg text-status-info-fg",
-  gateAttendance: "border-ui-border bg-ui-surface-subtle text-ui-fg",
-  opsFinance: "border-status-warning-border bg-status-warning-bg text-status-warning-fg",
-  mondayOps: "border-status-info-border bg-status-info-bg text-status-info-fg",
-  payroll: "border-status-success-border bg-status-success-bg text-status-success-fg",
-};
-
-function EnabledModuleBadges({ features, align = "start" }: { features: SchoolFeatureSet; align?: "start" | "end" }) {
-  const enabled = PLATFORM_MODULE_DEFINITIONS.filter((module) => features[module.key]);
-  return (
-    <div className={`flex items-center gap-1 flex-wrap${align === "end" ? " justify-end" : ""}`}>
-      {enabled.map((module) => (
-        <span
-          key={module.key}
-          className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${MODULE_BADGE_STYLES[module.key]}`}
-        >
-          {module.shortTitle}
-        </span>
-      ))}
-    </div>
-  );
+function SchoolStatus({ status }: { status: string }) {
+  switch (status) {
+    case "active": return <StatusBadge label="Active" tone="success" />;
+    case "pending": return <StatusBadge label="Pending" tone="warning" borderStyle="dashed" />;
+    case "suspended": return <StatusBadge label="Suspended" tone="error" borderStyle="dotted" />;
+    default: return <StatusBadge label="Status unavailable" />;
+  }
 }
-
-function formatDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function directoryName(school: SchoolItem) { return school.branchLabel ? `${school.name} — ${school.branchLabel}` : school.name; }
 
 type OpenSite = (school: SchoolItem, trigger: HTMLButtonElement) => void;
 
+function schoolActionLabel(school: SchoolItem, action: string, isRedacted: ReturnType<typeof useStreamPrivacy>["isRedacted"]) {
+  if (isRedacted(`name:${school._id}:directory`, school.name)) return undefined;
+  const branchLabel = school.branchLabel && !isRedacted(`name:${school._id}:directory-branch`, school.branchLabel) ? `, ${school.branchLabel}` : "";
+  return `${action} for ${school.name}${branchLabel}`;
+}
+
 function SchoolSiteButton({ school, onOpenSite }: { school: SchoolItem; onOpenSite: OpenSite }) {
   const { isRedacted } = useStreamPrivacy();
-  const name = directoryName(school);
-  return <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog"
-    aria-label={isRedacted(`name:${school._id}:directory`, name) ? undefined : `Site & domains for ${name}`}
+  return <button type="button" className={workspaceControlClass} aria-haspopup="dialog"
+    aria-label={schoolActionLabel(school, "Site & domains", isRedacted)}
     onClick={event => onOpenSite(school, event.currentTarget)}>Site &amp; domains</button>;
 }
 
-function SchoolsTable({
-  schools,
-  onManageFeatures,
-  onManageGovernance,
-  onResetPassword,
-  onChangeEmail,
-  onManageStorage,
-  onToggleStatus,
-  onEditBranchLabel,
-  onOpenSite,
-}: {
+function SchoolDirectory({ schools, onOpenActions, onOpenSite }: {
   schools: SchoolItem[];
-  onManageGovernance: (school: SchoolItem) => void;
-  onManageFeatures: (school: SchoolItem) => void;
-  onResetPassword: (school: SchoolItem) => void;
-  onChangeEmail: (school: SchoolItem) => void;
-  onManageStorage: (school: SchoolItem) => void;
-  onToggleStatus: (school: SchoolItem) => void;
-  onEditBranchLabel: (school: SchoolItem) => void;
-  onOpenSite: OpenSite;
-}) {
-  const [tableBodyRef] = useAutoAnimate<HTMLTableSectionElement>({
-    duration: 200,
-    easing: "ease-out",
-  });
-
-  return (
-    <div className="w-full overflow-x-auto rounded-2xl border border-ui-border bg-ui-surface shadow-xs hidden md:block">
-      <table className="w-full text-left border-collapse min-w-[1160px]">
-        <thead>
-          <tr className="border-b border-ui-border bg-ui-surface-subtle">
-            <th className="min-w-[240px] px-5 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">School</th>
-            <th className="min-w-[130px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Slug</th>
-            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Status</th>
-            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Students</th>
-            <th className="min-w-[200px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Admin Account</th>
-            <th className="min-w-[170px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Modules</th>
-            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Created</th>
-            <th className="min-w-[240px] px-5 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody ref={tableBodyRef} className="divide-y divide-ui-border">
-          {schools.map((school) => {
-            const isPending = school.status === "pending";
-            const isSuspended = school.status === "suspended";
-
-            return (
-              <tr key={school._id} className="hover:bg-ui-surface-subtle transition-colors">
-                <td className="px-5 py-4">
-                  <div className="break-words font-bold text-sm text-ui-fg leading-snug"><PlatformRedactable id={`${school._id}:directory`} kind="name" value={directoryName(school)} /></div>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3">
-                    <SchoolSiteButton school={school} onOpenSite={onOpenSite} />
-                    <button type="button" className="min-h-8 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
-                  </div>
-                </td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  <span className="inline-block rounded-md bg-ui-surface-subtle px-2 py-0.5 text-xs font-mono font-medium text-ui-fg-muted border border-ui-border">
-                    <PlatformRedactable id={`${school._id}:directory-slug`} kind="name" value={school.slug} />
-                  </span>
-                </td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  {isPending ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-warning-bg px-2.5 py-0.5 text-[11px] font-bold text-status-warning-fg border border-status-warning-border">
-                      <span className="h-1.5 w-1.5 rounded-full bg-status-warning-border" />
-                      Pending
-                    </span>
-                  ) : isSuspended ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-error-bg px-2.5 py-0.5 text-[11px] font-bold text-status-error-fg border border-status-error-border">
-                      <span className="h-1.5 w-1.5 rounded-full bg-status-error-border" />
-                      Suspended
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-success-bg px-2.5 py-0.5 text-[11px] font-bold text-status-success-fg border border-status-success-border">
-                      <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
-                      Active
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-4 text-sm whitespace-nowrap">
-                  <StudentCountValue school={school} />
-                </td>
-                <td className="px-4 py-4">
-                  {school.adminEmail ? (
-                    <div className="text-xs space-y-0.5">
-                      <div className="font-bold text-ui-fg leading-tight">{school.adminName ? <PlatformRedactable id={`${school._id}:directory-admin`} kind="name" value={school.adminName} /> : "Admin User"}</div>
-                      <div className="text-ui-fg-muted font-mono text-[11px]"><PlatformRedactable id={`${school._id}:directory-admin`} kind="email" value={school.adminEmail} /></div>
-                    </div>
-                  ) : (
-                    <span className="text-xs italic text-ui-fg-muted">Unassigned</span>
-                  )}
-                </td>
-                <td className="px-4 py-4">
-                  <EnabledModuleBadges features={school.features} />
-                </td>
-                <td className="px-4 py-4 text-xs text-ui-fg-muted font-medium whitespace-nowrap">
-                  {formatDate(school.createdAt)}
-                </td>
-                <td className="px-5 py-4 text-right whitespace-nowrap">
-                  <div className="inline-flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onManageFeatures(school)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
-                      title="Manage Features"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      Features
-                    </button>
-                    {isPending ? (
-                      <Link
-                        href={`/schools/${school._id}/assign-admin`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-ui-accent text-ui-accent-contrast rounded-lg text-xs font-bold hover:brightness-95 transition-all shadow-xs"
-                      >
-                        <UserCheck className="h-3.5 w-3.5" />
-                        Assign Admin
-                      </Link>
-                    ) : (
-                      <>
-                        <button type="button" onClick={() => onManageGovernance(school)}
-                          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg">
-                          Owner &amp; Admin roles
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onChangeEmail(school)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
-                          title="Change Admin Email"
-                        >
-                          <Mail className="h-3.5 w-3.5" />
-                          Email
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onResetPassword(school)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
-                          title="Reset Admin Password"
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          Password
-                        </button>
-                        {school.status === "active" ? (
-                          <button
-                            type="button"
-                            onClick={() => onManageStorage(school)}
-                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
-                            title="Manage free-trial storage"
-                          >
-                            <HardDrive className="h-3.5 w-3.5" />
-                            Storage
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => onToggleStatus(school)}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                            isSuspended
-                              ? "text-status-success-fg hover:bg-status-success-bg hover:text-status-success-fg"
-                              : "text-status-error-fg hover:bg-status-error-bg hover:text-status-error-fg"
-                          }`}
-                          title={isSuspended ? "Reactivate School" : "Suspend School"}
-                        >
-                          {isSuspended ? (
-                            <>
-                              <Play className="h-3.5 w-3.5 text-status-success-fg" />
-                              Reactivate
-                            </>
-                          ) : (
-                            <>
-                              <Ban className="h-3.5 w-3.5 text-status-error-fg" />
-                              Suspend
-                            </>
-                          )}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function SchoolsCards({
-  schools,
-  onManageFeatures,
-  onManageGovernance,
-  onResetPassword,
-  onChangeEmail,
-  onManageStorage,
-  onToggleStatus,
-  onEditBranchLabel,
-  onOpenSite,
-}: {
-  schools: SchoolItem[];
-  onManageGovernance: (school: SchoolItem) => void;
-  onManageFeatures: (school: SchoolItem) => void;
-  onResetPassword: (school: SchoolItem) => void;
-  onChangeEmail: (school: SchoolItem) => void;
-  onManageStorage: (school: SchoolItem) => void;
-  onToggleStatus: (school: SchoolItem) => void;
-  onEditBranchLabel: (school: SchoolItem) => void;
+  onOpenActions: (school: SchoolItem) => void;
   onOpenSite: OpenSite;
 }) {
   const { isRedacted } = useStreamPrivacy();
-  const [cardsRef] = useAutoAnimate<HTMLDivElement>({
-    duration: 200,
-    easing: "ease-out",
-  });
+  const identity = (school: SchoolItem) => <>
+    <p className="font-bold [overflow-wrap:anywhere]"><PlatformRedactable id={`${school._id}:directory`} kind="name" value={school.name} /></p>
+    <p className="mt-0.5 text-xs text-ui-fg-muted [overflow-wrap:anywhere]">
+      {school.branchLabel && <><PlatformRedactable id={`${school._id}:directory-branch`} kind="name" value={school.branchLabel} /> · </>}
+      <PlatformRedactable id={`${school._id}:directory-slug`} kind="name" value={school.slug} />
+    </p>
+  </>;
+  const actions = (school: SchoolItem) => <>
+    {school.status === "pending" && <Link className={workspacePrimaryClass} href={`/schools/${school._id}/assign-admin`}>Assign admin</Link>}
+    <button className={workspaceControlClass} type="button" aria-haspopup="dialog"
+      aria-label={schoolActionLabel(school, "Actions", isRedacted)}
+      onClick={() => onOpenActions(school)}>Actions</button>
+  </>;
 
   return (
-    <div ref={cardsRef} className="md:hidden space-y-4">
-      {schools.map((school) => {
-        const isPending = school.status === "pending";
-        const isSuspended = school.status === "suspended";
-
-        return (
-          <div
-            key={school._id}
-            className="bg-ui-surface rounded-2xl border border-ui-border p-5 shadow-xs space-y-4"
-          >
-            {/* Header: Avatar, Name & Status */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0 flex-1">
-                <Avatar
-                  name={isRedacted(`name:${school._id}:directory`, directoryName(school)) ? undefined : school.name}
-                  density="md"
-                  fallback="SC"
-                  className="shrink-0 bg-ui-surface-subtle text-ui-fg font-bold border border-ui-border shadow-2xs"
-                />
-                <div className="min-w-0 flex-1">
-                  <h3 className="break-words font-bold text-ui-fg text-sm leading-snug"><PlatformRedactable id={`${school._id}:directory`} kind="name" value={directoryName(school)} /></h3>
-                  <button type="button" className="min-h-11 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
-                  <div className="flex items-center gap-2 mt-1 flex-wrap">
-                    <span className="rounded bg-ui-surface-subtle px-1.5 py-0.5 text-[10px] font-mono text-ui-fg-muted border border-ui-border truncate max-w-[160px]">
-                      <PlatformRedactable id={`${school._id}:directory-slug`} kind="name" value={school.slug} />
-                    </span>
-                    <span className="text-[11px] text-ui-fg-muted font-medium">
-                      {formatDate(school.createdAt)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="shrink-0">
-                {isPending ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-status-warning-bg px-2.5 py-0.5 text-[10px] font-bold text-status-warning-fg border border-status-warning-border whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-status-warning-border" />
-                    Pending
-                  </span>
-                ) : isSuspended ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-status-error-bg px-2.5 py-0.5 text-[10px] font-bold text-status-error-fg border border-status-error-border whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-status-error-border" />
-                    Suspended
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-status-success-bg px-2.5 py-0.5 text-[10px] font-bold text-status-success-fg border border-status-success-border whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
-                    Active
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <SchoolSiteButton school={school} onOpenSite={onOpenSite} />
-
-            {/* Admin Info & Modules Strip */}
-            <div className="rounded-xl bg-ui-surface-subtle p-3.5 border border-ui-border space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Current students</span>
-                <StudentCountValue school={school} />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-ui-border pt-2">
-                <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Admin</span>
-                {school.adminEmail ? (
-                  <div className="text-right truncate">
-                    <span className="font-bold text-ui-fg block truncate">{school.adminName ? <PlatformRedactable id={`${school._id}:directory-admin`} kind="name" value={school.adminName} /> : "Admin User"}</span>
-                    <span className="text-[10px] text-ui-fg-muted font-mono block truncate"><PlatformRedactable id={`${school._id}:directory-admin`} kind="email" value={school.adminEmail} /></span>
-                  </div>
-                ) : (
-                  <span className="text-ui-fg-muted italic">Unassigned</span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-ui-border gap-2">
-                <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Modules</span>
-                <EnabledModuleBadges features={school.features} align="end" />
-              </div>
-            </div>
-
-            {/* Action Buttons Grid with Proper Spacing */}
-            <div className="pt-2 border-t border-ui-border">
-              {isPending ? (
-                <Link
-                  href={`/schools/${school._id}/assign-admin`}
-                  className="block w-full text-center py-2.5 px-3 bg-ui-accent text-ui-accent-contrast rounded-xl text-xs font-bold hover:brightness-95 transition-colors shadow-xs"
-                >
-                  Assign Admin
-                </Link>
-              ) : (
-                <div className="space-y-2">
-                  <button type="button" onClick={() => onManageGovernance(school)} className={`${sheetSecondaryButton} w-full`}>
-                    Owner &amp; Admin roles
-                  </button>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onManageFeatures(school)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-2xs"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5 text-ui-fg-muted" />
-                      Features
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onChangeEmail(school)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-2xs"
-                    >
-                      <Mail className="h-3.5 w-3.5 text-ui-accent-fg" />
-                      Email
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onResetPassword(school)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-2xs"
-                    >
-                      <KeyRound className="h-3.5 w-3.5 text-status-warning-fg" />
-                      Password
-                    </button>
-                    {school.status === "active" ? (
-                      <button
-                        type="button"
-                        onClick={() => onManageStorage(school)}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2 py-2 text-xs font-bold text-ui-fg shadow-2xs transition-colors hover:bg-ui-surface-subtle"
-                      >
-                        <HardDrive className="h-3.5 w-3.5 text-ui-accent-fg" />
-                        Storage
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => onToggleStatus(school)}
-                      className={`inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border text-xs font-bold transition-colors shadow-2xs ${
-                        isSuspended
-                          ? "border-status-success-border bg-status-success-bg text-status-success-fg hover:bg-status-success-bg"
-                          : "border-status-error-border bg-status-error-bg text-status-error-fg hover:bg-status-error-bg"
-                      }`}
-                    >
-                    {isSuspended ? (
-                      <>
-                        <Play className="h-3.5 w-3.5 text-status-success-fg" />
-                        Reactivate
-                      </>
-                    ) : (
-                      <>
-                        <Ban className="h-3.5 w-3.5 text-status-error-fg" />
-                        Suspend
-                      </>
-                    )}
-                  </button>
-                  </div>
-                </div>
-              )}
-            </div>
+    <div className="rounded-lg border border-ui-border">
+      <table className="hidden w-full text-left text-sm md:table">
+        <thead className="bg-ui-surface-subtle text-xs text-ui-fg-muted">
+          <tr>{["School", "Status", "Current students", "Actions"].map(column =>
+            <th key={column} scope="col" className="px-3 py-2.5 font-bold">{column}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-ui-border border-t border-ui-border">
+          {schools.map(school => <tr key={school._id}>
+            <td className="w-1/3 px-3 py-2.5">
+              {identity(school)}
+              <div className="mt-2"><SchoolSiteButton school={school} onOpenSite={onOpenSite} /></div>
+            </td>
+            <td className="px-3 py-2.5"><SchoolStatus status={school.status} /></td>
+            <td className="px-3 py-2.5"><StudentCountValue school={school} /></td>
+            <td className="px-3 py-2.5"><div className="flex flex-wrap gap-2">{actions(school)}</div></td>
+          </tr>)}
+        </tbody>
+      </table>
+      <ul className="divide-y divide-ui-border md:hidden">
+        {schools.map(school => <li key={school._id} className="grid gap-2 p-3 text-sm">
+          <div>{identity(school)}</div>
+          <div><SchoolStatus status={school.status} /></div>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-xs text-ui-fg-muted">Current students</span>
+            <StudentCountValue school={school} />
           </div>
-        );
-      })}
+          <div className="flex flex-wrap gap-2">
+            {actions(school)}
+            <SchoolSiteButton school={school} onOpenSite={onOpenSite} />
+          </div>
+        </li>)}
+      </ul>
     </div>
   );
 }
 
 function MetricStrip({ schools }: { schools: SchoolItem[] }) {
-  const total = schools.length;
-  const active = schools.filter((s) => s.status === "active").length;
-  const pending = schools.filter((s) => s.status === "pending").length;
-  const suspended = schools.filter((s) => s.status === "suspended").length;
-
-  return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Total Schools</span>
-          <Building2 className="h-4 w-4 text-ui-fg-muted" />
-        </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-ui-fg tracking-tight">{total}</span>
-          <span className="text-[11px] font-medium text-ui-fg-muted">Registered</span>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Live Tenants</span>
-          <CheckCircle2 className="h-4 w-4 text-status-success-fg" />
-        </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-ui-fg tracking-tight">{active}</span>
-          <span className="text-[11px] font-medium text-status-success-fg">Active</span>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Pending Setup</span>
-          <Clock className="h-4 w-4 text-status-warning-fg" />
-        </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-ui-fg tracking-tight">{pending}</span>
-          <span className="text-[11px] font-medium text-status-warning-fg">Awaiting Admin</span>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Suspended Schools</span>
-          <Ban className={`h-4 w-4 shrink-0 ${suspended > 0 ? "text-status-error-fg" : "text-ui-fg-muted"}`} />
-        </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className={`text-2xl font-bold tracking-tight ${suspended > 0 ? "text-status-error-fg" : "text-ui-fg"}`}>
-            {suspended}
-          </span>
-          <span className={`text-[11px] font-medium ${suspended > 0 ? "text-status-error-fg" : "text-ui-fg-muted"}`}>
-            {suspended === 1 ? "School suspended" : "Schools suspended"}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
+  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="School totals">
+    <MetricCard compact label="Total schools" value={schools.length.toLocaleString()} />
+    <MetricCard compact label="Active" value={schools.filter(school => school.status === "active").length.toLocaleString()} />
+    <MetricCard compact label="Pending setup" value={schools.filter(school => school.status === "pending").length.toLocaleString()} />
+    <MetricCard compact label="Suspended" value={schools.filter(school => school.status === "suspended").length.toLocaleString()} />
+  </div>;
 }
 
 function StatusConfirmModal({
@@ -560,8 +160,8 @@ function StatusConfirmModal({
   return (
     <PlatformSheet
       labelledBy="school-status-title"
-      title={isSuspending ? "Suspend School Tenant?" : "Reactivate School Tenant?"}
-      subtitle={<PlatformRedactable id={`${school._id}:status-dialog`} kind="name" value={school.name} />}
+      title={isSuspending ? "Suspend school?" : "Reactivate school?"}
+      subtitle={<PlatformRedactable id={`${school._id}:status-dialog`} kind="name" value={school.branchLabel ? `${school.name} · ${school.branchLabel}` : school.name} />}
       closeLabel="Close school status dialog"
       dismissDisabled={isProcessing}
       onClose={onClose}
@@ -618,6 +218,7 @@ function StatusConfirmModal({
 }
 
 function SchoolsListPageWithConvex() {
+  const [actionsSchool, setActionsSchool] = useState<SchoolItem | null>(null);
   const [featureModalSchool, setFeatureModalSchool] = useState<SchoolItem | null>(null);
   const [resetPasswordSchool, setResetPasswordSchool] = useState<SchoolItem | null>(null);
   const [governanceSchool, setGovernanceSchool] = useState<SchoolItem | null>(null);
@@ -691,27 +292,24 @@ function SchoolsListPageWithConvex() {
 
   if (schools === undefined) {
     return (
-      <div className="rounded-xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
-        <p className="text-sm text-ui-fg-muted font-medium">Loading platform schools...</p>
-      </div>
+      <WorkspacePanel title="School directory">
+        <p role="status" className="p-4 text-sm text-ui-fg-muted">Loading schools…</p>
+      </WorkspacePanel>
     );
   }
 
   return (
     <>
-      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,1fr)]">
-        <div><PlatformPrivateFields label="school search"><label className="grid min-w-0 gap-1 text-sm font-bold">
+      <div className="grid gap-3 rounded-xl border border-ui-border bg-ui-surface p-3 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,20%)] sm:p-4">
+        <div className="min-w-0"><PlatformPrivateFields label="school search"><label className="grid min-w-0 gap-1 text-sm font-bold">
           Search schools
-          <span className="relative">
-            <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ui-fg-muted" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Name, branch, slug or admin email"
-              className={`${workspaceInputClass} pl-9 max-sm:text-base`}
-            />
-          </span>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Name, branch label, slug or administrator"
+            className={`${workspaceInputClass} max-sm:text-base`}
+          />
         </label></PlatformPrivateFields></div>
 
         <label className="grid min-w-0 gap-1 text-sm font-bold">
@@ -720,7 +318,7 @@ function SchoolsListPageWithConvex() {
             const value = event.target.value;
             if (value === "all" || value === "active" || value === "pending" || value === "suspended") setStatusFilter(value);
           }}>
-            <option value="all">All schools</option>
+            <option value="all">All statuses</option>
             <option value="active">Active</option>
             <option value="pending">Pending</option>
             <option value="suspended">Suspended</option>
@@ -728,41 +326,49 @@ function SchoolsListPageWithConvex() {
         </label>
       </div>
 
-      {/* Empty States */}
-      {filteredSchools.length === 0 ? (
-        <div className="rounded-xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
-          <Building2 className="mx-auto h-8 w-8 text-ui-fg-muted mb-2" />
-          <h2 className="text-sm font-bold text-ui-fg">{schools.length ? "No schools match these filters" : "No schools on record"}</h2>
-          {schools.length > 0 && <p className="mt-1 text-xs text-ui-fg-muted">Try a different search or status.</p>}
+      <WorkspacePanel title="School directory" description="Search and status narrow the directory as you type or select." compact>
+        <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+          {filteredSchools.length ? (
+            <SchoolDirectory schools={filteredSchools} onOpenActions={setActionsSchool} onOpenSite={openSite} />
+          ) : (
+            <p role="status" className="rounded-lg border border-ui-border bg-ui-surface-subtle p-4 text-sm">
+              {schools.length ? "No schools match these filters. Try a different search or status." : "No schools on record."}
+            </p>
+          )}
         </div>
-      ) : (
-        <>
-          <SchoolsTable
-            schools={filteredSchools}
-            onManageGovernance={setGovernanceSchool}
-            onManageFeatures={(school) => setFeatureModalSchool(school)}
-            onResetPassword={(school) => setResetPasswordSchool(school)}
-            onChangeEmail={(school) => setChangeEmailSchool(school)}
-            onManageStorage={(school) => setStorageModalSchool(school)}
-            onToggleStatus={(school) => setStatusModalSchool(school)}
-            onEditBranchLabel={setBranchLabelSchool}
-            onOpenSite={openSite}
-          />
-          <SchoolsCards
-            schools={filteredSchools}
-            onManageGovernance={setGovernanceSchool}
-            onManageFeatures={(school) => setFeatureModalSchool(school)}
-            onResetPassword={(school) => setResetPasswordSchool(school)}
-            onChangeEmail={(school) => setChangeEmailSchool(school)}
-            onManageStorage={(school) => setStorageModalSchool(school)}
-            onToggleStatus={(school) => setStatusModalSchool(school)}
-            onEditBranchLabel={setBranchLabelSchool}
-            onOpenSite={openSite}
-          />
-        </>
-      )}
+      </WorkspacePanel>
 
-      <div className="mt-6"><MetricStrip schools={schools} /></div>
+      <MetricStrip schools={schools} />
+
+      {actionsSchool && <WorkspaceDialog title="School actions" description={<PlatformRedactable id={`${actionsSchool._id}:school-actions`} kind="name" value={actionsSchool.branchLabel ? `${actionsSchool.name} · ${actionsSchool.branchLabel}` : actionsSchool.name} />}
+        placement="right" scrollBody dismissOnBackdrop onClose={() => setActionsSchool(null)}>
+        <div className="grid gap-4">
+          <dl className="grid gap-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2"><dt>Status</dt><dd><SchoolStatus status={actionsSchool.status} /></dd></div>
+            <div><dt className="text-xs text-ui-fg-muted">Administrator</dt><dd className="[overflow-wrap:anywhere]">{actionsSchool.adminName && <PlatformRedactable id={`${actionsSchool._id}:school-actions-admin`} kind="name" value={actionsSchool.adminName} />}
+              {actionsSchool.adminName && actionsSchool.adminEmail && " · "}
+              {actionsSchool.adminEmail && <PlatformRedactable id={`${actionsSchool._id}:school-actions-admin`} kind="email" value={actionsSchool.adminEmail} />}
+              {!actionsSchool.adminName && !actionsSchool.adminEmail && "Unassigned"}</dd></div>
+            <div><dt className="text-xs text-ui-fg-muted">Enabled modules</dt><dd>{PLATFORM_MODULE_DEFINITIONS.filter(module => actionsSchool.features[module.key]).map(module => module.shortTitle).join(", ") || "None"}</dd></div>
+            <div><dt className="text-xs text-ui-fg-muted">Created</dt><dd>{new Date(actionsSchool.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</dd></div>
+          </dl>
+          <div className="grid justify-items-start gap-2">
+            <button type="button" className={workspaceControlClass} onClick={() => { setBranchLabelSchool(actionsSchool); setActionsSchool(null); }}>Edit branch label</button>
+            <button type="button" className={workspaceControlClass} onClick={() => { setFeatureModalSchool(actionsSchool); setActionsSchool(null); }}>Manage features</button>
+            {actionsSchool.status !== "pending" && <>
+              <button type="button" className={workspaceControlClass} onClick={() => { setGovernanceSchool(actionsSchool); setActionsSchool(null); }}>Owner &amp; Admin roles</button>
+              <button type="button" className={workspaceControlClass} onClick={() => { setChangeEmailSchool(actionsSchool); setActionsSchool(null); }}>Change admin email</button>
+              <button type="button" className={workspaceControlClass} onClick={() => { setResetPasswordSchool(actionsSchool); setActionsSchool(null); }}>Reset admin password</button>
+              {actionsSchool.status === "active" && <button type="button" className={workspaceControlClass} onClick={() => { setStorageModalSchool(actionsSchool); setActionsSchool(null); }}>Manage free-trial storage</button>}
+              {(actionsSchool.status === "active" || actionsSchool.status === "suspended") &&
+                <button type="button" className={actionsSchool.status === "active" ? workspaceDangerTextClass : workspaceControlClass}
+                  onClick={() => { setStatusModalSchool(actionsSchool); setActionsSchool(null); }}>
+                  {actionsSchool.status === "active" ? "Suspend school" : "Reactivate school"}
+                </button>}
+            </>}
+          </div>
+        </div>
+      </WorkspaceDialog>}
 
       {siteSchool && <SiteOperations key={siteSchool._id} schoolId={siteSchool._id} drawer={{
         schoolName: siteSchool.branchLabel ? `${siteSchool.name} (${siteSchool.branchLabel})` : siteSchool.name,
@@ -822,9 +428,9 @@ function ConvexNotConfiguredNotice() {
 export default function SchoolsListPage() {
   const configured = isConvexConfigured();
   return (
-    <div className="mx-auto min-w-0 max-w-7xl">
-      <PageHeader className="mb-5" tone="first-bell" eyebrow="Platform / Schools" title="School tenants"
-        description="Find a school and open its site and domain settings."
+    <div className={workspaceContentClass}>
+      <PageHeader className="sm:items-end" tone="first-bell" eyebrow="Platform / Schools" title="Schools"
+        description="Create school workspaces and manage school access, modules and sites."
         actions={configured && <Link href="/schools/create" className={workspacePrimaryClass}>
           <Plus aria-hidden="true" className="size-4" /> Create school
         </Link>} />

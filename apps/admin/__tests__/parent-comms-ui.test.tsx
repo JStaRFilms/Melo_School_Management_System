@@ -445,6 +445,75 @@ describe("Parent Comms & Scheduled Release UI", () => {
     expect(screen.queryByText("Recent campaigns")).not.toBeInTheDocument();
   });
 
+  it("shows a calm empty outbox and explains when test email is unavailable", () => {
+    mocks.query.mockImplementation((name: string) => name.endsWith(":listCommsCampaigns") ? [] : undefined);
+    const { rerender } = render(<CommunicationsPage />);
+
+    expect(screen.getByRole("heading", { name: "No email campaigns yet" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Filter campaigns by status" })).not.toBeInTheDocument();
+    const totals = within(screen.getByRole("group", { name: "Recent campaign totals" }));
+    expect(totals.getAllByText("0")).toHaveLength(4);
+    expect(totals.getByText("Accepted by provider").closest("section")).not.toHaveClass("!border-status-success-border");
+    expect(totals.getByText("Paused (quota)").closest("section")).not.toHaveClass("border-dashed");
+    expect(totals.getByText("Failed deliveries").closest("section")).not.toHaveClass("border-dotted");
+    const setup = within(screen.getByRole("region", { name: "Sending setup" }));
+    expect(setup.getByText("Checking…")).toBeInTheDocument();
+
+    mocks.query.mockImplementation((name: string) => name.endsWith(":listCommsCampaigns") ? [] : {
+      emailConfigured: false, timezone: "Africa/Lagos", defaultReleaseTime: "08:00",
+      effectiveFromPreview: null, effectiveReplyTo: null,
+    });
+    rerender(<CommunicationsPage />);
+
+    expect(setup.getByText("Not configured")).toBeInTheDocument();
+    expect(screen.getByText("Test emails are unavailable until sending is configured.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send test email to me" })).toBeDisabled();
+  });
+
+  it("filters delivery history by campaign status without changing recent totals", () => {
+    const campaigns = ["scheduled", "queued", "sending", "paused_quota", "completed_with_errors", "completed", "cancelled"]
+      .map((status) => ({
+        _id: status, status, audienceKind: "parents", triggerKind: "calendar_event", subject: `Subject: ${status}`,
+        scheduledFor: Date.parse("2026-10-15T08:00:00Z"), totalRecipients: 2, skippedNoEmailCount: 0,
+        sentCount: Number(status === "completed" || status === "completed_with_errors"),
+        pausedCount: Number(status === "paused_quota"), failedCount: Number(status === "completed_with_errors"),
+      }));
+    mocks.query.mockImplementation((name: string) => name.endsWith(":listCommsCampaigns") ? campaigns : undefined);
+    const { rerender } = render(<CommunicationsPage />);
+
+    const history = within(screen.getByRole("region", { name: "Delivery history" }));
+    const filters = within(history.getByRole("group", { name: "Filter campaigns by status" }));
+    const totals = within(screen.getByRole("group", { name: "Recent campaign totals" }));
+    expect(filters.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(history.getAllByRole("listitem")).toHaveLength(7);
+    expect(totals.getByText("Accepted by provider").closest("section")).toHaveClass("!border-status-success-border");
+    expect(totals.getByText("Paused (quota)").closest("section")).toHaveClass("border-dashed", "!border-status-warning-border");
+    expect(totals.getByText("Failed deliveries").closest("section")).toHaveClass("border-dotted", "!border-status-error-border");
+
+    const cases = [
+      ["Active", ["Scheduled", "Queued", "Sending"]],
+      ["Paused", ["Paused (quota)"]],
+      ["Failed", ["Completed with errors"]],
+      ["Completed", ["Completed"]],
+    ] as const;
+    for (const [filter, statuses] of cases) {
+      const button = filters.getByRole("button", { name: filter });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      const results = within(history.getByRole("list", { name: "Campaigns" }));
+      expect(results.getAllByRole("listitem")).toHaveLength(statuses.length);
+      for (const status of statuses) expect(results.getByText(status)).toBeInTheDocument();
+    }
+    expect(totals.getByText("7")).toBeInTheDocument();
+
+    mocks.query.mockImplementation((name: string) => name.endsWith(":listCommsCampaigns") ? campaigns.filter(({ status }) => status !== "completed") : undefined);
+    rerender(<CommunicationsPage />);
+    expect(history.getByRole("status")).toHaveTextContent("No campaigns match this filter.");
+    fireEvent.click(filters.getByRole("button", { name: "All" }));
+    expect(history.getByText("Cancelled")).toBeInTheDocument();
+    expect(history.getAllByRole("listitem")).toHaveLength(6);
+  });
+
   it("renders Communications Outbox campaigns, paginated recipients modal, cancel, retry, and test email status", async () => {
     mocks.cancelCampaign.mockResolvedValue({ cancelledCount: 1 });
     mocks.retryFailed.mockResolvedValue({ requeuedCount: 0, unconfirmedCount: 1 });
@@ -470,7 +539,10 @@ describe("Parent Comms & Scheduled Release UI", () => {
 
     mocks.query.mockImplementation((name: string) => {
       if (name.endsWith(":getSchoolCommsSettings")) {
-        return { timezone: "Africa/Lagos" };
+        return {
+          emailConfigured: true, timezone: "Africa/Lagos", defaultReleaseTime: "08:00",
+          effectiveFromPreview: "Olive Blessed School <notices@melo.school>", effectiveReplyTo: "office@olive.edu",
+        };
       }
       if (name.endsWith(":listCommsCampaigns")) {
         return [
@@ -513,6 +585,14 @@ describe("Parent Comms & Scheduled Release UI", () => {
       "href",
       "/admin/settings#communications",
     );
+
+    const setup = within(screen.getByRole("region", { name: "Sending setup" }));
+    expect(setup.getByText("Ready")).toBeInTheDocument();
+    expect(setup.getByText("Olive Blessed School <notices@melo.school>")).toBeInTheDocument();
+    expect(setup.getByText("office@olive.edu")).toBeInTheDocument();
+    expect(setup.getByText("Africa/Lagos")).toBeInTheDocument();
+    expect(setup.getByText("08:00")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Template" })).toHaveValue("test");
 
     fireEvent.click(screen.getByRole("button", { name: "Send test email to me" }));
     await waitFor(() =>

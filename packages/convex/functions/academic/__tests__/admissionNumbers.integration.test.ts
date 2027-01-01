@@ -5,6 +5,7 @@ import schema from "../../../schema";
 import { api, internal } from "../../../_generated/api";
 import {
   allocateNextAdmissionNumberHelper,
+  formatAdmissionNumber,
   proposeAdmissionNumberHelper,
   validatePattern,
   validateSequence,
@@ -111,6 +112,119 @@ async function fixture() {
   });
   return { t, ...ids };
 }
+
+it.each([
+  "{SCHOOL}/{YEAR:2}/{SEQ:3}",
+  "{SCHOOL}/{YEAR:4}/{SEQ:4}",
+  "{YEAR:1}-{SEQ:2}",
+  "{YEAR:3}-{SEQ:3}",
+  "{YEAR}-{SEQ:4}",
+])("accepts year in admission pattern %s", (pattern) => {
+  expect(() => validatePattern(pattern)).not.toThrow();
+});
+
+it.each([
+  "{YEAR:0}-{SEQ:4}",
+  "{YEAR:5}-{SEQ:4}",
+  "{YEAR:10}-{SEQ:4}",
+  "{YEAR:}-{SEQ:4}",
+])("rejects invalid year width in admission pattern %s", (pattern) => {
+  expect(() => validatePattern(pattern)).toThrow("{YEAR:1}–{YEAR:4}");
+});
+
+it.each([
+  ["{YEAR:2}", 2026, "26"],
+  ["{YEAR:2}", 2027, "27"],
+  ["{YEAR:2}", 2099, "99"],
+  ["{YEAR:2}", 2100, "00"],
+  ["{YEAR}", 2026, "2026"],
+  ["{YEAR:4}", 2026, "2026"],
+  ["{YEAR:3}", 2026, "026"],
+  ["{YEAR:1}", 2026, "6"],
+  ["{YEAR}", "7", "7"],
+  ["{YEAR:2}", "7", "07"],
+])("formats %s for %s as %s", (token, year, expected) => {
+  expect(
+    formatAdmissionNumber(`${token}-{SEQ:2}`, {
+      school: "SYN",
+      campus: "MAIN",
+      level: "Primary",
+      year,
+      seq: 1,
+    }),
+  ).toBe(`${expected}-01`);
+});
+
+it("saves and uses a two-digit year format across academic sessions", async () => {
+  const { t, schoolId, sessionId, classId } = await fixture();
+  const viewer = t.withIdentity({
+    subject: "owner",
+    issuer: "test",
+    tokenIdentifier: "test|owner",
+  });
+  const pattern = "{SCHOOL}/{YEAR:2}/{SEQ:3}";
+  await viewer.mutation(
+    api.functions.academic.admissionNumbers.updateAdmissionNumberPolicy,
+    {
+      schoolId,
+      pattern,
+      schoolCode: "SYN",
+      campusCode: "MAIN",
+      resetFrequency: "session",
+      expectedVersion: 1,
+      expectedCounterVersion: 0,
+      confirmedNextSequence: 1,
+    },
+  );
+
+  let activeSessionId = sessionId;
+  for (const [year, expected] of [
+    [2026, "SYN/26/001"],
+    [2027, "SYN/27/001"],
+  ] as const) {
+    activeSessionId = await t.run(async (ctx) => {
+      await ctx.db.patch(activeSessionId, { isActive: false });
+      return await ctx.db.insert("academicSessions", {
+        schoolId,
+        name: `${year}/${year + 1}`,
+        startDate: Date.UTC(year, 8, 1),
+        endDate: Date.UTC(year + 1, 7, 31),
+        isActive: true,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const reviewed = await viewer.query(
+      api.functions.academic.admissionNumbers.getAdmissionNumberPolicy,
+      { schoolId },
+    );
+    expect(reviewed).toMatchObject({
+      effectiveFormat: pattern,
+      activeSessionId,
+      preview: expected,
+    });
+    const studentId = await viewer.mutation(
+      api.functions.academic.studentEnrollment.createStudent,
+      {
+        firstName: "Synthetic",
+        lastName: `Student ${year}`,
+        gender: "male",
+        classId,
+        admissionNumber: "",
+        numberingVersion: reviewed.version,
+        numberingFormatVersion: reviewed.formatVersion ?? undefined,
+        numberingCounterKey: reviewed.counter?.key,
+        numberingCounterVersion: reviewed.counter?.configVersion,
+        numberingSessionId: reviewed.activeSessionId ?? undefined,
+        numberingResetPeriod: reviewed.resetPeriod ?? undefined,
+      },
+    );
+    expect(await t.run((ctx) => ctx.db.get(studentId))).toMatchObject({
+      admissionNumber: expected,
+    });
+  }
+});
+
 it("creates atomically, replays the same intent, preserves manual identifiers and requires explicit counter decisions", async () => {
   const { t, schoolId, sessionId, policyId, classId } = await fixture();
   const viewer = t.withIdentity({
