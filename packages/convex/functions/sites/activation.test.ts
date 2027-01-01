@@ -90,3 +90,41 @@ test("fresh independent proof, publication, canonical, alias and public gates",a
   expect(await t.action(api.functions.sites.public.resolvePublicSite,{hostname:"alias.synthetic.edu",routeId:"home",gatewaySecret:"synthetic-private-server-gateway-123456789"})).toEqual({status:"unavailable"});
   vi.unstubAllEnvs();
 });
+
+test("maintenance batches due active domains into one maintenanceCheckBatch action", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("SITES_VERCEL_PROJECT_ID","prj_1234567890123456");
+  vi.stubEnv("SITES_VERCEL_API_TOKEN","synthetic-secret-for-offline-mocked-tests-123");
+  vi.stubEnv("SITES_GATEWAY_SECRET","synthetic-private-server-gateway-123456789");
+  network.posts = 0; network.fail = false; network.txt.clear();
+  try {
+    const t = convexTest(schema,modules); const now = Date.now();
+    const { goodId, badId } = await t.run(async ctx => {
+      const schoolId = await ctx.db.insert("schools",{name:"Batch School",slug:"batch-school",status:"active",createdAt:now,updatedAt:now});
+      const base = {
+        schoolId, surface:"public" as const, kind:"custom_domain" as const, status:"active" as const,
+        canonicalIntent:"canonical" as const, ownership:"school_managed_dns" as const,
+        ownershipProofPolicy:"persistent_authoritative_v1" as const, verificationGeneration:1,
+        nextVerificationCheckAt: now - 1, createdAt:now, updatedAt:now,
+        ownershipObservation: {generation:1,tokenHash:"h",observedAt:now - 60_000},
+        providerRoutingObservation: {generation:1,observedAt:now - 60_000,projectId:"prj_1234567890123456",projectDomainVerified:true,configuredBy:"CNAME" as const,misconfigured:false},
+        tlsObservation: {generation:1,observedAt:now - 60_000,leafFingerprintSha256:"a".repeat(64),leafNotAfter:now+172_800_000,deploymentProbeMatched:true},
+      };
+      const goodId = await ctx.db.insert("schoolDomains",{...base, hostname:"good.batch.edu", verificationTokenHash:"good-hash", verificationRecordName:"_school-site-verify.good.batch.edu", verificationRecordValue:"school-site-v1=good"});
+      const badId = await ctx.db.insert("schoolDomains",{...base, hostname:"bad.batch.edu", verificationTokenHash:"bad-hash", verificationRecordName:"_school-site-verify.bad.batch.edu", verificationRecordValue:"school-site-v1=bad"});
+      return { goodId, badId };
+    });
+    network.txt.set("_school-site-verify.good.batch.edu","school-site-v1=good");
+    const count = await t.mutation(internal.functions.sites.domains.maintenance, {});
+    expect(count).toBe(2);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const [good, bad] = await t.run(ctx => Promise.all([ctx.db.get(goodId), ctx.db.get(badId)]));
+    expect(good?.ownershipObservation?.tokenHash).toBe("good-hash");
+    expect(good?.ownershipObservation?.observedAt).toBeGreaterThanOrEqual(now);
+    expect(bad?.ownershipObservation).toBeUndefined();
+    expect(bad?.tlsObservation).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  }
+});

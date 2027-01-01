@@ -717,9 +717,10 @@ export const closeCampaign = mutation({
   },
 });
 
-const offeringValidator = v.union(v.object({ available: v.literal(false), link: applicationLinkV1Validator }), v.object({
+const offeringValidator = v.union(v.object({ available: v.literal(false), link: applicationLinkV1Validator, nextTransitionAt: v.optional(v.union(v.number(), v.null())) }), v.object({
   available: v.literal(true),
   link: applicationLinkV1Validator,
+  nextTransitionAt: v.optional(v.union(v.number(), v.null())),
   school: v.object({ slug: v.string(), name: v.string() }),
   programme: v.object({ slug: v.string(), name: v.string(), description: v.union(v.string(), v.null()) }),
   intake: v.object({ slug: v.string(), name: v.string(), cycleLabel: v.string(), opensAt: v.number(), closesAt: v.number(), startsAt: v.union(v.number(), v.null()) }),
@@ -747,41 +748,89 @@ export const listCampaigns = query({
     ]);
     if (!school) throw new ConvexError("Campaign school is unavailable");
     if (programmes.length > 50) throw new ConvexError("Campaign catalogue exceeds the supported bound");
-    const result = [];
-    for (const programme of programmes) {
-      const intakeSets = await Promise.all((["draft", "open", "paused", "closed"] as const).map((status) => ctx.db.query("admissionsIntakes").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", status)).take(11)));
-      const intakes = intakeSets.flat();
-      if (intakes.length > 10 || intakes.some((row) => row.schoolId !== args.schoolId)) throw new ConvexError("Campaign intake set exceeds the supported bound");
-      for (const intake of intakes) {
-        const products = await ctx.db.query("admissionsProducts").withIndex("by_school_and_intake", (q) => q.eq("schoolId", args.schoolId).eq("intakeId", intake._id)).take(2);
-        if (products.length !== 1) continue;
-        const product = products[0];
-        for (const lifecycle of ["published", "draft"] as const) {
-          const [forms, declarations, prices] = await Promise.all([
-            ctx.db.query("admissionsFormVersions").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", lifecycle)).take(2),
-            ctx.db.query("admissionsDeclarationVersions").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", lifecycle)).take(2),
-            ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", lifecycle)).order("desc").take(2),
+    const programmeBundles = await Promise.all(
+      programmes.map(async (programme) => {
+        const [draftIntakes, openIntakes, pausedIntakes, closedIntakes, publishedDeclarations, draftDeclarations] =
+          await Promise.all([
+            ctx.db.query("admissionsIntakes").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "draft")).take(11),
+            ctx.db.query("admissionsIntakes").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "open")).take(11),
+            ctx.db.query("admissionsIntakes").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "paused")).take(11),
+            ctx.db.query("admissionsIntakes").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "closed")).take(11),
+            ctx.db.query("admissionsDeclarationVersions").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "published")).take(2),
+            ctx.db.query("admissionsDeclarationVersions").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "draft")).take(2),
           ]);
-          if (forms.length > 1 || declarations.length > 1 || prices.length > 1) throw new ConvexError("Campaign lifecycle has conflicting current versions");
-          const form = forms[0];
-          const declaration = declarations[0];
-          const price = prices[0];
-          if (!form || !declaration || !price) continue;
-          const [fields, requirements] = await Promise.all([
-            ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", form._id)).take(101),
-            ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", form._id)).take(31),
-          ]);
-          if (fields.length > 100 || requirements.length > 30) throw new ConvexError("Campaign definition exceeds the supported bound");
-          const availability = lifecycle !== "published" ? "unavailable" as const : intake.status === "paused" ? "paused" as const : intake.status === "closed" || intake.status === "archived" || args.now > intake.closesAt ? "closed" as const : intake.status === "open" && args.now < intake.opensAt ? "upcoming" as const : intake.status === "open" ? "open" as const : "unavailable" as const;
-          result.push({ programmeId: programme._id, intakeId: intake._id, formVersionId: form._id, declarationVersionId: declaration._id, productId: product._id, priceId: price._id, lifecycle, draftRevision: draftRevision(form._id, form.draftRevision), applicationLink: buildApplicationLinkV1({ applicationOrigin: configuredApplicationOrigin(), schoolSlug: school.slug, intakeSlug: intake.slug, availability, opensAt: intake.opensAt, closesAt: intake.closesAt }), programmeSlug: programme.slug, programmeName: programme.name, programmeDescription: programme.description ?? null, intakeSlug: intake.slug, intakeName: intake.name, cycleLabel: intake.cycleLabel, opensAt: intake.opensAt, closesAt: intake.closesAt, startsAt: intake.startsAt ?? null, schemaVersion: form.schemaVersion, formVersion: form.version, declarationTitle: declaration.title, declarationBody: declaration.body, declarationPurpose: declaration.purpose, productSlug: product.slug, productName: product.name, amountMinor: price.amountMinor, currency: price.currency, refundPolicyKey: price.refundPolicyKey, feeDisclosure: price.feeDisclosure, priceApprovalEvidenceId: price.approvalEvidenceId ?? null, priceApprovalSubjectKey: await priceApprovalSubjectKey(price), effectiveFrom: price.effectiveFrom, effectiveTo: price.effectiveTo ?? null, fields: fields.map((field) => ({ fieldKey: field.fieldKey, sectionKey: field.sectionKey, kind: field.kind, label: field.label, ...(field.helpText ? { helpText: field.helpText } : {}), requiredMode: field.requiredMode, dataClass: field.dataClass, ...(field.purpose ? { purpose: field.purpose } : {}), validationJson: field.validationJson, ...(field.conditionalRuleJson ? { conditionalRuleJson: field.conditionalRuleJson } : {}), ...(field.approvalEvidenceId ? { approvalEvidenceId: field.approvalEvidenceId } : {}), order: field.order })), requirements: requirements.map((item) => ({ requirementKey: item.requirementKey, category: item.category, label: item.label, requiredMode: item.requiredMode, acceptedMimeTypes: item.acceptedMimeTypes, maxBytes: item.maxBytes, maxFiles: item.maxFiles, sensitivity: item.sensitivity, purpose: item.purpose, ...(item.conditionJson ? { conditionJson: item.conditionJson } : {}), ...(item.approvalEvidenceId ? { approvalEvidenceId: item.approvalEvidenceId } : {}), order: item.order })) });
+        const intakes = [...draftIntakes, ...openIntakes, ...pausedIntakes, ...closedIntakes];
+        if (intakes.length > 10 || intakes.some((row) => row.schoolId !== args.schoolId)) {
+          throw new ConvexError("Campaign intake set exceeds the supported bound");
         }
-      }
-    }
-    return result;
+        const declarationsByLifecycle = {
+          published: publishedDeclarations,
+          draft: draftDeclarations,
+        } as const;
+        const intakeBundles = await Promise.all(
+          intakes.map(async (intake) => {
+            const products = await ctx.db
+              .query("admissionsProducts")
+              .withIndex("by_school_and_intake", (q) => q.eq("schoolId", args.schoolId).eq("intakeId", intake._id))
+              .take(2);
+            if (products.length !== 1) return [];
+            const product = products[0];
+            const lifecycleEntries = await Promise.all(
+              (["published", "draft"] as const).map(async (lifecycle) => {
+                const declarations = declarationsByLifecycle[lifecycle];
+                const [forms, prices] = await Promise.all([
+                  ctx.db.query("admissionsFormVersions").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", lifecycle)).take(2),
+                  ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", lifecycle)).order("desc").take(2),
+                ]);
+                if (forms.length > 1 || declarations.length > 1 || prices.length > 1) {
+                  throw new ConvexError("Campaign lifecycle has conflicting current versions");
+                }
+                const form = forms[0];
+                const declaration = declarations[0];
+                const price = prices[0];
+                if (!form || !declaration || !price) return null;
+                const [fields, requirements, priceSubjectKey] = await Promise.all([
+                  ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", form._id)).take(101),
+                  ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", form._id)).take(31),
+                  priceApprovalSubjectKey(price),
+                ]);
+                if (fields.length > 100 || requirements.length > 30) {
+                  throw new ConvexError("Campaign definition exceeds the supported bound");
+                }
+                const availability = lifecycle !== "published" ? "unavailable" as const : intake.status === "paused" ? "paused" as const : intake.status === "closed" || intake.status === "archived" || args.now > intake.closesAt ? "closed" as const : intake.status === "open" && args.now < intake.opensAt ? "upcoming" as const : intake.status === "open" ? "open" as const : "unavailable" as const;
+                return { programmeId: programme._id, intakeId: intake._id, formVersionId: form._id, declarationVersionId: declaration._id, productId: product._id, priceId: price._id, lifecycle, draftRevision: draftRevision(form._id, form.draftRevision), applicationLink: buildApplicationLinkV1({ applicationOrigin: configuredApplicationOrigin(), schoolSlug: school.slug, intakeSlug: intake.slug, availability, opensAt: intake.opensAt, closesAt: intake.closesAt }), programmeSlug: programme.slug, programmeName: programme.name, programmeDescription: programme.description ?? null, intakeSlug: intake.slug, intakeName: intake.name, cycleLabel: intake.cycleLabel, opensAt: intake.opensAt, closesAt: intake.closesAt, startsAt: intake.startsAt ?? null, schemaVersion: form.schemaVersion, formVersion: form.version, declarationTitle: declaration.title, declarationBody: declaration.body, declarationPurpose: declaration.purpose, productSlug: product.slug, productName: product.name, amountMinor: price.amountMinor, currency: price.currency, refundPolicyKey: price.refundPolicyKey, feeDisclosure: price.feeDisclosure, priceApprovalEvidenceId: price.approvalEvidenceId ?? null, priceApprovalSubjectKey: priceSubjectKey, effectiveFrom: price.effectiveFrom, effectiveTo: price.effectiveTo ?? null, fields: fields.map((field) => ({ fieldKey: field.fieldKey, sectionKey: field.sectionKey, kind: field.kind, label: field.label, ...(field.helpText ? { helpText: field.helpText } : {}), requiredMode: field.requiredMode, dataClass: field.dataClass, ...(field.purpose ? { purpose: field.purpose } : {}), validationJson: field.validationJson, ...(field.conditionalRuleJson ? { conditionalRuleJson: field.conditionalRuleJson } : {}), ...(field.approvalEvidenceId ? { approvalEvidenceId: field.approvalEvidenceId } : {}), order: field.order })), requirements: requirements.map((item) => ({ requirementKey: item.requirementKey, category: item.category, label: item.label, requiredMode: item.requiredMode, acceptedMimeTypes: item.acceptedMimeTypes, maxBytes: item.maxBytes, maxFiles: item.maxFiles, sensitivity: item.sensitivity, purpose: item.purpose, ...(item.conditionJson ? { conditionJson: item.conditionJson } : {}), ...(item.approvalEvidenceId ? { approvalEvidenceId: item.approvalEvidenceId } : {}), order: item.order })) };
+              }),
+            );
+            return lifecycleEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+          }),
+        );
+        return intakeBundles.flat();
+      }),
+    );
+    return programmeBundles.flat();
   },
 });
 
-const offeringSummaryValidator = v.object({ intakeSlug: v.string(), intakeName: v.string(), cycleLabel: v.string(), availability: v.union(v.literal("open"), v.literal("upcoming"), v.literal("paused"), v.literal("closed"), v.literal("unavailable")), opensAt: v.number(), closesAt: v.number(), programmeName: v.union(v.string(), v.null()), productSlug: v.union(v.string(), v.null()), productName: v.union(v.string(), v.null()), amountMinor: v.union(v.number(), v.null()), currency: v.union(v.string(), v.null()), feeDisclosure: v.union(v.string(), v.null()), refundPolicyKey: v.union(v.string(), v.null()) });
+const offeringSummaryValidator = v.object({ intakeSlug: v.string(), intakeName: v.string(), cycleLabel: v.string(), availability: v.union(v.literal("open"), v.literal("upcoming"), v.literal("paused"), v.literal("closed"), v.literal("unavailable")), opensAt: v.number(), closesAt: v.number(), priceTransitionAt: v.optional(v.union(v.number(), v.null())), programmeName: v.union(v.string(), v.null()), productSlug: v.union(v.string(), v.null()), productName: v.union(v.string(), v.null()), amountMinor: v.union(v.number(), v.null()), currency: v.union(v.string(), v.null()), feeDisclosure: v.union(v.string(), v.null()), refundPolicyKey: v.union(v.string(), v.null()) });
+
+function findEarliestPriceTransition(
+  prices: ReadonlyArray<{ effectiveFrom: number; effectiveTo?: number }>,
+  now: number,
+): number | null {
+  let earliest: number | null = null;
+  for (const row of prices) {
+    if (Number.isFinite(row.effectiveFrom) && row.effectiveFrom > now) {
+      earliest = earliest === null ? row.effectiveFrom : Math.min(earliest, row.effectiveFrom);
+    }
+    if (typeof row.effectiveTo === "number" && Number.isFinite(row.effectiveTo)) {
+      const expireAt = Math.floor(row.effectiveTo) + 1;
+      if (expireAt > now) {
+        earliest = earliest === null ? expireAt : Math.min(earliest, expireAt);
+      }
+    }
+  }
+  return earliest;
+}
 
 export const getPublicSchoolHeader = query({
   args: { schoolSlug: v.string() },
@@ -804,30 +853,40 @@ export const listPublishedOfferings = query({
   handler: async (ctx, args) => {
     const school = await ctx.db.query("schools").withIndex("by_slug", (q) => q.eq("slug", normalizeSlug(args.schoolSlug, "School slug"))).unique();
     if (!school || school.status !== "active" || school.features?.admissions !== true) return { available: false as const };
-    const theme = await resolveEffectiveTheme(ctx, school);
-    const [openIntakes, pausedIntakes, closedIntakes] = await Promise.all([
+    const [theme, openIntakes, pausedIntakes, closedIntakes] = await Promise.all([
+      resolveEffectiveTheme(ctx, school),
       ctx.db.query("admissionsIntakes").withIndex("by_school_and_status_and_opens_at", (q) => q.eq("schoolId", school._id).eq("status", "open")).order("desc").take(50),
       ctx.db.query("admissionsIntakes").withIndex("by_school_and_status_and_opens_at", (q) => q.eq("schoolId", school._id).eq("status", "paused")).order("desc").take(50),
       ctx.db.query("admissionsIntakes").withIndex("by_school_and_status_and_opens_at", (q) => q.eq("schoolId", school._id).eq("status", "closed")).order("desc").take(50),
     ]);
     const activeIntakes = [...openIntakes, ...pausedIntakes].sort((left, right) => right.opensAt - left.opensAt).slice(0, 50);
     const intakes = [...activeIntakes, ...closedIntakes.slice(0, 50 - activeIntakes.length)];
-    const offerings = [];
-    for (const intake of intakes) {
-      const availability = intake.status === "paused" ? "paused" as const : intake.status === "closed" || intake.status === "archived" || args.now > intake.closesAt ? "closed" as const : intake.status === "open" && args.now < intake.opensAt ? "upcoming" as const : intake.status === "open" ? "open" as const : "unavailable" as const;
-      let programmeName: string | null = null, productSlug: string | null = null, productName: string | null = null, amountMinor: number | null = null, currency: string | null = null, feeDisclosure: string | null = null, refundPolicyKey: string | null = null;
-      const programme = await ctx.db.get(intake.programmeId);
-      if (!programme || programme.status !== "published" || intake.status === "draft") continue;
-      const products = await ctx.db.query("admissionsProducts").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", "active")).take(2);
-      programmeName = programme.name;
-      if (products.length === 1) {
-        const product = products[0]; productSlug = product.slug; productName = product.name;
-        const prices = await ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", "published")).order("desc").take(10);
-        const price = prices.find((row) => row.effectiveFrom <= args.now && (row.effectiveTo === undefined || row.effectiveTo >= args.now));
-        if (price) { amountMinor = price.amountMinor; currency = price.currency; feeDisclosure = price.feeDisclosure; refundPolicyKey = price.refundPolicyKey; }
-      }
-      offerings.push({ intakeSlug: intake.slug, intakeName: intake.name, cycleLabel: intake.cycleLabel, availability, opensAt: intake.opensAt, closesAt: intake.closesAt, programmeName, productSlug, productName, amountMinor, currency, feeDisclosure, refundPolicyKey });
-    }
+    const uniqueProgrammeIds = [...new Set(intakes.map((intake) => intake.programmeId))];
+    const programmeDocs = await Promise.all(uniqueProgrammeIds.map((programmeId) => ctx.db.get(programmeId)));
+    const programmesById = new Map<Id<"admissionsProgrammes">, Doc<"admissionsProgrammes"> | null>(
+      uniqueProgrammeIds.map((programmeId, index) => [programmeId, programmeDocs[index]]),
+    );
+    const eligibleIntakes = intakes.flatMap((intake) => {
+      const programme = programmesById.get(intake.programmeId) ?? null;
+      return programme && programme.status === "published" && intake.status !== "draft"
+        ? [{ intake, programme }]
+        : [];
+    });
+    const offerings = await Promise.all(
+      eligibleIntakes.map(async ({ intake, programme }) => {
+        const availability = intake.status === "paused" ? "paused" as const : intake.status === "closed" || intake.status === "archived" || args.now > intake.closesAt ? "closed" as const : intake.status === "open" && args.now < intake.opensAt ? "upcoming" as const : intake.status === "open" ? "open" as const : "unavailable" as const;
+        let productSlug: string | null = null, productName: string | null = null, amountMinor: number | null = null, currency: string | null = null, feeDisclosure: string | null = null, refundPolicyKey: string | null = null, priceTransitionAt: number | null = null;
+        const products = await ctx.db.query("admissionsProducts").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", "active")).take(2);
+        if (products.length === 1) {
+          const product = products[0]; productSlug = product.slug; productName = product.name;
+          const prices = await ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", "published")).order("desc").take(10);
+          priceTransitionAt = findEarliestPriceTransition(prices, args.now);
+          const price = prices.find((row) => row.effectiveFrom <= args.now && (row.effectiveTo === undefined || row.effectiveTo >= args.now));
+          if (price) { amountMinor = price.amountMinor; currency = price.currency; feeDisclosure = price.feeDisclosure; refundPolicyKey = price.refundPolicyKey; }
+        }
+        return { intakeSlug: intake.slug, intakeName: intake.name, cycleLabel: intake.cycleLabel, availability, opensAt: intake.opensAt, closesAt: intake.closesAt, ...(priceTransitionAt !== null ? { priceTransitionAt } : {}), programmeName: programme.name, productSlug, productName, amountMinor, currency, feeDisclosure, refundPolicyKey };
+      }),
+    );
     return { available: true as const, school: { schoolId: school._id, slug: school.slug, name: school.name, primaryColor: theme.theme.primaryColor, accentColor: theme.theme.accentColor }, offerings };
   },
 });
@@ -855,16 +914,21 @@ export const getPublishedOffering = query({
     const link = buildApplicationLinkV1({ applicationOrigin: configuredApplicationOrigin(), schoolSlug: school?.slug ?? requestedSchoolSlug, intakeSlug: intake?.slug ?? requestedIntakeSlug, availability, opensAt: intake?.opensAt ?? null, closesAt: intake?.closesAt ?? null });
     if (!school || !intake || availability !== "open") return { available: false as const, link };
     const now = args.now;
-    const programme = await ctx.db.get(intake.programmeId);
-    const products = await ctx.db.query("admissionsProducts").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", "active")).take(2);
-    const forms = await ctx.db.query("admissionsFormVersions").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", "published")).take(2);
+    const [programme, products, forms] = await Promise.all([
+      ctx.db.get(intake.programmeId),
+      ctx.db.query("admissionsProducts").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", "active")).take(2),
+      ctx.db.query("admissionsFormVersions").withIndex("by_intake_and_status", (q) => q.eq("intakeId", intake._id).eq("status", "published")).take(2),
+    ]);
     if (!programme || programme.schoolId !== school._id || programme.status !== "published" || products.length !== 1 || forms.length !== 1) return { available: false as const, link: { ...link, availability: "unavailable" as const } };
     const product = products[0];
     const form = forms[0];
-    const prices = await ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", "published")).order("desc").take(10);
+    const [prices, declarations] = await Promise.all([
+      ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", "published")).order("desc").take(10),
+      ctx.db.query("admissionsDeclarationVersions").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "published")).order("desc").take(2),
+    ]);
+    const priceTransitionAt = findEarliestPriceTransition(prices, now);
     const price = prices.find((item) => item.effectiveFrom <= now && (item.effectiveTo === undefined || item.effectiveTo >= now));
-    const declarations = await ctx.db.query("admissionsDeclarationVersions").withIndex("by_programme_and_status", (q) => q.eq("programmeId", programme._id).eq("status", "published")).order("desc").take(2);
-    if (!price || price.amountMinor <= 0 || declarations.length !== 1) return { available: false as const, link: { ...link, availability: "unavailable" as const } };
+    if (!price || price.amountMinor <= 0 || declarations.length !== 1) return { available: false as const, link: { ...link, availability: "unavailable" as const }, ...(priceTransitionAt !== null ? { nextTransitionAt: priceTransitionAt } : {}) };
     const [fields, requirements] = await Promise.all([
       ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", form._id)).take(101),
       ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_order", (q) => q.eq("formVersionId", form._id)).take(31),
@@ -874,6 +938,7 @@ export const getPublishedOffering = query({
     return {
       available: true as const,
       link,
+      ...(priceTransitionAt !== null ? { nextTransitionAt: priceTransitionAt } : {}),
       school: { slug: school.slug, name: school.name },
       programme: { slug: programme.slug, name: programme.name, description: programme.description ?? null },
       intake: { slug: intake.slug, name: intake.name, cycleLabel: intake.cycleLabel, opensAt: intake.opensAt, closesAt: intake.closesAt, startsAt: intake.startsAt ?? null },

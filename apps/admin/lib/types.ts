@@ -163,6 +163,7 @@ export interface ExamEntrySheetResponse {
   settings: SchoolSettingsResponse | null;
   gradingBands: GradingBandResponse[];
   editingState: AssessmentEditingStateResponse;
+  nextRefreshAt?: number | null;
 }
 
 // Upsert mutation response

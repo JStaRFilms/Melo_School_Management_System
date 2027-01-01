@@ -8,16 +8,17 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDirtyForm } from "@school/shared/drafts";
 import type { InstructionTemplateDraft, InstructionTemplateListItem, InstructionTemplateOutputType, InstructionTemplateScope, InstructionTemplateSectionDraft, InstructionTemplateStudioScreenProps } from "../types";
 import { INSTRUCTION_TEMPLATE_PRESETS, createDraftFromPreset, type InstructionTemplatePreset } from "../presets";
-import { createEmptyInstructionTemplateDraft, createInstructionTemplateDraft, createInstructionTemplateSectionDraftFromLabel, getInstructionTemplateApplicabilitySummary, getInstructionTemplateResolutionPathLabel, getInstructionTemplateScopeLabel, moveTemplateItem, serializeInstructionTemplateDraft, validateInstructionTemplateDraft } from "../utils";
+import { createEmptyInstructionTemplateDraft, createInstructionTemplateDraft, createInstructionTemplateDraftFromImport, createInstructionTemplateSectionDraftFromLabel, getInstructionTemplateApplicabilitySummary, getInstructionTemplateResolutionPathLabel, getInstructionTemplateScopeLabel, moveTemplateItem, serializeInstructionTemplateDraft, validateInstructionTemplateDraft } from "../utils";
 import { TemplateListPanel } from "./TemplateListPanel";
 import { TemplateEditor } from "./TemplateEditor";
 import { TemplateMonitor } from "./TemplateMonitor";
 import { TemplateActionBar } from "./TemplateActionBar";
 import { TemplateGallery } from "./TemplateGallery";
+import { TemplateImportDialog } from "./TemplateImportDialog";
 
 type View = "welcome" | "gallery" | "editor";
 
-export function InstructionTemplateStudioScreen({ subjects, levelOptions, templates, summary, outputType, searchQuery, onOutputTypeChange, onSearchQueryChange, onSaveTemplate }: InstructionTemplateStudioScreenProps) {
+export function InstructionTemplateStudioScreen({ subjects, levelOptions, templates, summary, outputType, searchQuery, onOutputTypeChange, onSearchQueryChange, onSaveTemplate, onImportTemplate }: InstructionTemplateStudioScreenProps) {
   const [selectedTemplate, setSelectedTemplate] = useState<InstructionTemplateListItem | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<InstructionTemplateDraft | null>(null);
   const [draft, setDraft] = useState<InstructionTemplateDraft>(() => createEmptyInstructionTemplateDraft(outputType));
@@ -29,7 +30,10 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [recommendedQueue, setRecommendedQueue] = useState<InstructionTemplatePreset[]>([]);
   const [saving, setSaving] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importReview, setImportReview] = useState<{ warnings: string[]; unmappedNotes: string[] } | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const baseline = savedSnapshot ?? (selectedTemplate ? createInstructionTemplateDraft(selectedTemplate) : createEmptyInstructionTemplateDraft(outputType));
   const dirty = (draft.templateId === null && (view === "editor" || (view === "gallery" && galleryReturnView === "editor"))) || serializeInstructionTemplateDraft(draft) !== serializeInstructionTemplateDraft(baseline);
   const validationIssue = validateInstructionTemplateDraft(draft, templates);
@@ -64,18 +68,26 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     }
   }, [view, summary.total, searchQuery, selectedTemplate, draft.templateId, dirty, templates]);
 
+  useEffect(() => {
+    if (!importReview || view !== "editor") return;
+    // The Studio mounts separate desktop and mobile workspaces; focus the one on screen.
+    const headings = workspaceRef.current?.querySelectorAll<HTMLElement>("[data-import-review]");
+    Array.from(headings ?? []).find((heading) => heading.getClientRects().length > 0)?.focus();
+  }, [importReview, view]);
+
   useDirtyForm({
     name: "Instruction template",
     isDirty: dirty,
-    discard: () => { setSelectedTemplate(null); setSavedSnapshot(null); setRecommendedQueue([]); setDraft(createEmptyInstructionTemplateDraft(outputType)); setView("welcome"); setMobileOpen(false); setMobileWelcomeDismissed(true); },
+    discard: () => { setImportReview(null); setSelectedTemplate(null); setSavedSnapshot(null); setRecommendedQueue([]); setDraft(createEmptyInstructionTemplateDraft(outputType)); setView("welcome"); setMobileOpen(false); setMobileWelcomeDismissed(true); },
   });
 
   const transition = useCallback((action: () => void) => {
     if (saving) return;
+    const apply = () => { setImportReview(null); action(); };
     if (dirty) {
       triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setPending(() => action);
-    } else action();
+      setPending(() => apply);
+    } else apply();
   }, [dirty, saving]);
   const confirm = () => { const action = pending; setPending(null); action?.(); triggerRef.current?.focus(); };
   const cancel = () => { setPending(null); triggerRef.current?.focus(); };
@@ -96,6 +108,16 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
   const scratch = () => transition(() => {
     setRecommendedQueue([]); setSelectedTemplate(null); setSavedSnapshot(null); setDraft(createEmptyInstructionTemplateDraft(outputType)); setView("editor"); setEditorMode("designer"); setMobileOpen(true);
   });
+  const openImport = () => { if (!saving) setImportOpen(true); };
+  const applyImport = (proposal: Awaited<ReturnType<InstructionTemplateStudioScreenProps["onImportTemplate"]>>) => {
+    setImportOpen(false);
+    transition(() => {
+      const { draft, warnings, unmappedNotes } = createInstructionTemplateDraftFromImport(proposal, subjects, levelOptions);
+      setRecommendedQueue([]); setSelectedTemplate(null); setSavedSnapshot(null); setDraft(draft);
+      setImportReview({ warnings, unmappedNotes });
+      onOutputTypeChange(draft.outputType); setView("editor"); setEditorMode("designer"); setMobileOpen(true);
+    });
+  };
   const usePreset = (preset: InstructionTemplatePreset) => transition(() => {
     setRecommendedQueue([]); setSelectedTemplate(null); setSavedSnapshot(null); setDraft(createDraftFromPreset(preset)); onOutputTypeChange(preset.outputType);
     setView("editor"); setEditorMode("designer"); setMobileOpen(true);
@@ -122,6 +144,7 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     setSaving(true);
     try {
       const id = await onSaveTemplate(draft);
+      setImportReview(null);
       if (recommendedQueue.length > 0) {
         const [next, ...rest] = recommendedQueue;
         setRecommendedQueue(rest); setSelectedTemplate(null); setDraft(createDraftFromPreset(next));
@@ -147,6 +170,10 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     draft, subjects, levelOptions, subjectLabel: subjects.find((item) => item._id === draft.subjectId)?.name ?? "No Subject",
     scopeSummary: getInstructionTemplateApplicabilitySummary(draft, subjects),
     onChange: update, onScopeChange: scopeChange, onSectionChange: updateSection,
+    onOutputTypeChange: importReview ? (next: InstructionTemplateOutputType) => {
+      update({ outputType: next });
+      onOutputTypeChange(next);
+    } : undefined,
     onAddSection: () => setDraft((current) => ({ ...current, sections: [...current.sections, createInstructionTemplateSectionDraftFromLabel(`New section ${current.sections.length + 1}`)] })),
     onRemoveSection: (index: number) => setDraft((current) => ({ ...current, sections: current.sections.filter((_, i) => i !== index) })),
     onMoveSection: (index: number, direction: -1 | 1) => setDraft((current) => ({ ...current, sections: moveTemplateItem(current.sections, index, direction) })),
@@ -162,10 +189,11 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     {view === "welcome" ? <section className="rounded-2xl border border-ui-border bg-ui-surface p-7">
       <p className="text-xs font-bold uppercase tracking-widest text-ui-fg-muted">Recommended setup</p>
       <h2 className="mt-2 text-2xl font-bold">{summary.total === 0 && !searchQuery ? `Set up your first ${outputType.replaceAll("_", " ")}` : "Start with a template"}</h2>
-      <p className="mt-2 text-sm text-ui-fg-muted">Choose a starter structure or build your own. Nothing is saved until you save the template.</p>
-      <div className="mt-5 flex flex-wrap gap-2"><button type="button" onClick={browseGallery} className="rounded-lg bg-ui-accent px-4 py-3 text-sm font-bold text-ui-accent-contrast">Browse templates</button>
+      <p className="mt-2 text-sm text-ui-fg-muted">Use a Melo template, build your own, or import a format your school already uses.</p>
+      <div className="mt-5 flex flex-wrap gap-2"><button type="button" onClick={browseGallery} className="rounded-lg bg-ui-accent px-4 py-3 text-sm font-bold text-ui-accent-contrast">Use Melo Template</button>
       <button type="button" onClick={startRecommended} className="rounded-lg border border-ui-border px-4 py-3 text-sm font-bold">Set up Melo defaults</button>
-      <button type="button" onClick={scratch} className="rounded-lg border border-ui-border px-4 py-3 text-sm font-bold">Start From Scratch</button></div>
+      <button type="button" onClick={scratch} className="rounded-lg border border-ui-border px-4 py-3 text-sm font-bold">Start From Scratch</button>
+      <button type="button" onClick={openImport} className="rounded-lg border border-ui-border px-4 py-3 text-sm font-bold">Import Existing Format</button></div>
       {recommendedQueue.length > 0 && <p className="mt-3 text-xs text-ui-fg-muted">Review and save each default separately before activating it.</p>}
       {summary.total === 0 && !searchQuery && <div className="mt-8 border-t border-ui-border pt-6"><TemplateGallery outputType={outputType} onUse={usePreset} onScratch={scratch} onBack={() => setView("welcome")} /></div>}
     </section> : view === "gallery" ? <TemplateGallery outputType={outputType} onUse={usePreset} onScratch={scratch} onBack={() => setView(galleryReturnView)} backLabel={galleryReturnView === "editor" ? "Return to editor" : "Back to saved"} /> : <>
@@ -176,10 +204,20 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
       {hiddenSelection && <p className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg">Editing {selectedTemplate?.title ?? draft.title}, hidden by the current search. <button type="button" onClick={() => onSearchQueryChange("")} className="font-bold underline">Clear search</button></p>}
       {!selectedTemplate && draft.sourcePresetId && <p className="rounded-lg border border-ui-border bg-ui-surface p-3 text-xs text-ui-fg-muted">Based on a Melo starter. Review the scope, sections, rules and inactive status before saving. {recommendedQueue.length > 0 ? `${recommendedQueue.length} more defaults to review.` : ""}</p>}
       {!selectedTemplate && !draft.sourcePresetId && draft.title.startsWith("Copy of ") && <p className="rounded-lg border border-ui-border bg-ui-surface p-3 text-xs">Copy of a school template. The original will remain unchanged.</p>}
+      {importReview && <section className="space-y-2 rounded-lg border border-ui-border bg-ui-surface p-4 text-sm text-ui-fg">
+        <h2 data-import-review tabIndex={-1} className="font-bold">Review imported draft</h2>
+        <p>AI suggested this draft. Nothing has been saved yet. Review the sections below and save when ready.</p>
+        {importReview.warnings.length > 0 && <ul aria-label="What to check" className="list-disc space-y-1 break-words pl-5 text-ui-fg-muted">
+          {importReview.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>}
+        {importReview.unmappedNotes.length > 0 && <div className="text-ui-fg-muted"><p className="font-semibold">Not included in the draft</p>
+          <ul className="list-disc space-y-1 break-words pl-5">{importReview.unmappedNotes.map((note) => <li key={note}>{note}</li>)}</ul>
+        </div>}
+      </section>}
       {editorMode === "designer" ? <TemplateEditor {...editorProps} /> : <TemplateMonitor draft={draft} templates={templates} subjectLabel={editorProps.subjectLabel} scopeSummary={editorProps.scopeSummary} currentTemplateLabel={selectedTemplate?.title ?? "New template"} previewPathLabel={selectedTemplate ? getInstructionTemplateResolutionPathLabel(selectedTemplate) : editorProps.scopeSummary} validationIssue={validationIssue} />}
     </>}
   </div>;
-  const actionBar = view === "editor" && <TemplateActionBar dirty={dirty} validationIssue={validationIssue} saveLabel="Commit Changes" successLabel="Template saved" onSave={handleSave} onDiscard={() => transition(() => {
+  const actionBar = view === "editor" && <TemplateActionBar dirty={dirty} validationIssue={validationIssue} saveLabel={importReview ? "Save template" : "Commit Changes"} successLabel="Template saved" onSave={handleSave} onDiscard={() => transition(() => {
     setRecommendedQueue([]);
     if (savedSnapshot) {
       setDraft(savedSnapshot);
@@ -194,11 +232,13 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     setMobileOpen(false);
     setMobileWelcomeDismissed(true);
   })} />;
-  return <div className="flex min-h-0 flex-col bg-ui-surface-subtle lg:h-full lg:overflow-hidden">
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row"><aside className="w-full shrink-0 border-r border-ui-border bg-ui-surface lg:w-[400px] lg:overflow-y-auto"><TemplateListPanel templates={templates} summary={summary} outputType={outputType} searchQuery={searchQuery} selectedTemplateId={selectedTemplate?._id ?? null} onCreateTemplate={scratch} onOutputTypeChange={switchType} onSearchQueryChange={onSearchQueryChange} onSelectTemplate={(id) => { const item = templates.find((entry) => entry._id === id); if (item) select(item); }} onDuplicateTemplate={duplicate} onBrowseTemplates={browseGallery} /></aside>
+  return <div ref={workspaceRef} className="flex min-h-0 flex-col bg-ui-surface-subtle lg:h-full lg:overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row"><aside className="w-full shrink-0 border-r border-ui-border bg-ui-surface lg:w-[400px] lg:overflow-y-auto"><TemplateListPanel templates={templates} summary={summary} outputType={outputType} searchQuery={searchQuery} selectedTemplateId={selectedTemplate?._id ?? null} onCreateTemplate={scratch} onOutputTypeChange={switchType} onSearchQueryChange={onSearchQueryChange} onSelectTemplate={(id) => { const item = templates.find((entry) => entry._id === id); if (item) select(item); }} onDuplicateTemplate={duplicate} onBrowseTemplates={browseGallery} onImportTemplate={openImport} /></aside>
       <main className="hidden min-w-0 flex-1 overflow-y-auto p-8 lg:block">{workspace}</main></div>
     {mobileOpen && <div className="fixed inset-0 z-[100] flex flex-col bg-ui-surface-subtle lg:hidden"><header className="flex h-14 shrink-0 items-center border-b border-ui-border bg-ui-surface px-4"><button type="button" onClick={() => view === "gallery" && galleryReturnView === "editor" ? setView("editor") : closeMobile()} className="flex items-center gap-2 text-xs font-bold"><RotateCcw className="h-4 w-4" />Back</button></header><main className="min-h-0 flex-1 overflow-y-auto p-4">{workspace}</main>{actionBar}</div>}
     <div className="hidden lg:block">{actionBar}</div>
+    {importOpen && <TemplateImportDialog onAnalyze={onImportTemplate} onProposal={applyImport} onClose={() => setImportOpen(false)}
+      onScratch={() => { setImportOpen(false); scratch(); }} />}
     <ConfirmDialog open={pending !== null} title="Discard unsaved changes?" description={`Your changes to ${draft.title || "this template"} have not been saved. Discard them and continue?`} cancelLabel="Keep editing" confirmLabel="Discard and continue" onConfirm={confirm} onCancel={cancel} />
   </div>;
 }

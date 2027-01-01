@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
 import type { FunctionArgs } from "convex/server";
-import { Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
+import { StudentStatusAvatar } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import {
   LifecycleLoadMore,
@@ -24,15 +25,19 @@ export function StaffServiceDirectory({
   selectedUserId,
   onSelect,
   onStatusChange,
+  opensDialog = false,
 }: {
   schoolId: DirectoryArgs["schoolId"];
   role: DirectoryArgs["role"];
   selectedUserId: string | null;
   onSelect: (id: DirectoryRowId) => void;
   onStatusChange?: (status: DirectoryArgs["status"]) => void;
+  opensDialog?: boolean;
 }) {
   const [status, setStatus] = useState<DirectoryArgs["status"]>("active");
   const [search, setSearch] = useState("");
+  const searchNoteId = useId();
+  const isTeacherDirectory = role === "teacher" && opensDialog;
   const directory = usePaginatedQuery(
     api.functions.academic.academicSetup.listStaffServiceDirectory,
     { schoolId, role, status },
@@ -52,7 +57,7 @@ export function StaffServiceDirectory({
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1">
           <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
-            Service filter
+            {isTeacherDirectory ? "Service status" : "Service filter"}
           </span>
           <select
             className={lifecycleInput}
@@ -70,7 +75,7 @@ export function StaffServiceDirectory({
 
         <label className="block space-y-1">
           <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
-            Search service directory
+            {isTeacherDirectory ? "Search teachers" : "Search service directory"}
           </span>
           <div className="relative">
             <Search
@@ -80,6 +85,7 @@ export function StaffServiceDirectory({
             <input
               type="search"
               className={`${lifecycleInput} pl-9`}
+              aria-describedby={isTeacherDirectory ? searchNoteId : undefined}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Name or email"
@@ -88,14 +94,15 @@ export function StaffServiceDirectory({
         </label>
       </div>
 
+      {isTeacherDirectory && <p id={searchNoteId} className="text-xs text-ui-fg-muted">Search checks the teachers loaded so far.</p>}
       {directory.status === "LoadingFirstPage" ? (
         <p role="status" className="py-4 text-center text-xs font-medium text-ui-fg-muted">
-          Loading staff...
+          {isTeacherDirectory ? "Loading teachers…" : "Loading staff..."}
         </p>
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle px-4 py-6 text-center">
           <p className="text-xs font-medium text-ui-fg-muted">
-            No matching staff found in loaded records.
+            {isTeacherDirectory ? (query ? "No matching teachers in the loaded records." : `No ${status} teachers in the loaded records.`) : "No matching staff found in loaded records."}
             {directory.status !== "Exhausted" ? " Load more to continue searching." : ""}
           </p>
         </div>
@@ -107,24 +114,25 @@ export function StaffServiceDirectory({
               <li key={row.userId}>
                 <button
                   type="button"
-                  aria-pressed={isSelected}
+                  aria-pressed={opensDialog ? undefined : isSelected}
+                  aria-haspopup={opensDialog ? "dialog" : undefined}
                   onClick={() => onSelect(row.userId)}
-                  className={`flex min-h-12 w-full items-center justify-between gap-3 border-l-2 px-3 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${
-                    isSelected
-                      ? "border-l-ui-accent-fg bg-[color:var(--melo-nav-selected)]"
-                      : "border-transparent hover:bg-ui-surface-subtle"
+                  className={`flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${
+                    isSelected ? "bg-[color:var(--melo-nav-selected)]" : "hover:bg-ui-surface-subtle"
                   }`}
                 >
-                  <div className="min-w-0 space-y-0.5">
+                  {isTeacherDirectory && <StudentStatusAvatar name={row.name} photoUrl={null} status="neutral" className="size-9 shrink-0" />}
+                  <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="truncate text-sm font-semibold text-ui-fg">
                       {row.name}
                     </p>
                     <p className="truncate text-xs text-ui-fg-muted">{row.email}</p>
-                    <p className="text-[11px] font-medium capitalize text-ui-fg-muted">
+                    {!isTeacherDirectory && <p className="text-[11px] font-medium capitalize text-ui-fg-muted">
                       {row.role}
-                    </p>
+                    </p>}
                   </div>
                   <LifecycleStatusBadge status={row.status} />
+                  {isTeacherDirectory && <ChevronRight className="size-4 shrink-0 text-ui-fg-muted" aria-hidden="true" />}
                 </button>
               </li>
             );
@@ -132,12 +140,12 @@ export function StaffServiceDirectory({
         </ul>
       )}
 
-      {directory.status !== "Exhausted" && (
+      {directory.status !== "Exhausted" && (!isTeacherDirectory || directory.status !== "LoadingFirstPage") && (
         <div className="flex justify-center pt-1">
           <LifecycleLoadMore
             status={directory.status}
             loadMore={directory.loadMore}
-            label="Load more staff"
+            label={isTeacherDirectory ? "Load more teachers" : "Load more staff"}
           />
         </div>
       )}

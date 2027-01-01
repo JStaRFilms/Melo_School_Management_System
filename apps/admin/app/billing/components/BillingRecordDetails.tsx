@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { MouseEventHandler } from "react";
 import { InvoiceAddOns, StatusBadge, StudentStatusAvatar, WorkspaceActionRow, WorkspaceDetail, workspaceControlClass, workspaceIdentityLinkClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
 import type { ClassPaymentRow } from "./ClassBillingPayments";
 import type { BillingDashboardData } from "../types";
@@ -143,7 +144,7 @@ function SettlementDetail({ canViewSettlements }: { canViewSettlements: boolean 
 }
 
 export function InvoiceDetails({ row, onToggleAddOn, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment, onCancelBill }: {
-  row: InvoiceRow; onToggleAddOn?: (id: string, selected: boolean) => Promise<string | void>; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void; onCancelBill?: () => void;
+  row: InvoiceRow; onToggleAddOn?: (id: string, selected: boolean) => Promise<string | void>; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: MouseEventHandler<HTMLButtonElement>; onStatement?: MouseEventHandler<HTMLButtonElement>; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void; onCancelBill?: () => void;
 }) {
   const { invoice } = row;
   const { workspaceAccess, selectedSchoolId } = useAuth();

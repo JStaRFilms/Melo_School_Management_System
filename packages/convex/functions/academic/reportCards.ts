@@ -5,6 +5,7 @@ import { releaseKindValidator } from "../../schema/v2MidtermReports";
 export { reportCardResultValidator } from "../foundation/reportCardContract";
 import { resolveSessionScoringPolicy, assertSessionScoringAvailable } from "./sessionScoring";
 import { requireCapability } from "./rbac";
+import { findSectionReportAuthority, requireClassReportAuthority, sectionAuthoritySummary } from "./academicLeadershipAccess";
 import { recordAuditEventHelper } from "./audit";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -30,8 +31,10 @@ import {
 import { calculateLiveReportCard, hydrateReportCard, usesGradingBands } from "./reportCardLive";
 import { retainClassTeacherSignature } from "./teacherSignatures";
 import { buildReportCardCertificationState, reportCardCertificationStateValidator } from "./reportCardCertificationState";
+import { withClassResultReadBudget } from "./resultReadBudget";
 
 const MAX_COMMENT_LENGTH = 1000;
+const SECTION_REPORT_READ_LIMIT = "This report exceeds the review limit. Ask an administrator to review the student's records.";
 const ISSUED_SCORING_WARNING = "Session scores changed after this report was certified. This issued copy has not changed. Review live changes and re-certify when appropriate.";
 
 function normalizeOptionalComment(value: string | null | undefined) {
@@ -90,7 +93,7 @@ async function assertClassReportCardAccess(
   return classDoc;
 }
 
-async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
+export async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
   userId: Id<"users">; schoolId: Id<"schools">; role: string;
   isSchoolAdmin?: boolean; scopedStaff?: boolean; classId: Id<"classes">;
 }) {
@@ -314,16 +317,30 @@ export const getIssuedReportScoringWarning = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { capability: "academic.report_cards.preview" });
-    await buildStudentReportCard(ctx, {
-      userId, schoolId, role, isSchoolAdmin, studentId: args.studentId,
-      sessionId: args.sessionId, termId: args.termId, preferredClassId: args.classId, releaseKind: args.releaseKind,
-    });
-    const issued = await getIssuedReport(ctx, {
-      ...args, expectedSchoolId: schoolId, expectedClassId: args.classId,
-    });
+    const [student, period] = await Promise.all([
+      ctx.db.get(args.studentId),
+      loadReportCardPeriod(ctx, { schoolId, sessionId: args.sessionId, termId: args.termId }),
+    ]);
+    if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
+    await assertSessionScoringAvailable(ctx, schoolId, args.sessionId);
+    const [issued, policy] = await Promise.all([
+      getIssuedReport(ctx, { ...args, expectedSchoolId: schoolId, expectedClassId: args.classId }),
+      ctx.db.query("sessionScoringPolicies")
+        .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", args.sessionId))
+        .unique(),
+    ]);
+    const classId = issued
+      ? issued.classId
+      : await resolveUnissuedReportClass(
+          ctx,
+          period,
+          student,
+          await loadReportCardStudentEvidence(ctx, period, student._id),
+          args.classId,
+        );
+    if (!classId) throw new ConvexError("Class not found");
+    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId });
     if (!issued) return { stale: false, message: null };
-    const policy = await ctx.db.query("sessionScoringPolicies")
-      .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", args.sessionId)).unique();
     const stale = !!policy && policy.version > (issued.scoringPolicyVersion ?? 0);
     return { stale, message: stale ? ISSUED_SCORING_WARNING : null };
   },
@@ -335,6 +352,18 @@ const studentReportScope = v.object({
 });
 
 async function readStudentReportCard(ctx: QueryCtx, args: Infer<typeof studentReportScope> & { schoolId?: Id<"schools"> }) {
+  if (args.classId) {
+    const scoped = await findSectionReportAuthority(ctx, { schoolId: args.schoolId, classId: args.classId },
+      "academic.report_cards.preview", "canCertifyReports", { allowTeacherClassOverride: true });
+    if (scoped) {
+      const reader = withClassResultReadBudget(ctx, SECTION_REPORT_READ_LIMIT);
+      const report = await buildStudentReportCard(reader, {
+        ...args, ...scoped.viewer, preferredClassId: args.classId, skipRoleCheck: true,
+      });
+      if (report.classId !== args.classId || report.student._id !== args.studentId) throw new ConvexError("Report does not match the selected class and student");
+      return report;
+    }
+  }
   const { userId, schoolId, role, isSchoolAdmin } =
     await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
   const scopedStaff = Boolean(args.schoolId && role !== "teacher");
@@ -669,12 +698,8 @@ export const certifyStudentReportCard = mutation({
   },
   returns: v.number(),
   handler: async (ctx, args) => {
-    const { schoolId, userId, role, isSchoolAdmin } =
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.publish_final" });
-    const auth = await requireCapability(
-      ctx,
-      schoolId,
-      "academic.report_cards.publish_final",
+    const { viewer: { schoolId, userId, role, isSchoolAdmin }, authority: auth } = await requireClassReportAuthority(
+      ctx, args, "academic.report_cards.publish_final", "canCertifyReports", { allowTeacherClassOverride: true },
     );
     const student = await ctx.db.get(args.studentId);
     if (
@@ -694,7 +719,10 @@ export const certifyStudentReportCard = mutation({
       .withIndex("by_studentId_and_sessionId_and_termId", q =>
         q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId)).first();
     if (issuedNarrative) throw new ConvexError("A narrative report was already issued for this period");
-    const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(ctx, {
+    const reader = auth.sectionId
+      ? withClassResultReadBudget(ctx, SECTION_REPORT_READ_LIMIT)
+      : ctx;
+    const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(reader, {
       ...args,
       schoolId,
       userId,
@@ -702,7 +730,11 @@ export const certifyStudentReportCard = mutation({
       isSchoolAdmin,
       preferredClassId: args.classId,
       scopedStaff: Boolean(args.schoolId),
+      skipRoleCheck: !!auth.sectionId,
     });
+    if (auth.sectionId && (report.classId !== args.classId || report.student._id !== args.studentId)) {
+      throw new ConvexError("Report does not match the selected class and student");
+    }
     if (report.certifiedAt) {
       if (report.scoringPolicyWarning) throw new ConvexError(report.scoringPolicyWarning);
       return report.certifiedAt;
@@ -737,7 +769,8 @@ export const certifyStudentReportCard = mutation({
       )
     )
       throw new ConvexError("Complete all scores before certification");
-    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId, student, report, classTeacherSignatureStorageId });
+    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId,
+      sectionId: auth.sectionId, student, report, classTeacherSignatureStorageId });
   },
 });
 
@@ -745,10 +778,15 @@ export const certifyStudentReportCard = mutation({
 export async function insertInitialCertification(ctx: MutationCtx, args: {
   schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes">;
   userId: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships">;
+  sectionId?: Id<"classSections">;
+  historicalRecovery?: true;
   student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>; classTeacherSignatureStorageId?: Id<"_storage">;
 }) {
   const { schoolId, userId, role, student, report, sessionId, termId, classId } = args;
-  if (usesGradingBands(report) && report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
+  const requiredPolicy = args.historicalRecovery ? "snapshot" : "current";
+  if (usesGradingBands(report) && report.gradingPolicy?.source !== requiredPolicy) {
+    throw new ConvexError("A saved grading policy is required for certification");
+  }
   const now = Date.now();
   const school = await ctx.db.get("schools", schoolId);
   await retainClassTeacherSignature(ctx, schoolId, args.classTeacherSignatureStorageId);
@@ -768,6 +806,7 @@ export async function insertInitialCertification(ctx: MutationCtx, args: {
     schoolId, actorKind: "user", actorPersonId: args.personId, actorMembershipId: args.membershipId, actorEmailSnapshot: role,
     module: "academic", action: "report_card.certify", targetType: "students", targetId: student._id, outcome: "success",
     safeSummary: report.releaseKind === "midterm_ca" ? "Certified midterm report" : "Certified immutable report card and grading policy", alertTier: "tier1_critical",
+    afterSummary: sectionAuthoritySummary(args.sectionId),
   });
   return now;
 }
@@ -850,7 +889,8 @@ export const recertifyStudentReportCard = mutation({
           throw new ConvexError("Class result releases are paused for this school");
         if (periodInclusions.length !== 1 || periodInclusions[0]._id !== inclusion._id || inclusion.issuedReportCardId !== active._id)
           throw new ConvexError("The issued report is not included in this class release");
-      } else if (args.notifyParents || periodInclusions.length || !(await frozenManualExclusionFor(ctx, publication, studentId))) {
+      } else if (args.notifyParents || periodInclusions.length ||
+          (publication.releaseMode !== "partial" && !(await frozenManualExclusionFor(ctx, publication, studentId)))) {
         throw new ConvexError("The issued report is not included in this class release");
       }
     } else if (periodInclusions.length) {

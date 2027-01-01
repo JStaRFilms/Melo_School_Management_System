@@ -1,25 +1,32 @@
 import { ConvexError, v } from "convex/values";
-import type { FilterBuilder, GenericTableInfo } from "convex/server";
-import { billingNoticeDeliveryEnabled, isBillingNotice } from "../billingNoticeEligibility";
-import { billingNoticeKinds } from "../../schema/v2BillingEmail";
+import { billingNoticeDeliveryState, billingNoticeTemplateReleased, isBillingNotice } from "../billingNoticeEligibility";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { MAX_COMMS_RECIPIENTS } from "./commsAudience";
 
 export const COMMS_BATCH_SIZE = 50;
+const COMMS_WRITE_CHUNK_SIZE = 50;
 const RECOVERY_LIMIT = 50;
 const RECOVERY_SCAN_LIMIT = RECOVERY_LIMIT * 10;
 const CANCEL_CAMPAIGN_BATCH = 5;
 
-function canScheduleCampaign(campaign: Doc<"commsCampaigns">) {
-  return billingNoticeDeliveryEnabled || (!isBillingNotice(campaign.triggerKind) && !isBillingNotice(campaign.templateKey));
+export async function runChunked<T>(
+  items: readonly T[],
+  fn: (item: T, index: number) => Promise<unknown>,
+  chunkSize = COMMS_WRITE_CHUNK_SIZE,
+) {
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    await Promise.all(chunk.map((item, offset) => fn(item, i + offset)));
+  }
 }
 
-function schedulable(q: FilterBuilder<GenericTableInfo>) {
-  return billingNoticeDeliveryEnabled || q.and(
-    ...billingNoticeKinds.flatMap(kind => [q.neq(q.field("triggerKind"), kind), q.neq(q.field("templateKey"), kind)]),
-  );
+async function canResumeCampaign(ctx: QueryCtx, campaign: Doc<"commsCampaigns">) {
+  if (!isBillingNotice(campaign.triggerKind) && !isBillingNotice(campaign.templateKey)) return true;
+  if (!billingNoticeTemplateReleased(campaign.triggerKind) || campaign.templateKey !== campaign.triggerKind) return false;
+  const state = await billingNoticeDeliveryState(ctx, campaign.schoolId);
+  return state.deliveryEnabled && campaign.billingNoticeSnapshot?.settingsRevision === state.revision;
 }
 export const CANCEL_DELIVERY_BUDGET = 500;
 
@@ -73,9 +80,7 @@ export async function drainCampaignDeliveries(
   if (remainingBudget > 0) {
     const pending = await campaignDeliveries(ctx, campaignId, "pending", remainingBudget + 1);
     const pendingSlice = pending.slice(0, remainingBudget);
-    for (const { _id } of pendingSlice) {
-      await ctx.db.patch(_id, { state: "cancelled", updatedAt: now });
-    }
+    await runChunked(pendingSlice, ({ _id }) => ctx.db.patch(_id, { state: "cancelled", updatedAt: now }));
     remainingBudget -= pendingSlice.length;
     if (pending.length > pendingSlice.length) moreDeliveries = true;
   } else {
@@ -84,9 +89,7 @@ export async function drainCampaignDeliveries(
   if (!moreDeliveries && remainingBudget > 0) {
     const paused = await campaignDeliveries(ctx, campaignId, "paused_quota", remainingBudget + 1);
     const pausedSlice = paused.slice(0, remainingBudget);
-    for (const { _id } of pausedSlice) {
-      await ctx.db.patch(_id, { state: "cancelled", updatedAt: now });
-    }
+    await runChunked(pausedSlice, ({ _id }) => ctx.db.patch(_id, { state: "cancelled", updatedAt: now }));
     remainingBudget -= pausedSlice.length;
     if (paused.length > pausedSlice.length) moreDeliveries = true;
   } else if (!moreDeliveries) {
@@ -215,12 +218,12 @@ export async function cancelScheduledBatch(ctx: MutationCtx, campaign: Doc<"comm
 
 export async function resumePausedCampaign(ctx: MutationCtx, campaignId: Id<"commsCampaigns">) {
   const campaign = await ctx.db.get(campaignId);
-  if (campaign?.status !== "paused_quota" || !canScheduleCampaign(campaign)) return false;
+  if (campaign?.status !== "paused_quota" || !await canResumeCampaign(ctx, campaign)) return false;
   const now = Date.now();
   await cancelScheduledBatch(ctx, campaign);
-  for (const { _id } of await campaignDeliveries(ctx, campaignId, "paused_quota")) {
-    await ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, updatedAt: now });
-  }
+  await runChunked(await campaignDeliveries(ctx, campaignId, "paused_quota"), ({ _id }) =>
+    ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, updatedAt: now }),
+  );
   await ctx.db.patch(campaignId, {
     status: "queued", pausedCount: 0, pauseResumeAt: undefined,
     scheduledJobId: await scheduleCommsBatch(ctx, campaignId, now), updatedAt: now,
@@ -236,14 +239,17 @@ export const resumeSinglePausedCampaign = internalMutation({
 export async function requestPausedQueueResume(ctx: MutationCtx, cursor: string | null) {
   // Page on the original schedule; a resumed campaign may pause again with a new resume time.
   const page = await ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", (q) =>
-    q.eq("status", "paused_quota")).filter(schedulable).paginate({ cursor, numItems: RECOVERY_LIMIT, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+    q.eq("status", "paused_quota")).paginate({ cursor, numItems: RECOVERY_LIMIT, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+  let scheduledCount = 0;
   for (const campaign of page.page) {
+    if (!await canResumeCampaign(ctx, campaign)) continue;
     await ctx.scheduler.runAfter(0, internal.functions.academic.commsQueue.resumeSinglePausedCampaign, { campaignId: campaign._id });
+    scheduledCount++;
   }
   if (!page.isDone) {
     await ctx.scheduler.runAfter(0, internal.functions.academic.commsQueue.resumePausedCampaignPage, { cursor: page.continueCursor });
   }
-  return { scheduledCount: page.page.length, hasMore: !page.isDone };
+  return { scheduledCount, hasMore: !page.isDone };
 }
 
 export const resumePausedCampaignPage = internalMutation({
@@ -262,8 +268,10 @@ export const readDueCampaignRecoveryPage = internalQuery({
       ? ctx.db.query("commsCampaigns").withIndex("by_status_and_pauseResumeAt", q =>
         q.eq("status", status).gt("pauseResumeAt", undefined).lte("pauseResumeAt", asOf))
       : ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", q => q.eq("status", status).lte("scheduledFor", asOf));
-    const page = await due.filter(schedulable).paginate({ cursor, numItems: remaining, maximumRowsRead: RECOVERY_SCAN_LIMIT });
-    return { ids: page.page.map(row => row._id), cursor: page.isDone ? null : page.continueCursor };
+    const page = await due.paginate({ cursor, numItems: remaining, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+    const allowed = await Promise.all(page.page.map(row => canResumeCampaign(ctx, row)));
+    // Continue past disabled schools without spending the recovery budget for ordinary email.
+    return { ids: page.page.filter((_, index) => allowed[index]).map(row => row._id), cursor: page.isDone ? null : page.continueCursor };
   },
 });
 
@@ -283,13 +291,35 @@ export const recoverCommsQueue = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
-    const expired = await ctx.db.query("commsDeliveries").withIndex("by_state_and_nextAttemptAt", (q) =>
-      q.eq("state", "sending").lte("nextAttemptAt", now)).take(RECOVERY_LIMIT);
-    for (const status of ["scheduled", "queued", "paused_quota"] as const) {
-      await recoverCampaignPage(ctx, { status, asOf: now, cursor: null, remaining: RECOVERY_LIMIT });
+    const statuses = ["scheduled", "queued", "paused_quota"] as const;
+    const [expired, ...laneRows] = await Promise.all([
+      ctx.db.query("commsDeliveries").withIndex("by_state_and_nextAttemptAt", (q) =>
+        q.eq("state", "sending").lte("nextAttemptAt", now)).take(RECOVERY_LIMIT),
+      ...statuses.map((status) =>
+        (status === "paused_quota"
+          ? ctx.db.query("commsCampaigns").withIndex("by_status_and_pauseResumeAt", (q) =>
+            q.eq("status", status).gt("pauseResumeAt", undefined).lte("pauseResumeAt", now))
+          : ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", (q) =>
+            q.eq("status", status).lte("scheduledFor", now))
+        ).take(RECOVERY_LIMIT + 1),
+      ),
+    ]);
+    for (let i = 0; i < statuses.length; i += 1) {
+      const status = statuses[i];
+      const rows = laneRows[i];
+      if (!rows.length) continue;
+      if (rows.length > RECOVERY_LIMIT) {
+        // Overflow lane needs a cursor-backed pagination pass so disabled schools don't consume budget.
+        await recoverCampaignPage(ctx, { status, asOf: now, cursor: null, remaining: RECOVERY_LIMIT });
+        continue;
+      }
+      const allowed = await Promise.all(rows.map((row) => canResumeCampaign(ctx, row)));
+      const schedulable = rows.filter((_, index) => allowed[index]);
+      await runChunked(schedulable, (row) => scheduleCommsBatch(ctx, row._id, now));
     }
-    for (const campaignId of new Set(expired.map((delivery) => delivery.campaignId))) {
-      await ctx.scheduler.runAfter(0, internal.functions.academic.commsDispatch.expireCommsBatch, { campaignId });
-    }
+    const expiredCampaignIds = [...new Set(expired.map((delivery) => delivery.campaignId))];
+    await runChunked(expiredCampaignIds, (campaignId) =>
+      ctx.scheduler.runAfter(0, internal.functions.academic.commsDispatch.expireCommsBatch, { campaignId }),
+    );
   },
 });

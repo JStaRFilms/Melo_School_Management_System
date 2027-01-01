@@ -43,7 +43,12 @@ import {
   type KnowledgeMaterialUploadIntent,
 } from "./lessonKnowledgeIngestionHelpers";
 import { assertLessonKnowledgeRateLimit } from "./lessonKnowledgeRateLimits";
-import type { QuotaReservationResult } from "./metering";
+import {
+  commitUsageQuotaHelper,
+  releaseUsageQuotaHelper,
+  reserveUsageQuotaHelper,
+  type QuotaReservationResult,
+} from "./metering";
 import {
   getContractBoundStorageReadiness,
   hasDuplicateKnowledgeMaterialFile,
@@ -334,10 +339,88 @@ async function deleteExistingMaterialChunks(
       return;
     }
 
-    for (const chunk of chunks) {
-      await ctx.db.delete(chunk._id);
-    }
+    await Promise.all(chunks.map((chunk) => ctx.db.delete(chunk._id)));
   }
+}
+
+export type RecordContentAuditEventArgs = {
+  schoolId: Id<"schools">;
+  actorUserId: Id<"users">;
+  actorRole: "teacher" | "admin" | "student" | "system";
+  eventType:
+    | "approved"
+    | "promoted"
+    | "published"
+    | "rejected"
+    | "archived"
+    | "overridden"
+    | "topic_attached"
+    | "class_bound"
+    | "visibility_changed"
+    | "created"
+    | "ingestion_started"
+    | "extraction_completed"
+    | "ocr_needed"
+    | "ocr_requested"
+    | "ocr_started"
+    | "ocr_succeeded"
+    | "ocr_failed"
+    | "ingestion_failed"
+    | "retry_requested";
+  entityType:
+    | "knowledgeTopic"
+    | "knowledgeMaterial"
+    | "knowledgeMaterialClassBinding"
+    | "knowledgeMaterialChunk"
+    | "instructionTemplate"
+    | "instructionArtifact"
+    | "instructionArtifactDocument"
+    | "instructionArtifactRevision"
+    | "instructionArtifactSource"
+    | "assessmentBank"
+    | "assessmentBankItem";
+  materialId?: Id<"knowledgeMaterials">;
+  bindingId?: Id<"knowledgeMaterialClassBindings">;
+  topicId?: Id<"knowledgeTopics">;
+  artifactId?: Id<"instructionArtifacts">;
+  templateId?: Id<"instructionTemplates">;
+  bankId?: Id<"assessmentBanks">;
+  itemId?: Id<"assessmentBankItems">;
+  beforeVisibility?: "private_owner" | "staff_shared" | "class_scoped" | "student_approved";
+  afterVisibility?: "private_owner" | "staff_shared" | "class_scoped" | "student_approved";
+  beforeReviewStatus?: "draft" | "pending_review" | "approved" | "rejected" | "archived";
+  afterReviewStatus?: "draft" | "pending_review" | "approved" | "rejected" | "archived";
+  beforeTopicId?: Id<"knowledgeTopics"> | null;
+  afterTopicId?: Id<"knowledgeTopics"> | null;
+  changeSummary: string;
+};
+
+export async function recordContentAuditEventHelper(
+  ctx: MutationCtx,
+  args: RecordContentAuditEventArgs,
+) {
+  await ctx.db.insert("contentAuditEvents", {
+    schoolId: args.schoolId,
+    actorUserId: args.actorUserId,
+    actorRole: args.actorRole,
+    eventType: args.eventType,
+    entityType: args.entityType,
+    ...(args.materialId ? { materialId: args.materialId } : {}),
+    ...(args.bindingId ? { bindingId: args.bindingId } : {}),
+    ...(args.topicId ? { topicId: args.topicId } : {}),
+    ...(args.artifactId ? { artifactId: args.artifactId } : {}),
+    ...(args.templateId ? { templateId: args.templateId } : {}),
+    ...(args.bankId ? { bankId: args.bankId } : {}),
+    ...(args.itemId ? { itemId: args.itemId } : {}),
+    ...(args.beforeVisibility ? { beforeVisibility: args.beforeVisibility } : {}),
+    ...(args.afterVisibility ? { afterVisibility: args.afterVisibility } : {}),
+    ...(args.beforeReviewStatus ? { beforeReviewStatus: args.beforeReviewStatus } : {}),
+    ...(args.afterReviewStatus ? { afterReviewStatus: args.afterReviewStatus } : {}),
+    ...(args.beforeTopicId !== undefined ? { beforeTopicId: args.beforeTopicId } : {}),
+    ...(args.afterTopicId !== undefined ? { afterTopicId: args.afterTopicId } : {}),
+    changeSummary: args.changeSummary,
+    createdAt: Date.now(),
+  });
 }
 
 export const recordContentAuditEventInternal = internalMutation({
@@ -394,29 +477,7 @@ export const recordContentAuditEventInternal = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await ctx.db.insert("contentAuditEvents", {
-      schoolId: args.schoolId,
-      actorUserId: args.actorUserId,
-      actorRole: args.actorRole,
-      eventType: args.eventType,
-      entityType: args.entityType,
-      ...(args.materialId ? { materialId: args.materialId } : {}),
-      ...(args.bindingId ? { bindingId: args.bindingId } : {}),
-      ...(args.topicId ? { topicId: args.topicId } : {}),
-      ...(args.artifactId ? { artifactId: args.artifactId } : {}),
-      ...(args.templateId ? { templateId: args.templateId } : {}),
-      ...(args.bankId ? { bankId: args.bankId } : {}),
-      ...(args.itemId ? { itemId: args.itemId } : {}),
-      ...(args.beforeVisibility ? { beforeVisibility: args.beforeVisibility } : {}),
-      ...(args.afterVisibility ? { afterVisibility: args.afterVisibility } : {}),
-      ...(args.beforeReviewStatus ? { beforeReviewStatus: args.beforeReviewStatus } : {}),
-      ...(args.afterReviewStatus ? { afterReviewStatus: args.afterReviewStatus } : {}),
-      ...(args.beforeTopicId !== undefined ? { beforeTopicId: args.beforeTopicId } : {}),
-      ...(args.afterTopicId !== undefined ? { afterTopicId: args.afterTopicId } : {}),
-      changeSummary: args.changeSummary,
-      createdAt: Date.now(),
-    });
-
+    await recordContentAuditEventHelper(ctx, args);
     return null;
   },
 });
@@ -608,46 +669,35 @@ export const finalizeSecureKnowledgeMaterialUpload = mutation({
       createdAt: now,
       updatedAt: now,
     });
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion
-        .recordContentAuditEventInternal,
-      {
-        schoolId,
-        actorUserId: userId,
-        actorRole,
-        eventType: "created",
-        entityType: "knowledgeMaterial",
-        materialId,
-        changeSummary: "Created a knowledge material from a secure upload intent.",
+    await recordContentAuditEventHelper(ctx, {
+      schoolId,
+      actorUserId: userId,
+      actorRole,
+      eventType: "created",
+      entityType: "knowledgeMaterial",
+      materialId,
+      changeSummary: "Created a knowledge material from a secure upload intent.",
+    });
+    await queueKnowledgeMaterialProcessingHelper(ctx, {
+      materialId,
+      actorUserId: userId,
+      actorRole,
+      reason: "upload_finalized",
+    });
+    await commitUsageQuotaHelper(ctx, {
+      schoolId,
+      meterType: "storage_bytes",
+      idempotencyKey: args.quotaReservationKey,
+      operationName: KNOWLEDGE_MATERIAL_UPLOAD_OPERATION,
+      description: "Stored knowledge material upload",
+      actualUnits: args.expectedSize,
+      measurementMetadata: {
+        source: "convex_storage_metadata",
+        measuredAt: now,
+        reference: String(args.storageId),
       },
-    );
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion
-        .queueKnowledgeMaterialProcessingInternal,
-      {
-        materialId,
-        actorUserId: userId,
-        actorRole,
-        reason: "upload_finalized",
-      },
-    );
-    await ctx.runMutation(
-      internal.functions.academic.metering.commitUsageQuota,
-      {
-        schoolId,
-        meterType: "storage_bytes",
-        idempotencyKey: args.quotaReservationKey,
-        operationName: KNOWLEDGE_MATERIAL_UPLOAD_OPERATION,
-        description: "Stored knowledge material upload",
-        actualUnits: args.expectedSize,
-        measurementMetadata: {
-          source: "convex_storage_metadata",
-          measuredAt: now,
-          reference: String(args.storageId),
-        },
-        actorUserId: userId,
-      },
-    );
+      actorUserId: userId,
+    });
     await ctx.db.patch(fingerprintId, {
       materialId,
       status: "completed",
@@ -812,16 +862,13 @@ export const requestSecureKnowledgeMaterialUpload = mutation({
       actorUserId: userId,
     });
     const quotaReservationKey = `knowledge-upload:${args.uploadToken}`;
-    const reservation: QuotaReservationResult = await ctx.runMutation(
-      internal.functions.academic.metering.reserveUsageQuota,
-      {
-        schoolId,
-        meterType: "storage_bytes",
-        unitsRequested: args.size,
-        idempotencyKey: quotaReservationKey,
-        operationName: KNOWLEDGE_MATERIAL_UPLOAD_OPERATION,
-      },
-    );
+    const reservation: QuotaReservationResult = await reserveUsageQuotaHelper(ctx, {
+      schoolId,
+      meterType: "storage_bytes",
+      unitsRequested: args.size,
+      idempotencyKey: quotaReservationKey,
+      operationName: KNOWLEDGE_MATERIAL_UPLOAD_OPERATION,
+    });
     if (!reservation.allowed) {
       throw new ConvexError(
         `Storage quota is insufficient for this upload${reservation.shortfall ? ` by ${reservation.shortfall} bytes` : ""}`,
@@ -978,14 +1025,11 @@ async function closeKnowledgeMaterialUploadIntent(
     .withIndex("by_upload_intent", (q) => q.eq("uploadIntentId", intent._id))
     .unique();
   if (fingerprint?.status === "reserved") await ctx.db.delete(fingerprint._id);
-  await ctx.runMutation(
-    internal.functions.academic.metering.releaseUsageQuota,
-    {
-      schoolId: intent.schoolId,
-      meterType: "storage_bytes",
-      idempotencyKey: intent.quotaReservationKey,
-    },
-  );
+  await releaseUsageQuotaHelper(ctx, {
+    schoolId: intent.schoolId,
+    meterType: "storage_bytes",
+    idempotencyKey: intent.quotaReservationKey,
+  });
   await ctx.db.patch(intent._id, {
     status: args.status,
     activeAttemptId: undefined,
@@ -1168,7 +1212,7 @@ export const requestKnowledgeMaterialUploadUrl = mutation({
       updatedAt: now,
     });
 
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId,
       actorUserId: userId,
       actorRole,
@@ -1277,18 +1321,15 @@ export const finalizeKnowledgeMaterialUpload = mutation({
         updatedBy: userId,
       });
 
-      await ctx.runMutation(
-        internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal,
-        {
-          schoolId,
-          actorUserId: userId,
-          actorRole,
-          eventType: "ingestion_failed",
-          entityType: "knowledgeMaterial",
-          materialId: args.materialId,
-          changeSummary: validationError,
-        }
-      );
+      await recordContentAuditEventHelper(ctx, {
+        schoolId,
+        actorUserId: userId,
+        actorRole,
+        eventType: "ingestion_failed",
+        entityType: "knowledgeMaterial",
+        materialId: args.materialId,
+        changeSummary: validationError,
+      });
 
       throw new ConvexError(validationError);
     }
@@ -1303,15 +1344,12 @@ export const finalizeKnowledgeMaterialUpload = mutation({
       updatedBy: userId,
     });
 
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.queueKnowledgeMaterialProcessingInternal,
-      {
-        materialId: args.materialId,
-        actorUserId: userId,
-        actorRole,
-        reason: "upload_finalized",
-      }
-    );
+    await queueKnowledgeMaterialProcessingHelper(ctx, {
+      materialId: args.materialId,
+      actorUserId: userId,
+      actorRole,
+      reason: "upload_finalized",
+    });
 
     return {
       materialId: args.materialId,
@@ -1421,7 +1459,7 @@ export const registerKnowledgeMaterialLink = mutation({
       updatedAt: now,
     });
 
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId,
       actorUserId: userId,
       actorRole,
@@ -1431,15 +1469,12 @@ export const registerKnowledgeMaterialLink = mutation({
       changeSummary: "Registered a YouTube link for knowledge ingestion.",
     });
 
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.queueKnowledgeMaterialProcessingInternal,
-      {
-        materialId,
-        actorUserId: userId,
-        actorRole,
-        reason: "link_registered",
-      }
-    );
+    await queueKnowledgeMaterialProcessingHelper(ctx, {
+      materialId,
+      actorUserId: userId,
+      actorRole,
+      reason: "link_registered",
+    });
 
     return {
       materialId,
@@ -1558,7 +1593,7 @@ export const requestKnowledgeMaterialProviderOcr = mutation({
       updatedBy: userId,
     });
 
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId,
       actorUserId: userId,
       actorRole,
@@ -1602,7 +1637,7 @@ export const startKnowledgeMaterialOcrJobInternal = internalMutation({
     const now = Date.now();
     await ctx.db.patch(args.jobId, { status: "processing", startedAt: now, updatedAt: now });
     await ctx.db.patch(job.materialId, { processingStatus: "extracting", searchStatus: "indexing", updatedAt: now, updatedBy: job.requestedByUserId });
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId: job.schoolId,
       actorUserId: job.requestedByUserId,
       actorRole,
@@ -1627,6 +1662,41 @@ export const startKnowledgeMaterialOcrJobInternal = internalMutation({
   },
 });
 
+async function completeKnowledgeMaterialOcrJobHelper(
+  ctx: MutationCtx,
+  args: {
+    jobId: Id<"knowledgeOcrJobs">;
+    status: "succeeded" | "failed";
+    errorCode: string | null;
+    errorMessage: string | null;
+  },
+) {
+  const job = await ctx.db.get(args.jobId);
+  if (!job) throw new ConvexError("OCR job not found");
+  if (job.status !== "processing") {
+    throw new ConvexError("OCR job is not processing");
+  }
+  const now = Date.now();
+  await ctx.db.patch(args.jobId, {
+    status: args.status,
+    completedAt: now,
+    updatedAt: now,
+    ...(args.errorCode ? { errorCode: args.errorCode } : {}),
+    ...(args.errorMessage ? { errorMessage: args.errorMessage } : {}),
+  });
+  const requester = await ctx.db.get(job.requestedByUserId);
+  const actorRole: "admin" | "teacher" = requester?.role === "admin" || requester?.isSchoolAdmin === true ? "admin" : "teacher";
+  await recordContentAuditEventHelper(ctx, {
+    schoolId: job.schoolId,
+    actorUserId: job.requestedByUserId,
+    actorRole,
+    eventType: args.status === "succeeded" ? "ocr_succeeded" : "ocr_failed",
+    entityType: "knowledgeMaterial",
+    materialId: job.materialId,
+    changeSummary: args.status === "succeeded" ? "Provider-backed OCR succeeded." : args.errorMessage ?? "Provider-backed OCR failed.",
+  });
+}
+
 export const completeKnowledgeMaterialOcrJobInternal = internalMutation({
   args: {
     jobId: v.id("knowledgeOcrJobs"),
@@ -1636,29 +1706,61 @@ export const completeKnowledgeMaterialOcrJobInternal = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const job = await ctx.db.get(args.jobId);
-    if (!job) throw new ConvexError("OCR job not found");
-    if (job.status !== "processing") {
-      throw new ConvexError("OCR job is not processing");
-    }
-    const now = Date.now();
-    await ctx.db.patch(args.jobId, {
-      status: args.status,
-      completedAt: now,
-      updatedAt: now,
-      ...(args.errorCode ? { errorCode: args.errorCode } : {}),
-      ...(args.errorMessage ? { errorMessage: args.errorMessage } : {}),
+    await completeKnowledgeMaterialOcrJobHelper(ctx, args);
+    return null;
+  },
+});
+
+export const finalizeKnowledgeMaterialOcrJobInternal = internalMutation({
+  args: {
+    jobId: v.id("knowledgeOcrJobs"),
+    jobStatus: v.union(v.literal("succeeded"), v.literal("failed")),
+    errorCode: v.union(v.string(), v.null()),
+    errorMessage: v.union(v.string(), v.null()),
+    materialId: v.id("knowledgeMaterials"),
+    actorUserId: v.id("users"),
+    actorRole: teacherOrAdminRoleValidator,
+    schoolId: v.id("schools"),
+    materialStatus: v.union(
+      v.literal("ready"),
+      v.literal("ocr_needed"),
+      v.literal("failed")
+    ),
+    searchText: v.string(),
+    labelSuggestions: v.array(v.string()),
+    chunks: v.array(
+      v.object({
+        chunkIndex: v.number(),
+        chunkText: v.string(),
+        tokenEstimate: v.optional(v.number()),
+        pageStart: v.optional(v.number()),
+        pageEnd: v.optional(v.number()),
+        pageNumbers: v.optional(v.array(v.number())),
+      })
+    ),
+    ingestionErrorMessage: v.union(v.string(), v.null()),
+    pdfPageCount: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    // Validate and commit both OCR job completion and material ingestion result in one atomic transaction.
+    await completeKnowledgeMaterialOcrJobHelper(ctx, {
+      jobId: args.jobId,
+      status: args.jobStatus,
+      errorCode: args.errorCode,
+      errorMessage: args.errorMessage,
     });
-    const requester = await ctx.db.get(job.requestedByUserId);
-    const actorRole: "admin" | "teacher" = requester?.role === "admin" || requester?.isSchoolAdmin === true ? "admin" : "teacher";
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
-      schoolId: job.schoolId,
-      actorUserId: job.requestedByUserId,
-      actorRole,
-      eventType: args.status === "succeeded" ? "ocr_succeeded" : "ocr_failed",
-      entityType: "knowledgeMaterial",
-      materialId: job.materialId,
-      changeSummary: args.status === "succeeded" ? "Provider-backed OCR succeeded." : args.errorMessage ?? "Provider-backed OCR failed.",
+    await applyKnowledgeMaterialIngestionResultHelper(ctx, {
+      materialId: args.materialId,
+      actorUserId: args.actorUserId,
+      actorRole: args.actorRole,
+      schoolId: args.schoolId,
+      status: args.materialStatus,
+      searchText: args.searchText,
+      labelSuggestions: args.labelSuggestions,
+      chunks: args.chunks,
+      ingestionErrorMessage: args.ingestionErrorMessage,
+      pdfPageCount: args.pdfPageCount,
     });
     return null;
   },
@@ -1730,7 +1832,7 @@ export const queueKnowledgeMaterialOcrInternal = internalMutation({
       updatedBy: args.actorUserId,
     });
 
-    await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal, {
+    await recordContentAuditEventHelper(ctx, {
       schoolId: args.schoolId,
       actorUserId: args.actorUserId,
       actorRole: args.actorRole,
@@ -1823,32 +1925,26 @@ export const retryKnowledgeMaterialIngestion = mutation({
       updatedBy: userId,
     });
 
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal,
-      {
-        schoolId,
-        actorUserId: userId,
-        actorRole,
-        eventType: "retry_requested",
-        entityType: "knowledgeMaterial",
-        materialId: args.materialId,
-        changeSummary: needsSelectedPagePdfTrim
-          ? "Retrying ingestion to trim the stored PDF to selected pages."
-          : isStaleExtracting
-            ? "Retrying a stale knowledge material extraction job."
-            : "Retrying the knowledge material ingestion pipeline.",
-      }
-    );
+    await recordContentAuditEventHelper(ctx, {
+      schoolId,
+      actorUserId: userId,
+      actorRole,
+      eventType: "retry_requested",
+      entityType: "knowledgeMaterial",
+      materialId: args.materialId,
+      changeSummary: needsSelectedPagePdfTrim
+        ? "Retrying ingestion to trim the stored PDF to selected pages."
+        : isStaleExtracting
+          ? "Retrying a stale knowledge material extraction job."
+          : "Retrying the knowledge material ingestion pipeline.",
+    });
 
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.queueKnowledgeMaterialProcessingInternal,
-      {
-        materialId: args.materialId,
-        actorUserId: userId,
-        actorRole,
-        reason: "retry_requested",
-      }
-    );
+    await queueKnowledgeMaterialProcessingHelper(ctx, {
+      materialId: args.materialId,
+      actorUserId: userId,
+      actorRole,
+      reason: "retry_requested",
+    });
 
     return {
       materialId: args.materialId,
@@ -1856,6 +1952,92 @@ export const retryKnowledgeMaterialIngestion = mutation({
     };
   },
 });
+
+export async function queueKnowledgeMaterialProcessingHelper(
+  ctx: MutationCtx,
+  args: {
+    materialId: Id<"knowledgeMaterials">;
+    actorUserId: Id<"users">;
+    actorRole: "teacher" | "admin" | "student" | "system";
+    reason: "upload_finalized" | "link_registered" | "retry_requested";
+  },
+) {
+  const material = await ctx.db.get(args.materialId);
+  if (!material) {
+    throw new ConvexError("Knowledge material not found");
+  }
+
+  const now = Date.now();
+  await ctx.db.patch(args.materialId, {
+    processingStatus: "extracting",
+    searchStatus: "indexing",
+    ingestionErrorMessage: null,
+    ingestionAttemptCount: material.ingestionAttemptCount + 1,
+    updatedAt: now,
+    updatedBy: args.actorUserId,
+  });
+
+  await recordContentAuditEventHelper(ctx, {
+    schoolId: material.schoolId,
+    actorUserId: args.actorUserId,
+    actorRole: args.actorRole,
+    eventType: "ingestion_started",
+    entityType: "knowledgeMaterial",
+    materialId: args.materialId,
+    changeSummary: `Queued knowledge material ingestion after ${args.reason.replace(/_/g, " ")}.`,
+  });
+
+  const storageMeta = material.storageId
+    ? ((await ctx.db.system.get("_storage", material.storageId)) as StorageMetadata | null)
+    : null;
+  let maxPagesPerOperation = material.maxPagesPerOperation;
+  if (
+    maxPagesPerOperation === undefined &&
+    isKnowledgeMaterialPdfContentType(storageMeta?.contentType)
+  ) {
+    const storage = await getContractBoundStorageReadiness(
+      ctx,
+      material.schoolId,
+      Date.now(),
+    );
+    if (storage.maxPagesPerOperation === null) {
+      throw new ConvexError("An active PDF page entitlement is required for ingestion");
+    }
+    maxPagesPerOperation = storage.maxPagesPerOperation;
+  }
+
+  const snapshot: KnowledgeMaterialIngestionSnapshot = {
+    materialId: material._id,
+    schoolId: material.schoolId,
+    ownerUserId: material.ownerUserId,
+    ownerRole: material.ownerRole,
+    sourceType: material.sourceType,
+    visibility: material.visibility,
+    reviewStatus: material.reviewStatus,
+    title: material.title,
+    ...(material.description ? { description: material.description } : {}),
+    ...(material.subjectId ? { subjectId: material.subjectId } : {}),
+    level: material.level,
+    topicLabel: material.topicLabel,
+    ...(material.topicId ? { topicId: material.topicId } : {}),
+    ...(material.storageId ? { storageId: material.storageId } : {}),
+    ...(storageMeta?.contentType ? { storageContentType: storageMeta.contentType } : {}),
+    ...(material.selectedPageRanges ? { selectedPageRanges: material.selectedPageRanges } : {}),
+    ...(material.selectedPageNumbers?.length ? { selectedPageNumbers: material.selectedPageNumbers } : {}),
+    ...(maxPagesPerOperation !== undefined ? { maxPagesPerOperation } : {}),
+    ...(material.sourceFileMode ? { sourceFileMode: material.sourceFileMode } : {}),
+    ...(material.externalUrl ? { externalUrl: material.externalUrl } : {}),
+    searchText: material.searchText,
+    processingStatus: "extracting",
+    processingAttemptCount: material.ingestionAttemptCount + 1,
+  };
+
+  await ctx.scheduler.runAfter(
+    0,
+    internal.functions.academic.lessonKnowledgeIngestionActions.processKnowledgeMaterialIngestionInternal,
+    snapshot
+  );
+}
 
 export const queueKnowledgeMaterialProcessingInternal = internalMutation({
   args: {
@@ -1870,85 +2052,7 @@ export const queueKnowledgeMaterialProcessingInternal = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const material = await ctx.db.get(args.materialId);
-    if (!material) {
-      throw new ConvexError("Knowledge material not found");
-    }
-
-    const now = Date.now();
-    await ctx.db.patch(args.materialId, {
-      processingStatus: "extracting",
-      searchStatus: "indexing",
-      ingestionErrorMessage: null,
-      ingestionAttemptCount: material.ingestionAttemptCount + 1,
-      updatedAt: now,
-      updatedBy: args.actorUserId,
-    });
-
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal,
-      {
-        schoolId: material.schoolId,
-        actorUserId: args.actorUserId,
-        actorRole: args.actorRole,
-        eventType: "ingestion_started",
-        entityType: "knowledgeMaterial",
-        materialId: args.materialId,
-        changeSummary: `Queued knowledge material ingestion after ${args.reason.replace(/_/g, " ")}.`,
-      }
-    );
-
-    const storageMeta = material.storageId
-      ? ((await ctx.db.system.get("_storage", material.storageId)) as StorageMetadata | null)
-      : null;
-    let maxPagesPerOperation = material.maxPagesPerOperation;
-    if (
-      maxPagesPerOperation === undefined &&
-      isKnowledgeMaterialPdfContentType(storageMeta?.contentType)
-    ) {
-      const storage = await getContractBoundStorageReadiness(
-        ctx,
-        material.schoolId,
-        Date.now(),
-      );
-      if (storage.maxPagesPerOperation === null) {
-        throw new ConvexError("An active PDF page entitlement is required for ingestion");
-      }
-      maxPagesPerOperation = storage.maxPagesPerOperation;
-    }
-
-    const snapshot: KnowledgeMaterialIngestionSnapshot = {
-      materialId: material._id,
-      schoolId: material.schoolId,
-      ownerUserId: material.ownerUserId,
-      ownerRole: material.ownerRole,
-      sourceType: material.sourceType,
-      visibility: material.visibility,
-      reviewStatus: material.reviewStatus,
-      title: material.title,
-      ...(material.description ? { description: material.description } : {}),
-      ...(material.subjectId ? { subjectId: material.subjectId } : {}),
-      level: material.level,
-      topicLabel: material.topicLabel,
-      ...(material.topicId ? { topicId: material.topicId } : {}),
-      ...(material.storageId ? { storageId: material.storageId } : {}),
-      ...(storageMeta?.contentType ? { storageContentType: storageMeta.contentType } : {}),
-      ...(material.selectedPageRanges ? { selectedPageRanges: material.selectedPageRanges } : {}),
-      ...(material.selectedPageNumbers?.length ? { selectedPageNumbers: material.selectedPageNumbers } : {}),
-      ...(maxPagesPerOperation !== undefined ? { maxPagesPerOperation } : {}),
-      ...(material.sourceFileMode ? { sourceFileMode: material.sourceFileMode } : {}),
-      ...(material.externalUrl ? { externalUrl: material.externalUrl } : {}),
-      searchText: material.searchText,
-      processingStatus: "extracting",
-      processingAttemptCount: material.ingestionAttemptCount + 1,
-    };
-
-    await ctx.scheduler.runAfter(
-      0,
-      internal.functions.academic.lessonKnowledgeIngestionActions.processKnowledgeMaterialIngestionInternal,
-      snapshot
-    );
-
+    await queueKnowledgeMaterialProcessingHelper(ctx, args);
     return null;
   },
 });
@@ -2020,14 +2124,11 @@ export const replaceKnowledgeMaterialStorageInternal = internalMutation({
       ) {
         throw new ConvexError("Duplicate upload cleanup requires operator reconciliation");
       }
-      await ctx.runMutation(
-        internal.functions.academic.metering.releaseUsageQuota,
-        {
-          schoolId: material.schoolId,
-          meterType: "storage_bytes",
-          idempotencyKey: uploadIntent.quotaReservationKey,
-        },
-      );
+      await releaseUsageQuotaHelper(ctx, {
+        schoolId: material.schoolId,
+        meterType: "storage_bytes",
+        idempotencyKey: uploadIntent.quotaReservationKey,
+      });
       await ctx.storage.delete(args.previousStorageId);
       await ctx.storage.delete(args.nextStorageId);
       await ctx.db.delete(materialFingerprint._id);
@@ -2074,6 +2175,95 @@ export const replaceKnowledgeMaterialStorageInternal = internalMutation({
   },
 });
 
+async function applyKnowledgeMaterialIngestionResultHelper(
+  ctx: MutationCtx,
+  args: {
+    materialId: Id<"knowledgeMaterials">;
+    actorUserId: Id<"users">;
+    actorRole: "teacher" | "admin" | "student" | "system";
+    schoolId: Id<"schools">;
+    status: "ready" | "ocr_needed" | "failed";
+    searchText: string;
+    labelSuggestions: string[];
+    chunks: Array<{
+      chunkIndex: number;
+      chunkText: string;
+      tokenEstimate?: number;
+      pageStart?: number;
+      pageEnd?: number;
+      pageNumbers?: number[];
+    }>;
+    ingestionErrorMessage: string | null;
+    pdfPageCount?: number;
+  },
+) {
+  const material = await ctx.db.get(args.materialId);
+  if (!material || material.schoolId !== args.schoolId) {
+    throw new ConvexError("Knowledge material not found");
+  }
+
+  await deleteExistingMaterialChunks(ctx, args.materialId, args.schoolId);
+
+  const now = Date.now();
+  if (args.status === "ready") {
+    await Promise.all(
+      args.chunks.map((chunk) =>
+        ctx.db.insert("knowledgeMaterialChunks", {
+          schoolId: args.schoolId,
+          materialId: args.materialId,
+          ...(material.topicId ? { topicId: material.topicId } : {}),
+          chunkIndex: chunk.chunkIndex,
+          chunkText: chunk.chunkText,
+          searchText: chunk.chunkText,
+          visibility: material.visibility,
+          reviewStatus: material.reviewStatus,
+          searchStatus: "indexed",
+          ...(chunk.tokenEstimate !== undefined ? { tokenEstimate: chunk.tokenEstimate } : {}),
+          ...(chunk.pageStart !== undefined ? { pageStart: chunk.pageStart } : {}),
+          ...(chunk.pageEnd !== undefined ? { pageEnd: chunk.pageEnd } : {}),
+          ...(chunk.pageNumbers !== undefined ? { pageNumbers: chunk.pageNumbers } : {}),
+          createdAt: now,
+          updatedAt: now,
+        }),
+      ),
+    );
+  }
+
+  await ctx.db.patch(args.materialId, {
+    searchStatus: args.status === "ready" ? "indexed" : "failed",
+    processingStatus: args.status,
+    searchText: args.searchText,
+    labelSuggestions: args.labelSuggestions,
+    chunkCount: args.chunks.length,
+    indexedAt: args.status === "ready" ? now : null,
+    ...(args.pdfPageCount !== undefined ? { pdfPageCount: args.pdfPageCount } : {}),
+    ingestionErrorMessage: args.ingestionErrorMessage,
+    updatedAt: now,
+    updatedBy: args.actorUserId,
+  });
+
+  await recordContentAuditEventHelper(ctx, {
+    schoolId: args.schoolId,
+    actorUserId: args.actorUserId,
+    actorRole: args.actorRole,
+    eventType:
+      args.status === "ready"
+        ? "extraction_completed"
+        : args.status === "ocr_needed"
+          ? "ocr_needed"
+          : "ingestion_failed",
+    entityType: "knowledgeMaterial",
+    materialId: args.materialId,
+    changeSummary:
+      args.status === "ready"
+        ? `Indexed ${args.chunks.length} material chunk(s) from the uploaded source.`
+        : args.status === "ocr_needed"
+          ? args.ingestionErrorMessage ??
+            "Native extraction was inadequate and OCR is not enabled in this workflow yet."
+          : `Knowledge material ingestion failed: ${args.ingestionErrorMessage ?? "unknown error"}`,
+  });
+}
+
 export const applyKnowledgeMaterialIngestionResultInternal = internalMutation({
   args: {
     materialId: v.id("knowledgeMaterials"),
@@ -2102,73 +2292,7 @@ export const applyKnowledgeMaterialIngestionResultInternal = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const material = await ctx.db.get(args.materialId);
-    if (!material || material.schoolId !== args.schoolId) {
-      throw new ConvexError("Knowledge material not found");
-    }
-
-    await deleteExistingMaterialChunks(ctx, args.materialId, args.schoolId);
-
-    const now = Date.now();
-    if (args.status === "ready") {
-      for (const chunk of args.chunks) {
-        await ctx.db.insert("knowledgeMaterialChunks", {
-          schoolId: args.schoolId,
-          materialId: args.materialId,
-          ...(material.topicId ? { topicId: material.topicId } : {}),
-          chunkIndex: chunk.chunkIndex,
-          chunkText: chunk.chunkText,
-          searchText: chunk.chunkText,
-          visibility: material.visibility,
-          reviewStatus: material.reviewStatus,
-          searchStatus: "indexed",
-          ...(chunk.tokenEstimate !== undefined ? { tokenEstimate: chunk.tokenEstimate } : {}),
-          ...(chunk.pageStart !== undefined ? { pageStart: chunk.pageStart } : {}),
-          ...(chunk.pageEnd !== undefined ? { pageEnd: chunk.pageEnd } : {}),
-          ...(chunk.pageNumbers !== undefined ? { pageNumbers: chunk.pageNumbers } : {}),
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-    }
-
-    await ctx.db.patch(args.materialId, {
-      searchStatus: args.status === "ready" ? "indexed" : "failed",
-      processingStatus: args.status,
-      searchText: args.searchText,
-      labelSuggestions: args.labelSuggestions,
-      chunkCount: args.chunks.length,
-      indexedAt: args.status === "ready" ? now : null,
-      ...(args.pdfPageCount !== undefined ? { pdfPageCount: args.pdfPageCount } : {}),
-      ingestionErrorMessage: args.ingestionErrorMessage,
-      updatedAt: now,
-      updatedBy: args.actorUserId,
-    });
-
-    await ctx.runMutation(
-      internal.functions.academic.lessonKnowledgeIngestion.recordContentAuditEventInternal,
-      {
-        schoolId: args.schoolId,
-        actorUserId: args.actorUserId,
-        actorRole: args.actorRole,
-        eventType:
-          args.status === "ready"
-            ? "extraction_completed"
-            : args.status === "ocr_needed"
-              ? "ocr_needed"
-              : "ingestion_failed",
-        entityType: "knowledgeMaterial",
-        materialId: args.materialId,
-        changeSummary:
-          args.status === "ready"
-            ? `Indexed ${args.chunks.length} material chunk(s) from the uploaded source.`
-            : args.status === "ocr_needed"
-              ? args.ingestionErrorMessage ??
-                "Native extraction was inadequate and OCR is not enabled in this workflow yet."
-              : `Knowledge material ingestion failed: ${args.ingestionErrorMessage ?? "unknown error"}`,
-      }
-    );
-
+    await applyKnowledgeMaterialIngestionResultHelper(ctx, args);
     return null;
   },
 });

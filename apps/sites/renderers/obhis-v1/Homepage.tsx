@@ -7,6 +7,7 @@ import { ConnectionIndicator } from "@school/ui";
 import { calculateContrastRatio, getContrastSafeText } from "@school/shared/theme";
 import type { OliveModel } from "./model";
 import { mountInteractions } from "./interactions";
+import "./styles.css";
 
 const heroPhotos = [
   { key: "classroom_moment", width: 1400, height: 935 },

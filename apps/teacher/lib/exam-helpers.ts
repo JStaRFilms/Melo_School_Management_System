@@ -121,7 +121,7 @@ export function computeDerivedValues(
       examScaledScore: scaled,
       total: totalVal,
       gradeLetter: gradeInfo.gradeLetter,
-      gradeColor: resolveGradeColor(gradeInfo.gradeLetter, gradingBands),
+      gradeColor: gradeInfo.colorHex ?? resolveGradeColor(gradeInfo.gradeLetter, bands),
       remark: gradeInfo.remark,
     };
   } catch {

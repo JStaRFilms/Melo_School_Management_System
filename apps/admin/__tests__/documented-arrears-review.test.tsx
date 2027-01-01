@@ -6,10 +6,11 @@ import { DocumentedArrearsReview, SelectDocumentedArrears } from "../app/billing
 import { SingleInvoiceCancellation } from "../app/billing/components/SingleInvoiceCancellation";
 
 const mocks = vi.hoisted(() => ({ preview: vi.fn(), confirm: vi.fn(), cancelPreview: vi.fn(), cancel: vi.fn() }));
+const student = { id: "student", name: "Naya", className: "Primary 1", admissionNumber: "ADM-1" };
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
   useMutation: (ref: FunctionReference<"mutation">) => getFunctionName(ref) === "functions/billing:cancelSingleInvoice" ? mocks.cancel : mocks.confirm,
-  useQuery: (ref: FunctionReference<"query">, args: "skip" | { search?: string }) => {
+  useQuery: (ref: FunctionReference<"query">, args: "skip" | { search?: string; admissionNumber?: string; sessionId?: string; includePeriods?: boolean }) => {
     if (args === "skip") return undefined;
     if (getFunctionName(ref) === "functions/billing:previewCancelSingleInvoice") return mocks.cancelPreview(args);
     if (getFunctionName(ref) === "functions/academic/bankAccounts:listBankAccounts") return [
@@ -18,8 +19,10 @@ vi.mock("convex/react", () => ({
       { _id: "usd", bankName: "Dollar Bank", accountNumber: "***-****-9999", currency: "USD", status: "active" },
     ];
     return {
-      students: args.search === "nay" || args.search === "ADM-1" ? [{ id: "student", name: "Naya", className: "Primary 1", admissionNumber: "ADM-1" }] : [],
-      sessions: [
+      student: args.admissionNumber === student.admissionNumber
+        ? { ...student, className: args.sessionId === "session-2" ? "Primary 2" : student.className } : null,
+      students: args.search === "nay" || args.search === student.admissionNumber ? [student] : [],
+      sessions: args.includePeriods === false ? [] : [
         { id: "session-1", name: "2025/26", terms: [{ id: "old-term", name: "Old term" }] },
         { id: "session-2", name: "2026/27", terms: [{ id: "new-term", name: "First Term" }] },
       ],
@@ -61,6 +64,7 @@ it.each(["default", "explicit"] as const)("picks a student and records outstandi
   fireEvent.change(screen.getByLabelText("Session"), { target: { value: "session-2" } });
   expect(proceed).toBeDisabled();
   expect(screen.queryByRole("option", { name: "Old term" })).not.toBeInTheDocument();
+  expect(screen.getByText("Primary 2 · ADM-1")).toBeVisible();
   fireEvent.change(screen.getByLabelText("Term"), { target: { value: "new-term" } });
   fireEvent.click(proceed);
   expect(screen.getByText("First Term · 2026/27")).toBeVisible();

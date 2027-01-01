@@ -75,6 +75,27 @@ describe("Admin student record projections", () => {
     await expect(f.admin.query(apiRead.getStudentRecordSubjects, { ...f.args, schoolId: f.ids.defaultSchoolId, classId, sessionId })).resolves.toBeNull();
   });
 
+  it("returns each linked student's class ID in the selected branch family record", async () => {
+    const f = await archiveFixture();
+    const { schoolId, adminId, studentId, classId } = f.ids;
+    const { siblingId, siblingClassId } = await f.t.run(async ctx => {
+      const times = { createdAt: 1, updatedAt: 1 };
+      const familyId = await ctx.db.insert("families", { schoolId, name: "Archive family", createdBy: adminId, updatedBy: adminId, ...times });
+      await ctx.db.patch("students", studentId, { familyId });
+      const siblingClassId = await ctx.db.insert("classes", { schoolId, name: "Primary 2", level: "Primary", ...times });
+      const userId = await ctx.db.insert("users", { schoolId, authId: "archive-sibling", name: "Archive sibling", email: "archive-sibling@test.invalid",
+        role: "student", ...times });
+      const siblingId = await ctx.db.insert("students", { schoolId, classId: siblingClassId, userId, familyId, admissionNumber: "ARCHIVE-2", ...times });
+      return { siblingId, siblingClassId };
+    });
+    const result = await f.admin.query(api.functions.academic.studentEnrollment.getFamilyRecordProfile, f.args);
+    expect(result.students).toHaveLength(2);
+    expect(result.students).toEqual(expect.arrayContaining([
+      expect.objectContaining({ _id: studentId, classId, className: "Primary 1" }),
+      expect.objectContaining({ _id: siblingId, classId: siblingClassId, className: "Primary 2" }),
+    ]));
+  });
+
   it("scopes attendance to Lagos school days and returns no clearance, device, or contact details", async () => {
     const f = await archiveFixture();
     const { sessionId, termId, classId } = await f.addCalendar();

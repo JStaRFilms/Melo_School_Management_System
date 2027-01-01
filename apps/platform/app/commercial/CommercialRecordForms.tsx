@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformRedactable } from "@/StreamPrivacy";
+
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -100,7 +102,7 @@ export function PublishPriceDialog({ schoolId, schoolName, onClose }: { schoolId
   const latest = useQuery(commercial.getLatestCommercialRateVersion, /^[a-z][a-z0-9_]{2,39}$/.test(code.trim()) ? { code: code.trim() } : "skip");
   const publish = useMutation(commercial.publishRateVersion);
   const { pending, error, save } = useRecordWrite(onClose);
-  return <WorkspaceDialog title="Publish a price version" description={`Audit record: ${schoolName}`} placement="right" wide closeDisabled={pending} onClose={onClose}>
+  return <WorkspaceDialog title="Publish a price version" description={<>Audit record: <PlatformRedactable id={`${schoolId}:publish-price`} kind="name" value={schoolName} /></>} placement="right" wide closeDisabled={pending} onClose={onClose}>
     <form className="space-y-4" onSubmit={event => {
       event.preventDefault();
       if (latest === undefined) return;
@@ -126,7 +128,7 @@ export function RecordContractDialog({ schoolId, schoolName, rates, choices, mor
   const [override, setOverride] = useState(false);
   const create = useMutation(commercial.createContract);
   const { pending, error, save } = useRecordWrite(onClose);
-  return <WorkspaceDialog title="Record a school contract" description={schoolName} placement="right" wide onClose={onClose} closeDisabled={pending}>
+  return <WorkspaceDialog title="Record a school contract" description={<PlatformRedactable id={`${schoolId}:record-contract`} kind="name" value={schoolName} />} placement="right" wide onClose={onClose} closeDisabled={pending}>
     <form className="space-y-4" onSubmit={event => {
       event.preventDefault();
       if (!rate) return;
@@ -163,7 +165,7 @@ export function IssueInvoiceDialog({ schoolId, schoolName, contracts, roster, mo
   const [review, setReview] = useState(false);
   const issue = useMutation(commercial.issueSubscriptionInvoice);
   const { pending, error, save } = useRecordWrite(onClose);
-  return <WorkspaceDialog title="Issue an unpaid contract invoice" description={schoolName} placement="right" wide onClose={onClose} closeDisabled={pending}>
+  return <WorkspaceDialog title="Issue an unpaid contract invoice" description={<PlatformRedactable id={`${schoolId}:issue-invoice`} kind="name" value={schoolName} />} placement="right" wide onClose={onClose} closeDisabled={pending}>
     {review && draft && contract ? <form className="space-y-4" onSubmit={event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);

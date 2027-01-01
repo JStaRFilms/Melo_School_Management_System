@@ -69,7 +69,9 @@ it("reject and revoke require a reason and only change initial permission", asyn
   expect(screen.getByRole("button", { name: "Reject permission request" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Reason to reject"), { target: { value: "Please contact the school" } }); fireEvent.click(screen.getByRole("button", { name: "Reject permission request" }));
   await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ decision: "reject", reason: "Please contact the school", expectedRevision: 0 })));
-  view.rerender(<CorrectionDecision key="granted" schoolId={schoolId} request={{ ...fixture(), state: "granted", revision: 1, allowedScope: { parentFields: ["phone"], childFields: [] } }} />);
+  view.rerender(<CorrectionDecision key="granted" schoolId={schoolId} request={{ ...fixture(), state: "granted", revision: 1, allowedScope: { parentFields: ["address"], childFields: [] } }} />);
+  expect(screen.getByRole("heading", { name: /Permission granted/ })).toBeVisible();
+  expect(screen.getByText(/Granted parent fields: Personal address/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Grant selected edit permission" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Reason to revoke"), { target: { value: "Contact link needs review" } }); fireEvent.click(screen.getByRole("button", { name: "Revoke unused permission" }));
   await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ decision: "revoke", reason: "Contact link needs review", expectedRevision: 1 })));

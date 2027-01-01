@@ -215,34 +215,37 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
     if (eventType.startsWith("transfer.")) return jsonResponse({ ok: true });
     const reference = metadata.gatewayReference ?? buildPaystackEventId(payload);
 
-    let referenceContext = await ctx.runQuery(
-      internal.functions.foundation.paymentDispatch.resolvePaymentDispatchContextInternal,
-      { reference }
-    );
-
     // A merchant configures its school/mode URL in Paystack. The path chooses the
     // credential to verify; no invoice or school metadata is trusted for settlement.
     const merchant = /^\/webhooks\/payment\/([^/]+)\/(test|live)$/.exec(new URL(request.url).pathname);
     const merchantMode = merchant?.[2] === "live" ? "live" : merchant?.[2] === "test" ? "test" : null;
-    const merchantSchoolId = merchant?.[1] && merchantMode
-      ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
     const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
     const root = objectValue(payload);
     const data = objectValue(root.data);
     const originalChargeRef = normalizeWebhookText(data.transaction_reference ?? objectValue(data.transaction).reference);
-    const canQueueCharge = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
-      metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
+    const canQueueChargePayload = Boolean(eventType === "charge.success" && !reference.startsWith("adm_") &&
+      metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency);
     const isProcessedReversal = normalizedEventType === "refund.processed" ||
       (normalizedEventType === "charge.dispute.resolve" && admissionsFinancialOutcome === "reversed");
-    const canQueueReversal = merchantSchoolId && isProcessedReversal && originalChargeRef === reference &&
+    const canQueueReversalPayload = Boolean(isProcessedReversal && originalChargeRef === reference &&
       !reference.startsWith("adm_") && !reference.startsWith("melo_") &&
-      paystackEventMarker(root, data) && metadata.amountMinor && metadata.amountMinor > 0;
-    if ((canQueueCharge || canQueueReversal) && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
-        referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
-      // The merchant URL selects the signing key, not an opposite-mode checkout.
-      referenceContext = null;
-    }
-    schoolId = referenceContext?.schoolId ?? (canQueueCharge || canQueueReversal ? merchantSchoolId : undefined);
+      paystackEventMarker(root, data) && metadata.amountMinor && metadata.amountMinor > 0);
+    const canQueueUnmatched = Boolean(merchantMode && (canQueueChargePayload || canQueueReversalPayload));
+
+    const webhookContext = await ctx.runQuery(
+      internal.functions.billingProviders.resolvePaystackWebhookContextInternal,
+      {
+        reference,
+        ...(merchant?.[1] && merchantMode ? { merchantSchoolIdRaw: merchant[1], merchantMode } : {}),
+        canQueueUnmatched,
+        provider,
+      }
+    );
+    const referenceContext = webhookContext?.referenceContext ?? null;
+    const merchantSchoolId = webhookContext?.merchantSchoolId ?? null;
+    const canQueueCharge = Boolean(merchantSchoolId && canQueueChargePayload);
+    const canQueueReversal = Boolean(merchantSchoolId && canQueueReversalPayload);
+    schoolId = referenceContext?.schoolId ?? (canQueueCharge || canQueueReversal ? merchantSchoolId ?? undefined : undefined);
     const mode = referenceContext?.providerMode ?? merchantMode;
     if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {
       return jsonResponse({ ok: false, message: "Payment does not match the merchant webhook URL." }, 400);
@@ -275,20 +278,9 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
       referenceContext?.domain === "melo_saas" ||
       referenceContext?.routingMode === "mode_b_split";
 
-    let verificationSecret: string | null = null;
-    if (usesMeloMasterKey) {
-      verificationSecret = getMeloMasterPaystackSecretKey(mode);
-    } else {
-      const gatewayContext = await ctx.runQuery(
-        internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
-        {
-          schoolId,
-          mode,
-          purpose: "webhook_verification",
-        }
-      );
-      verificationSecret = gatewayContext?.activeSecretKey ?? null;
-    }
+    const verificationSecret = usesMeloMasterKey
+      ? getMeloMasterPaystackSecretKey(mode)
+      : (webhookContext?.activeSecretKey ?? null);
 
     if (!verificationSecret) {
       await reportConvexError(new Error("Paystack webhook verification secret is not configured"), {

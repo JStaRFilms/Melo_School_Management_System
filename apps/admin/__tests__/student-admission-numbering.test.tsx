@@ -175,7 +175,7 @@ it("requires profile corrections to send reason, authorization, and an explicit 
     </DepartureGuardProvider>,
   );
 
-  fireEvent.change(await screen.findByLabelText("Admission ID"), {
+  fireEvent.change(await screen.findByLabelText("Admission number"), {
     target: { value: "HIST/002" },
   });
   const save = screen.getByRole("button", { name: "Save Identity" });

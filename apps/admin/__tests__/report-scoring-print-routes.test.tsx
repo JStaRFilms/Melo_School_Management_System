@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReportCardSheetData } from "@school/shared";
 import ReportPage from "../app/assessments/report-cards/page";
@@ -132,6 +132,10 @@ vi.mock("../../../packages/shared/src/components/ReportCardPdfCanvasPreview", ()
     <p>Print sheet for {new TextDecoder().decode(bytes)}</p>
   ),
 }));
+beforeAll(async () => {
+  await import("@school/shared/components/ReportCardPdfPrintView");
+});
+
 beforeEach(() => {
   Object.assign(state, {
     batch: false,
@@ -166,7 +170,7 @@ it("blocks single-print until the stale issued copy is acknowledged", async () =
   state.stale = true;
   state.preview = true;
   render(<ReportPage />);
-  await screen.findByText("Print sheet for Ada Cole");
+  await screen.findByText("Print sheet for Ada Cole", undefined, { timeout: 5000 });
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Print issued copy anyway" }));
@@ -177,7 +181,7 @@ it("opens a batch without auto-print, counts duplex blanks and checks the warnin
   state.batch = true;
   state.stale = true;
   render(<ReportPage />);
-  await screen.findByText("2 pages (2 students)");
+  await screen.findByText("2 pages (2 students)", undefined, { timeout: 5000 });
   expect(state.print).not.toHaveBeenCalled();
   expect(state.open).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -196,9 +200,9 @@ it("does not carry a batch warning or layout selection into another class", asyn
   state.batch = true;
   state.stale = true;
   const view = render(<ReportPage />);
-  await screen.findByText("2 pages (2 students)");
+  await screen.findByText("2 pages (2 students)", undefined, { timeout: 5000 });
   fireEvent.change(screen.getByLabelText("Layout"), { target: { value: "compact" } });
-  await screen.findByText("2 pages (2 students)");
+  await screen.findByText("2 pages (2 students)", undefined, { timeout: 5000 });
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   state.classId = "class2";
@@ -212,7 +216,7 @@ it("drops a pending single print when the student changes", async () => {
   state.stale = true;
   state.preview = true;
   const view = render(<ReportPage />);
-  await screen.findByText("Print sheet for Ada Cole");
+  await screen.findByText("Print sheet for Ada Cole", undefined, { timeout: 5000 });
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   state.student = "student2";

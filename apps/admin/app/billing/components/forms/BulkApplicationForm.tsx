@@ -27,7 +27,7 @@ export function BulkApplicationForm({ draft, onChange, onSubmit, classes, sessio
     <div className="flex items-start gap-2 rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">
       <Users aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <div><h3 className="text-[15px] font-extrabold">This applies to the whole class</h3>
-        <p className="mt-1 text-xs">Every eligible student {selectedClass ? `in ${selectedClass.name}` : "in the selected class"} is included. This is not a single-student invoice.</p></div>
+        <p className="mt-1 text-xs">Applies to active students {selectedClass ? `in ${selectedClass.name}` : "in the selected class"} who do not already have a bill for this fee plan and term. Students already billed are skipped. Need to bill just one student? Use <strong>Bill one student</strong>.</p></div>
     </div>
     <fieldset disabled={busy} className="grid min-w-0 gap-3">
       <label className={label}>Fee plan<select required className={workspaceInputClass} value={draft.feePlanId} onChange={event => {

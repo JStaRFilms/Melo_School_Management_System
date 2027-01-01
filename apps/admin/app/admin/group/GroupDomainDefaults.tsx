@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Component, useState, type ReactNode } from "react";
+import { Component, useId, useState, type ReactNode } from "react";
 import { formatBranchName } from "@school/shared";
+import { StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../../../../../packages/convex/_generated/api";
@@ -16,12 +17,21 @@ type GroupData = FunctionReturnType<typeof endpoints.getGroupDomainSetting>;
 type BranchData = FunctionReturnType<typeof endpoints.getBranchDomainSetting>;
 
 const DOMAINS: Array<{ id: Domain; label: string; note: string }> = [
-  { id: "role_templates", label: "Role templates", note: "Controls which immutable templates are offered for future explicit assignment. It never assigns a role." },
-  { id: "report_card_template", label: "Report cards", note: "Prospective report defaults only. Certified reports retain their issued snapshot." },
-  { id: "notification_preferences", label: "Notifications", note: "Controls in-app Portal academic updates only. It does not send email or SMS or broaden audit recipients." },
-  { id: "academic_policy", label: "Academic policy", note: "Controls the effective exam input mode used by current assessment/report consumers." },
-  { id: "calendar_template", label: "Calendar template", note: "Applied only when a branch creates a session with automatic terms. Existing branch dates are never merged or rewritten." },
+  { id: "role_templates", label: "Role templates", note: "Choose which templates staff can use when assigning roles. This does not assign roles or change existing assignments." },
+  { id: "report_card_template", label: "Report cards", note: "These defaults apply to future reports. Certified reports stay as issued." },
+  { id: "notification_preferences", label: "Notification preferences", note: "Choose which academic updates appear in the Family Portal. This does not send email or text messages or change who receives audit notices." },
+  { id: "academic_policy", label: "Academic policy", note: "Choose how exam marks are entered and scaled for assessments and reports." },
+  { id: "calendar_template", label: "Calendar template", note: "Used when a branch creates a session with automatic terms. Existing dates stay the same." },
 ];
+
+const sourceLabels: Record<BranchData["source"], string> = {
+  factory: "School default",
+  branch_legacy: "School default",
+  group: "Group default",
+  branch_override: "Branch override",
+};
+const fieldLabelClass = "grid min-w-0 content-start gap-1 text-sm font-semibold";
+const choiceInputClass = "size-4 shrink-0 accent-ui-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg";
 
 function initialSetting(domain: Domain, value?: Setting["value"]): Setting {
   const candidate = value as Setting["value"] | undefined;
@@ -48,16 +58,19 @@ export default function GroupDomainDefaults({
   groupId,
   branches,
   branchOnly = false,
-  initialSchoolId,
+  branchSchoolId,
+  branchPicker,
 }: {
   contextSchoolId?: Id<"schools">;
   groupId: Id<"schoolGroups">;
   branches: Array<{ schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }>;
   branchOnly?: boolean;
-  initialSchoolId?: Id<"schools">;
+  branchSchoolId?: Id<"schools">;
+  branchPicker?: ReactNode;
 }) {
   const [domain, setDomain] = useState<Domain>("role_templates");
-  const [schoolId, setSchoolId] = useState<Id<"schools"> | undefined>(initialSchoolId);
+  const [overrideSchoolId, setOverrideSchoolId] = useState<Id<"schools">>();
+  const schoolId = branchOnly ? branchSchoolId : overrideSchoolId;
   const memberships = useQuery(endpoints.listUserBranches, { schoolId: contextSchoolId });
   const permitted = branches.filter((branch) =>
     memberships?.some((membership) => membership.schoolId === branch.schoolId),
@@ -69,48 +82,60 @@ export default function GroupDomainDefaults({
   const selected = DOMAINS.find((item) => item.id === domain)!;
 
   return (
-    <section className="space-y-5 rounded-xl border border-ui-border bg-ui-surface p-5">
-      <div>
-        <h2 className="text-lg font-semibold">Shared operational defaults</h2>
-        <p className="mt-1 text-sm text-ui-fg-muted">
-          One versioned inheritance workflow for domain-owned settings. Linking a branch never opts it in.
-        </p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <label className="text-sm font-medium">
-          Settings domain
-          <select className="mt-1 w-full rounded border border-ui-border p-2" value={domain} onChange={(event) => setDomain(event.target.value as Domain)}>
-            {DOMAINS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>
-        <label className="text-sm font-medium">
-          Authorized branch override
-          <select className="mt-1 w-full rounded border border-ui-border p-2" value={schoolId ?? ""} onChange={(event) => setSchoolId(permitted.find((item) => item.schoolId === event.target.value)?.schoolId)}>
-            <option value="">Select a branch</option>
-            {permitted.map((branchItem) => <option key={branchItem.schoolId} value={branchItem.schoolId}>{formatBranchName(branchItem, permitted)}</option>)}
-          </select>
-        </label>
-      </div>
-      <p className="text-sm text-ui-fg-muted">{selected.note}</p>
-      {!branchOnly && (!group ? <p role="status">Loading {selected.label.toLowerCase()} default…</p> : (
-        <GroupEditor key={`${domain}:${group.version}`} schoolId={contextSchoolId} data={group} />
-      ))}
-      {memberships && permitted.length === 0 && (
-        <p className="text-sm text-ui-fg-muted">No explicitly authorized branch is available for overrides. Group ownership alone does not grant branch access.</p>
-      )}
-      {schoolId && (
-        <DomainBranchBoundary key={`${schoolId}:${domain}`}>
-          <BranchDomainEditor contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} domain={domain} />
-        </DomainBranchBoundary>
-      )}
-      <div className="border-t border-ui-border pt-4 text-sm">
-        <h3 className="font-medium">Admission formats</h3>
-        <p className="mt-1 text-ui-fg-muted">
-          The existing numbering editor owns format publication and explicit inherit/override/reset. Counters and claims always remain branch-owned.
-        </p>
-        <Link className="mt-2 inline-block underline" href="/admin/settings/admission-numbering">Open admission numbering</Link>
-      </div>
-    </section>
+    <div className="grid min-w-0 items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+      <WorkspacePanel compact headingTone="hero" eyebrow="Group defaults" title={selected.label}>
+        <div className="space-y-4 p-3.5">
+          {branchPicker}
+          <label className={fieldLabelClass}>
+            Setting
+            <select className={workspaceInputClass} value={domain} onChange={(event) => setDomain(event.target.value as Domain)}>
+              {DOMAINS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          {!branchOnly && (
+            <section aria-label="Group default editor" className="space-y-3 border-t border-ui-border pt-4">
+              <h3 className="text-sm font-semibold">Edit group default</h3>
+              {!group ? <p role="status" className="text-sm text-ui-fg-muted">Loading the group default…</p> : (
+                <GroupEditor key={`${domain}:${group.version}`} schoolId={contextSchoolId} data={group} />
+              )}
+            </section>
+          )}
+          <div className="space-y-3 border-t border-ui-border pt-4">
+            {!branchOnly && (
+              <label className={fieldLabelClass}>
+                Branch for override
+                <select className={workspaceInputClass} value={schoolId ?? ""} onChange={(event) => setOverrideSchoolId(permitted.find((item) => item.schoolId === event.target.value)?.schoolId)}>
+                  <option value="">Select a branch</option>
+                  {permitted.map((branch) => <option key={branch.schoolId} value={branch.schoolId}>{formatBranchName(branch, permitted)}</option>)}
+                </select>
+              </label>
+            )}
+            {memberships && permitted.length === 0 && (
+              <p className="text-sm text-ui-fg-muted">You need an active branch membership to manage overrides, even if you own the group.</p>
+            )}
+            {schoolId && (
+              <DomainBranchBoundary key={`${groupId}:${schoolId}:${domain}`}>
+                <BranchDomainEditor contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} domain={domain} />
+              </DomainBranchBoundary>
+            )}
+          </div>
+        </div>
+      </WorkspacePanel>
+      <aside className="grid min-w-0 gap-3.5">
+        <WorkspacePanel compact title="How inheritance works">
+          <div className="space-y-2 border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">
+            <p>Inherited settings follow the school group. Overrides apply to this branch only.</p>
+            <p>{selected.note}</p>
+          </div>
+        </WorkspacePanel>
+        <WorkspacePanel compact title="Related settings">
+          <div className="space-y-2 border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">
+            <p>Manage admission number formats and counters in Admission numbering. Each branch keeps its own counters and assigned numbers.</p>
+            <Link className={workspaceControlClass} href="/admin/settings/admission-numbering">Open admission numbering</Link>
+          </div>
+        </WorkspacePanel>
+      </aside>
+    </div>
   );
 }
 
@@ -126,15 +151,14 @@ function GroupEditor({ schoolId, data }: { schoolId?: Id<"schools">; data: Group
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   return (
-    <div className="space-y-3 rounded-lg border border-ui-border p-4 text-sm">
-      <p>Group source · current version {data.version} · editing version {expectedVersion}</p>
-      {data.version !== expectedVersion && <p role="alert">A newer version exists. Your draft is retained; discard it to load the latest.</p>}
+    <div className="space-y-3 text-sm">
+      {data.version !== expectedVersion && <p role="alert">The group default has changed. Check the latest settings before saving.</p>}
       <TypedFields setting={setting} setSetting={setSetting} roleCandidates={data.roleCandidates} disabled={pending || reviewing} />
       {setting.domain === "role_templates" && (
         <GroupRoleTemplateCreator schoolId={schoolId} data={data} />
       )}
-      <label className="flex gap-2"><input type="checkbox" checked={allowBranchOverride} disabled={pending || reviewing} onChange={(event) => setAllowBranchOverride(event.target.checked)} />Allow explicit branch override</label>
-      {!reviewing ? <button className="rounded border border-ui-border px-3 py-2" disabled={pending} onClick={async () => {
+      <label className="flex items-center gap-2"><input type="checkbox" className={choiceInputClass} checked={allowBranchOverride} disabled={pending || reviewing} onChange={(event) => setAllowBranchOverride(event.target.checked)} />Allow branches to override this default</label>
+      {!reviewing ? <button type="button" className={workspaceControlClass} disabled={pending} onClick={async () => {
         setPending(true); setMessage("");
         try {
           const preview = await convex.query(endpoints.previewGroupDomainSetting, {
@@ -145,22 +169,22 @@ function GroupEditor({ schoolId, data }: { schoolId?: Id<"schools">; data: Group
             setting,
           });
           setPreviewWarning(preview.warning); setReviewing(true);
-        } catch (error) { setMessage(error instanceof Error ? error.message : "Preview failed; retry"); }
+        } catch (error) { setMessage(error instanceof Error ? error.message : "Could not open the review. Try again."); }
         finally { setPending(false); }
       }}>Review default</button> : (
-        <div className="space-y-2 border-t border-ui-border pt-3">
+        <div className="space-y-3 border-t border-ui-border pt-3">
           <p>{previewWarning}</p>
-          <label className="block">Confirm group slug: {data.slug}<input className="mt-1 w-full rounded border border-ui-border p-2" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
-          <div className="flex gap-3">
-            <button className="rounded border border-ui-border px-3 py-2" disabled={pending || confirmation !== data.slug} onClick={async () => {
+          <label className={fieldLabelClass}>Confirm group slug: {data.slug}<input className={workspaceInputClass} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={workspacePrimaryClass} disabled={pending || confirmation !== data.slug} onClick={async () => {
               setPending(true); setMessage("");
               try {
                 const version = await save({ schoolId, groupId: data.groupId, expectedVersion, allowBranchOverride, confirmation, setting });
                 setExpectedVersion(version); setReviewing(false); setPreviewWarning(""); setConfirmation(""); setMessage("Group default saved");
-              } catch (error) { setMessage(error instanceof Error ? error.message : "Save failed; retry"); }
+              } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save the group default. Try again."); }
               finally { setPending(false); }
             }}>Confirm default</button>
-            <button className="underline" disabled={pending} onClick={() => { setReviewing(false); setPreviewWarning(""); setConfirmation(""); }}>Back to edit</button>
+            <button type="button" className={workspaceControlClass} disabled={pending} onClick={() => { setReviewing(false); setPreviewWarning(""); setConfirmation(""); }}>Back to edit</button>
           </div>
         </div>
       )}
@@ -178,8 +202,8 @@ class DomainBranchBoundary extends Component<
   render() {
     return this.state.failed ? (
       <div role="alert" className="space-y-2 text-sm">
-        <p>Branch setting access is denied or unavailable. Explicit membership and the domain capability are required.</p>
-        <button className="underline" onClick={() => this.setState({ failed: false })}>Retry branch access</button>
+        <p>These branch settings are unavailable. You need a branch membership and permission to manage this setting.</p>
+        <button type="button" className={workspaceControlClass} onClick={() => this.setState({ failed: false })}>Try again</button>
       </div>
     ) : this.props.children;
   }
@@ -189,11 +213,12 @@ function BranchDomainEditor({ contextSchoolId, groupId, schoolId, domain }: { co
   const data = useQuery(endpoints.getBranchDomainSetting, { contextSchoolId, groupId, schoolId, domain });
   return data ? (
     <BranchEditor key={`${data.groupVersion}:${data.revision}`} contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} data={data} />
-  ) : <p role="status">Loading branch origin…</p>;
+  ) : <p role="status" className="text-sm text-ui-fg-muted">Loading branch settings…</p>;
 }
 
 function BranchEditor({ contextSchoolId, groupId, schoolId, data }: { contextSchoolId?: Id<"schools">; groupId: Id<"schoolGroups">; schoolId: Id<"schools">; data: BranchData }) {
   const save = useMutation(endpoints.saveBranchDomainSetting);
+  const modeName = useId();
   const [mode, setMode] = useState<"inherit" | "override">(data.mode === "override" ? "override" : "inherit");
   const [setting, setSetting] = useState<Setting>(() =>
     data.domain === "role_templates"
@@ -210,22 +235,38 @@ function BranchEditor({ contextSchoolId, groupId, schoolId, data }: { contextSch
     ? { domain: data.domain, mode: "inherit" } as Change
     : { ...setting, mode: "override" } as Change;
   return (
-    <div className="space-y-3 rounded-lg border border-ui-border p-4 text-sm">
-      <p>Effective origin: {data.source} · mode {data.mode} · group version {data.groupVersion} · branch revision {data.revision}</p>
-      <fieldset className="flex flex-wrap gap-4" disabled={pending}>
-        <label><input type="radio" checked={mode === "inherit"} onChange={() => setMode("inherit")} /> Inherit / reset to group</label>
-        <label><input type="radio" checked={mode === "override"} disabled={!data.allowBranchOverride} onChange={() => setMode("override")} /> Explicit branch override</label>
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2">
+        <span className="font-semibold">Current source</span>
+        <StatusBadge label={sourceLabels[data.source]} tone={data.source === "group" ? "info" : "neutral"} />
+      </div>
+      <fieldset className="grid gap-2 sm:grid-cols-2" disabled={pending}>
+        <legend className="sr-only">Branch setting</legend>
+        <label className="flex min-h-11 items-center gap-2 rounded-lg border border-ui-border px-3 py-2 font-semibold has-[:checked]:bg-ui-surface-subtle">
+          <input type="radio" name={modeName} className={choiceInputClass} checked={mode === "inherit"} onChange={() => setMode("inherit")} />
+          Follow group default
+        </label>
+        <label className="flex min-h-11 items-center gap-2 rounded-lg border border-ui-border px-3 py-2 font-semibold has-[:checked]:bg-ui-surface-subtle has-[:disabled]:text-ui-fg-muted">
+          <input type="radio" name={modeName} className={choiceInputClass} checked={mode === "override"} disabled={!data.allowBranchOverride} onChange={() => setMode("override")} />
+          Use branch override
+        </label>
       </fieldset>
-      {mode === "override" && <TypedFields setting={setting} setSetting={setSetting} roleCandidates={data.roleCandidates} disabled={pending} />}
-      <label className="block">Confirm branch slug: {data.slug}<input className="mt-1 w-full rounded border border-ui-border p-2" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
-      <button className="rounded border border-ui-border px-3 py-2" disabled={pending || confirmation !== data.slug} onClick={async () => {
-        setPending(true); setMessage("");
-        try {
-          await save({ contextSchoolId, groupId, schoolId, expectedGroupVersion: data.groupVersion, expectedRevision: data.revision, confirmation, change });
-          setConfirmation(""); setMessage(mode === "inherit" ? "Branch reset to group default" : "Branch override saved");
-        } catch (error) { setMessage(error instanceof Error ? error.message : "Save failed; retry"); }
-        finally { setPending(false); }
-      }}>Confirm branch choice</button>
+      {!data.allowBranchOverride && <p className="text-ui-fg-muted">The school group does not allow branches to override this setting.</p>}
+      {mode === "inherit" && (data.source === "branch_legacy" || data.source === "branch_override") && (
+        <p className="text-ui-fg-muted">Saving this choice stops using the branch’s own setting.</p>
+      )}
+      {mode === "override" && <TypedFields setting={setting} setSetting={setSetting} roleCandidates={data.roleCandidates} disabled={pending || !data.allowBranchOverride} />}
+      <div className="space-y-3 border-t border-ui-border pt-3">
+        <label className={fieldLabelClass}>Confirm branch slug: {data.slug}<input className={workspaceInputClass} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
+        <button type="button" className={workspacePrimaryClass} disabled={pending || confirmation !== data.slug || (mode === "override" && !data.allowBranchOverride)} onClick={async () => {
+          setPending(true); setMessage("");
+          try {
+            await save({ contextSchoolId, groupId, schoolId, expectedGroupVersion: data.groupVersion, expectedRevision: data.revision, confirmation, change });
+            setConfirmation(""); setMessage(mode === "inherit" ? "Branch now follows group defaults" : "Branch override saved");
+          } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save the branch setting. Try again."); }
+          finally { setPending(false); }
+        }}>Save branch setting</button>
+      </div>
       {message && <p role="status">{message}</p>}
     </div>
   );
@@ -238,21 +279,22 @@ function GroupRoleTemplateCreator({ schoolId, data }: { schoolId?: Id<"schools">
   const [confirmation, setConfirmation] = useState("");
   const [message, setMessage] = useState("");
   return (
-    <details className="rounded border border-ui-border p-3">
-      <summary className="cursor-pointer font-medium">Create immutable group role template</summary>
+    <details className="rounded-lg border border-ui-border p-3">
+      <summary className="cursor-pointer font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">Create a role template</summary>
       <div className="mt-3 space-y-3">
-        <label className="block">Template name<input className="mt-1 w-full rounded border border-ui-border p-2" value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <fieldset className="max-h-56 space-y-1 overflow-auto rounded border border-ui-border p-2">
-          <legend className="px-1">Capabilities</legend>
-          {data.capabilityCatalog.map((capability) => <label key={capability} className="flex gap-2"><input type="checkbox" checked={capabilities.includes(capability)} onChange={(event) => setCapabilities(event.target.checked ? [...capabilities, capability] : capabilities.filter((item) => item !== capability))} />{capability}</label>)}
+        <p className="text-ui-fg-muted">This version cannot be edited after it is created. Creating it does not assign a role.</p>
+        <label className={fieldLabelClass}>Template name<input className={workspaceInputClass} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <fieldset className="max-h-56 space-y-1 overflow-auto rounded-lg border border-ui-border p-2">
+          <legend className="px-1">Permissions</legend>
+          {data.capabilityCatalog.map((capability) => <label key={capability} className="flex items-center gap-2"><input type="checkbox" className={choiceInputClass} checked={capabilities.includes(capability)} onChange={(event) => setCapabilities(event.target.checked ? [...capabilities, capability] : capabilities.filter((item) => item !== capability))} />{capability}</label>)}
         </fieldset>
-        <label className="block">Confirm group slug to create without assigning: {data.slug}<input className="mt-1 w-full rounded border border-ui-border p-2" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
-        <button className="rounded border border-ui-border px-3 py-2" disabled={!name.trim() || confirmation !== data.slug} onClick={async () => {
+        <label className={fieldLabelClass}>Confirm group slug: {data.slug}<input className={workspaceInputClass} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
+        <button type="button" className={workspacePrimaryClass} disabled={!name.trim() || confirmation !== data.slug} onClick={async () => {
           setMessage("");
           try {
             await create({ schoolId, groupId: data.groupId, name, capabilities, confirmation });
-            setName(""); setCapabilities([]); setConfirmation(""); setMessage("Role template version created; no role assigned");
-          } catch (error) { setMessage(error instanceof Error ? error.message : "Create failed; retry"); }
+            setName(""); setCapabilities([]); setConfirmation(""); setMessage("Template created. No role was assigned.");
+          } catch (error) { setMessage(error instanceof Error ? error.message : "Could not create the template. Try again."); }
         }}>Create template version</button>
         {message && <p role="status">{message}</p>}
       </div>
@@ -263,14 +305,76 @@ function GroupRoleTemplateCreator({ schoolId, data }: { schoolId?: Id<"schools">
 function TypedFields({ setting, setSetting, roleCandidates, disabled }: { setting: Setting; setSetting: (value: Setting) => void; roleCandidates: GroupData["roleCandidates"]; disabled: boolean }) {
   switch (setting.domain) {
     case "role_templates":
-      return <fieldset disabled={disabled} className="space-y-2"><legend className="font-medium">Available immutable templates</legend>{roleCandidates.length === 0 ? <p className="text-ui-fg-muted">No group-scoped role template versions are available. Create templates in Permissions; no assignments are made here.</p> : roleCandidates.map((candidate) => <label key={candidate.id} className="flex gap-2"><input type="checkbox" checked={setting.value.templateIds.includes(candidate.id)} onChange={(event) => setSetting({ domain: setting.domain, value: { templateIds: event.target.checked ? [...setting.value.templateIds, candidate.id] : setting.value.templateIds.filter((id) => id !== candidate.id) } })} />{candidate.name}</label>)}</fieldset>;
+      return (
+        <fieldset disabled={disabled} className="space-y-2">
+          <legend className="font-semibold">Templates available for assignment</legend>
+          {roleCandidates.length === 0 ? <p className="text-ui-fg-muted">No role templates are available for this group.</p> : roleCandidates.map((candidate) => (
+            <label key={candidate.id} className="flex items-center gap-2">
+              <input type="checkbox" className={choiceInputClass} checked={setting.value.templateIds.includes(candidate.id)} onChange={(event) => setSetting({ domain: setting.domain, value: { templateIds: event.target.checked ? [...setting.value.templateIds, candidate.id] : setting.value.templateIds.filter((id) => id !== candidate.id) } })} />
+              {candidate.name}
+            </label>
+          ))}
+        </fieldset>
+      );
     case "report_card_template":
-      return <div className="grid gap-2 sm:grid-cols-2"><label>Calculation mode<select disabled={disabled} className="mt-1 w-full rounded border border-ui-border p-2" value={setting.value.resultCalculationMode} onChange={(event) => setSetting({ domain: setting.domain, value: { ...setting.value, resultCalculationMode: event.target.value as "standalone" | "cumulative_annual" } })}><option value="standalone">Standalone term</option><option value="cumulative_annual">Cumulative annual</option></select></label><label>Default days opened<input disabled={disabled} className="mt-1 w-full rounded border border-ui-border p-2" type="number" min={0} max={366} value={setting.value.defaultTimesSchoolOpened ?? ""} onChange={(event) => setSetting({ domain: setting.domain, value: { ...setting.value, defaultTimesSchoolOpened: event.target.value === "" ? null : Number(event.target.value) } })} /></label></div>;
+      return (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className={fieldLabelClass}>
+            Calculation mode
+            <select disabled={disabled} className={workspaceInputClass} value={setting.value.resultCalculationMode} onChange={(event) => setSetting({ domain: setting.domain, value: { ...setting.value, resultCalculationMode: event.target.value as "standalone" | "cumulative_annual" } })}>
+              <option value="standalone">Standalone term</option>
+              <option value="cumulative_annual">Cumulative annual</option>
+            </select>
+          </label>
+          <label className={fieldLabelClass}>
+            Default days school was open
+            <input disabled={disabled} className={workspaceInputClass} type="number" min={0} max={366} value={setting.value.defaultTimesSchoolOpened ?? ""} onChange={(event) => setSetting({ domain: setting.domain, value: { ...setting.value, defaultTimesSchoolOpened: event.target.value === "" ? null : Number(event.target.value) } })} />
+          </label>
+        </div>
+      );
     case "notification_preferences":
-      return <fieldset disabled={disabled} className="space-y-2"><legend className="font-medium">Portal in-app updates</legend>{(["showReportUpdates", "showTeacherComments", "showUpcomingEvents"] as const).map((key) => <label key={key} className="flex gap-2"><input type="checkbox" checked={setting.value[key]} onChange={(event) => setSetting({ domain: setting.domain, value: { ...setting.value, [key]: event.target.checked } })} />{{ showReportUpdates: "Report updates", showTeacherComments: "Teacher comments", showUpcomingEvents: "Upcoming calendar events" }[key]}</label>)}</fieldset>;
+      return (
+        <fieldset disabled={disabled} className="space-y-2">
+          <legend className="font-semibold">Family Portal updates</legend>
+          {(["showReportUpdates", "showTeacherComments", "showUpcomingEvents"] as const).map((key) => (
+            <label key={key} className="flex items-center gap-2">
+              <input type="checkbox" className={choiceInputClass} checked={setting.value[key]} onChange={(event) => setSetting({ domain: setting.domain, value: { ...setting.value, [key]: event.target.checked } })} />
+              {{ showReportUpdates: "Report updates", showTeacherComments: "Teacher comments", showUpcomingEvents: "Upcoming calendar events" }[key]}
+            </label>
+          ))}
+        </fieldset>
+      );
     case "academic_policy":
-      return <label className="block">Exam input mode<select disabled={disabled} className="mt-1 w-full rounded border border-ui-border p-2" value={setting.value.examInputMode} onChange={(event) => setSetting({ domain: setting.domain, value: { examInputMode: event.target.value as "raw40" | "raw60_scaled_to_40" } })}><option value="raw40">Raw / 40</option><option value="raw60_scaled_to_40">Raw / 60, scaled to 40</option></select></label>;
+      return (
+        <label className={fieldLabelClass}>
+          Exam marks
+          <select disabled={disabled} className={workspaceInputClass} value={setting.value.examInputMode} onChange={(event) => setSetting({ domain: setting.domain, value: { examInputMode: event.target.value as "raw40" | "raw60_scaled_to_40" } })}>
+            <option value="raw40">Enter marks out of 40</option>
+            <option value="raw60_scaled_to_40">Enter marks out of 60, scale to 40</option>
+          </select>
+        </label>
+      );
     case "calendar_template":
-      return <fieldset disabled={disabled} className="space-y-3"><legend className="font-medium">Relative term dates (days after session start)</legend>{setting.value.terms.map((term, index) => <div key={index} className="grid gap-2 sm:grid-cols-3"><label>Term name<input className="mt-1 w-full rounded border border-ui-border p-2" value={term.name} onChange={(event) => setSetting({ domain: setting.domain, value: { terms: setting.value.terms.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) } })} /></label><label>Start offset<input className="mt-1 w-full rounded border border-ui-border p-2" type="number" min={0} value={term.startOffsetDays} onChange={(event) => setSetting({ domain: setting.domain, value: { terms: setting.value.terms.map((item, itemIndex) => itemIndex === index ? { ...item, startOffsetDays: Number(event.target.value) } : item) } })} /></label><label>End offset<input className="mt-1 w-full rounded border border-ui-border p-2" type="number" min={0} value={term.endOffsetDays} onChange={(event) => setSetting({ domain: setting.domain, value: { terms: setting.value.terms.map((item, itemIndex) => itemIndex === index ? { ...item, endOffsetDays: Number(event.target.value) } : item) } })} /></label></div>)}</fieldset>;
+      return (
+        <fieldset disabled={disabled} className="min-w-0 space-y-3">
+          <legend className="font-semibold">Term dates in days from session start</legend>
+          {setting.value.terms.map((term, index) => (
+            <div key={index} className="grid gap-2 sm:grid-cols-3">
+              <label className={fieldLabelClass}>
+                Term name
+                <input className={workspaceInputClass} value={term.name} onChange={(event) => setSetting({ domain: setting.domain, value: { terms: setting.value.terms.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) } })} />
+              </label>
+              <label className={fieldLabelClass}>
+                Start day
+                <input className={workspaceInputClass} type="number" min={0} value={term.startOffsetDays} onChange={(event) => setSetting({ domain: setting.domain, value: { terms: setting.value.terms.map((item, itemIndex) => itemIndex === index ? { ...item, startOffsetDays: Number(event.target.value) } : item) } })} />
+              </label>
+              <label className={fieldLabelClass}>
+                End day
+                <input className={workspaceInputClass} type="number" min={0} value={term.endOffsetDays} onChange={(event) => setSetting({ domain: setting.domain, value: { terms: setting.value.terms.map((item, itemIndex) => itemIndex === index ? { ...item, endOffsetDays: Number(event.target.value) } : item) } })} />
+              </label>
+            </div>
+          ))}
+        </fieldset>
+      );
   }
 }

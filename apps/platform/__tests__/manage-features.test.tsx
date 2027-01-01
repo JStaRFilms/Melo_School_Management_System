@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { render } from "./render-with-privacy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEW_SCHOOL_MODULE_DEFAULTS } from "@school/shared";
 import { ManageFeaturesModal, type SchoolFeatureSet } from "../app/schools/ManageFeaturesModal";

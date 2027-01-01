@@ -25,6 +25,7 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/academic/students", required: ["enrollment.intakes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/academic/students/edit", exact: true, required: ["enrollment.intakes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/records/family", exact: true, required: ["enrollment.intakes.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/people/parent-setup-emails", exact: true, required: ["enrollment.intakes.manage", "comms.parents.send"], requiredAny: [] },
   { workspace: "admin", path: "/admin/records/student", exact: true, required: [], requiredAny: ["enrollment.intakes.manage", "academic.report_cards.preview"] },
   { workspace: "admin", path: "/admin/records/staff", exact: true, required: ["staff.list.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/records/class", exact: true, required: ["academic.classes.manage"], requiredAny: [] },
@@ -56,6 +57,10 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/admin/operations/maintenance", exact: true, required: ["ops.maintenance.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/operations/payroll", exact: true, required: [], requiredAny: ["finance.payroll.manage", "finance.payroll.approve"] },
   { workspace: "admin", path: "/admin/audit", required: ["audit.branch.view"], requiredAny: [] },
+  { workspace: "admin", path: "/operations/agent-control", exact: true, required: [], requiredAny: [
+    "settings.general.view", "academic.classes.manage", "academic.subjects.manage", "staff.list.view", "staff.assignments.manage",
+    "enrollment.intakes.manage", "finance.fee_plans.manage", "finance.reports.view", "finance.waivers.request", "finance.waivers.approve", "audit.branch.view",
+  ] },
   { workspace: "admin", path: "/admin/communications", required: ["comms.outbox.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/group", required: ["audit.group.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/settings", required: [], requiredAny: ["settings.general.edit", "settings.branding.manage"] },
@@ -69,6 +74,9 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/billing/subscription", required: ["finance.reports.view"], requiredAny: [] },
   { workspace: "admin", path: "/billing/usage", required: ["finance.reports.view"], requiredAny: [] },
   { workspace: "admin", path: "/academic/knowledge", required: ["academic.curriculum.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/academic/leadership", exact: true, required: [], requiredAny: [
+    "academic.subjects.manage", "academic.classes.manage", "academic.report_cards.publish_final", "academic.assessments.enter", "academic.report_cards.preview",
+  ] },
   { workspace: "teacher", path: "/", exact: true, required: [], requiredAny: [] },
   { workspace: "teacher", path: "/planning", required: [], requiredAny: ["academic.planning.use", "academic.curriculum.manage"] },
   { workspace: "teacher", path: "/assessments/exams", required: ["academic.assessments.enter"], requiredAny: [] },

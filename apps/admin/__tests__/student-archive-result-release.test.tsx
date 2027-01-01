@@ -34,7 +34,7 @@ function mount() {
   const view = render(editor("student"));
   return { ...view, onNotice, onArchived, switchTo: (id: string) => view.rerender(editor(id)) };
 }
-function open() { fireEvent.click(screen.getByRole("button", { name: "Archive Record" })); }
+function open() { fireEvent.click(screen.getByRole("button", { name: "Archive record" })); }
 async function chooseCombined() {
   fireEvent.click(await screen.findByRole("radio", { name: "Archive and exclude from First term results" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Reason for exclusion" }), { target: { value: "Reviewed withdrawal this term" } });
@@ -91,8 +91,8 @@ describe("student profile archive and result exclusion", () => {
 
   it("reviews the stored tuple and persisted identity, validates reason length and sends one atomic request", async () => {
     const { onNotice } = mount();
-    fireEvent.change(screen.getByLabelText("First Name"), { target: { value: "Unsaved" } });
-    fireEvent.change(screen.getByLabelText("Active Class"), { target: { value: "unsaved-class" } });
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Unsaved" } });
+    fireEvent.change(screen.getByLabelText("Active class"), { target: { value: "unsaved-class" } });
     open(); await chooseCombined();
     expect(screen.getByRole("dialog")).toHaveTextContent("Ada Cole, ADM-1");
     expect(screen.getByText("Branch School / JSS 1 / 2026-2027 / First term")).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe("student profile archive and result exclusion", () => {
   });
 
   it.each(["Cancel", "Escape"])("%s closes without writes and restores the archive trigger", async action => {
-    mount(); const trigger = screen.getByRole("button", { name: "Archive Record" }); trigger.focus(); open();
+    mount(); const trigger = screen.getByRole("button", { name: "Archive record" }); trigger.focus(); open();
     await chooseCombined();
     if (action === "Cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     else fireEvent.keyDown(document, { key: "Escape" });

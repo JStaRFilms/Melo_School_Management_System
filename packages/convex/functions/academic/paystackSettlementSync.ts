@@ -88,11 +88,40 @@ export const enqueueScheduledSync = internalMutation({
     const from = new Date(Date.parse(to) - 6 * 86_400_000).toISOString().slice(0, 10);
     const schools = await ctx.db.query("schools").withIndex("by_status", q => q.eq("status", "active"))
       .paginate({ cursor: args.cursor ?? null, numItems: 25 });
-    for (const [index, school] of schools.page.entries()) {
-      await ctx.scheduler.runAfter(index * 5_000, jobs.syncScheduledSchool, { schoolId: school._id, from, to });
-    }
+    const eligibleFlags = await Promise.all(
+      schools.page.map(async (school) => {
+        const [bankWithLiveSubaccount, routing, ledger] = await Promise.all([
+          ctx.db
+            .query("schoolBankAccounts")
+            .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+            .filter((q) => q.neq(q.field("paystackLiveSubaccountCode"), undefined))
+            .first(),
+          ctx.db
+            .query("schoolCommercialRouting")
+            .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+            .first(),
+          ctx.db
+            .query("settlementLedgers")
+            .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+            .order("desc")
+            .first(),
+        ]);
+        return Boolean(
+          bankWithLiveSubaccount ||
+          routing?.liveSubaccountCode ||
+          routing?.routingMode === "mode_b_split" ||
+          ledger
+        );
+      }),
+    );
+    const eligibleSchools = schools.page.filter((_, index) => eligibleFlags[index]);
+    await Promise.all(
+      eligibleSchools.map((school, index) =>
+        ctx.scheduler.runAfter(index * 5_000, jobs.syncScheduledSchool, { schoolId: school._id, from, to }),
+      ),
+    );
     if (!schools.isDone) {
-      await ctx.scheduler.runAfter(125_000, jobs.enqueueScheduledSync, { cursor: schools.continueCursor, to });
+      await ctx.scheduler.runAfter(eligibleSchools.length * 5_000, jobs.enqueueScheduledSync, { cursor: schools.continueCursor, to });
     }
   },
 });

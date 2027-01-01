@@ -112,6 +112,23 @@ export function validateCampaign(values: CampaignEditorValues): string[] {
   return [...new Set(errors)];
 }
 
+export const applicationQueueStatuses = {
+  submitted: "Submitted", under_review: "In review", changes_requested: "Changes requested",
+  waitlisted: "Waitlisted", accepted: "Accepted", rejected: "Rejected",
+} as const;
+
+export function applicationStatus(state: string) {
+  switch (state) {
+    case "accepted": return { label: applicationQueueStatuses[state], tone: "success" } as const;
+    case "rejected": return { label: applicationQueueStatuses[state], tone: "error" } as const;
+    case "waitlisted": return { label: applicationQueueStatuses[state], tone: "info", borderStyle: "dashed" } as const;
+    case "under_review":
+    case "changes_requested": return { label: applicationQueueStatuses[state], tone: "warning" } as const;
+    case "submitted": return { label: applicationQueueStatuses[state], tone: "neutral" } as const;
+    default: return { label: state.replaceAll("_", " "), tone: "neutral" } as const;
+  }
+}
+
 export function validateRetention(mode: "never" | "archive", days: string): string | null {
   if (mode === "never") return null;
   const parsed = Number(days);

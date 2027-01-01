@@ -1,5 +1,7 @@
 "use client";
 
+import { PlatformPrivateFields, PlatformRedactable } from "@/StreamPrivacy";
+
 import { PersonNameFields, emptyPersonName } from "@school/shared";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import { api } from "@school/convex/_generated/api";
@@ -163,8 +165,8 @@ function AssignAdminForm() {
           </h2>
           <div className="my-5 p-4 rounded-xl bg-ui-surface-subtle border border-ui-border text-left space-y-1.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Assigned Admin</div>
-            <div className="font-bold text-ui-fg">{school.adminName}</div>
-            <div className="text-xs font-mono text-ui-fg-muted">{school.adminEmail}</div>
+            <div className="font-bold text-ui-fg">{school.adminName && <PlatformRedactable id={`${school._id}:assign-page-admin`} kind="name" value={school.adminName} />}</div>
+            <div className="text-xs font-mono text-ui-fg-muted">{school.adminEmail && <PlatformRedactable id={`${school._id}:assign-page-admin`} kind="email" value={school.adminEmail} />}</div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-2">
@@ -232,8 +234,8 @@ function AssignAdminForm() {
             Admin Assigned
           </h2>
           <p className="text-sm text-ui-fg-muted">
-            {adminName} can now sign in to the admin app for{" "}
-            <strong>{school.name}</strong>.
+            <PlatformRedactable id={`${school._id}:assign-success-admin`} kind="name" value={adminName} /> can now sign in to the admin app for{" "}
+            <strong><PlatformRedactable id={`${school._id}:assign-success`} kind="name" value={school.name} /></strong>.
           </p>
           <p className="text-xs text-ui-fg-muted mt-2">
             Redirecting to schools list...
@@ -261,17 +263,17 @@ function AssignAdminForm() {
             Assign School Admin
           </h1>
           <p className="text-sm text-ui-fg-muted mt-1">
-            Create an admin account for <strong>{school.name}</strong>
+            Create an admin account for <strong><PlatformRedactable id={`${school._id}:assign-page`} kind="name" value={school.name} /></strong>
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          <PersonNameFields value={person} onChange={setPerson} disabled={isSubmitting} inputClassName="editor-input" />
+          <PlatformPrivateFields label="name fields"><PersonNameFields value={person} onChange={setPerson} disabled={isSubmitting} inputClassName="editor-input" /></PlatformPrivateFields>
           <SchoolGovernanceFields starting authority={startingAuthority} title={displayTitle} disabled={isSubmitting}
             onAuthority={setStartingAuthority} onTitle={setDisplayTitle} />
 
           {/* Admin Email */}
-          <div>
+          <PlatformPrivateFields label="email field"><div>
             <label
               htmlFor="adminEmail"
               className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
@@ -291,7 +293,7 @@ function AssignAdminForm() {
               This email will be used for sign-in. Must be unique across the
               system.
             </p>
-          </div>
+          </div></PlatformPrivateFields>
 
           {/* Temporary Password */}
           <div>

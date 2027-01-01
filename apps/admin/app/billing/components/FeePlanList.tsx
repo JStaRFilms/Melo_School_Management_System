@@ -13,7 +13,11 @@ interface FeePlanListProps {
   sortDirection: SortDirection;
   onSortChange: (key: FeePlanSortKey) => void;
   onNewPlan?: () => void;
+  hasUnfinishedDraft?: boolean;
+  onDuplicatePlan?: (planId: string) => boolean;
+  duplicateBlockReason?: string;
   onApplyPlan?: (planId: string) => void;
+  onBillStudent?: (planId: string) => void;
   onArchivePlan?: (planId: string) => Promise<boolean>;
   onRestorePlan?: (planId: string) => Promise<boolean>;
   onDeletePlan?: (planId: string, expectedName: string) => Promise<boolean>;
@@ -33,7 +37,11 @@ export function FeePlanList({
   sortDirection,
   onSortChange,
   onNewPlan,
+  hasUnfinishedDraft,
+  onDuplicatePlan,
+  duplicateBlockReason,
   onApplyPlan,
+  onBillStudent,
   onArchivePlan,
   onRestorePlan,
   onDeletePlan,
@@ -97,7 +105,7 @@ export function FeePlanList({
 
   return (
     <>
-      <WorkspacePanel compact title="Fee plans" description="Apply a plan to a class only when you are ready to issue invoices.">
+      <WorkspacePanel compact title="Fee plans" description="Use a fee plan to bill one student or a whole class.">
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-ui-border px-3.5 py-1.5">
           <div className="flex flex-wrap gap-1">
             <button type="button" aria-pressed={view === "active"} className={view === "active" ? workspacePrimaryClass : workspaceControlClass} onClick={() => setView("active")}>Active</button>
@@ -105,17 +113,20 @@ export function FeePlanList({
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <BillingSort options={sortOptions} sortKey={sortKey} direction={sortDirection} onChange={onSortChange} />
-            {onNewPlan && <button type="button" className={workspacePrimaryClass} onClick={onNewPlan}><Plus aria-hidden="true" className="size-3.5" />New fee plan</button>}
+            {onNewPlan && <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog" onClick={onNewPlan}>
+              {!hasUnfinishedDraft && <Plus aria-hidden="true" className="size-3.5" />}{hasUnfinishedDraft ? "Continue draft" : "New fee plan"}
+            </button>}
           </div>
         </div>
         {visiblePlans.length ? <ul className="divide-y divide-ui-border">
           {visiblePlans.map(plan => <li key={plan._id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
             <div className="min-w-0">
-              <h3 className="text-sm font-extrabold">{plan.name}</h3>
-              <p className="text-[11px] text-ui-fg-muted">{plan.isActive ? "Active" : "Archived"} · {targetClasses(plan)} · {total(plan, true)}{plan.lineItems.some(item => item.isOptional) ? " including optional fees" : ""}</p>
+              <h3 className="text-sm font-extrabold [overflow-wrap:anywhere]">{plan.name}</h3>
+              <p className="text-[11px] text-ui-fg-muted [overflow-wrap:anywhere]">{plan.isActive ? "Active" : "Archived"} · {targetClasses(plan)} · {total(plan, false)} required{plan.lineItems.some(item => item.isOptional) ? " · Optional fees available" : ""}</p>
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setSelectedPlan(plan)}>Details</button>
+              {plan.isActive && onBillStudent && <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => onBillStudent(plan._id)}>Bill one student</button>}
               {plan.isActive && onApplyPlan && <button type="button" className={workspacePrimaryClass} onClick={() => onApplyPlan(plan._id)}>Bulk invoice a class</button>}
             </div>
           </li>)}
@@ -138,7 +149,7 @@ export function FeePlanList({
         <div className="grid gap-3">
           <WorkspaceDetail title={selectedPlan.name} description={selectedPlan.description ?? undefined} rows={[
             ["Status", selectedPlan.isActive ? "Active" : "Archived"], ["Applies to", targetClasses(selectedPlan)],
-            ["Payment schedule", selectedPlan.installmentPolicy.enabled ? `${selectedPlan.installmentPolicy.installmentCount} instalments` : "Full payment"],
+            ["Suggested schedule", selectedPlan.installmentPolicy.enabled ? `${selectedPlan.installmentPolicy.installmentCount} instalments` : "None"],
             ["Invoices issued", selectedPlan.usage.invoiceCount],
             ["Paid or partly paid", selectedPlan.usage.blockedPaidInvoiceCount],
           ]} />
@@ -149,7 +160,10 @@ export function FeePlanList({
             }),
             ["Required fees", total(selectedPlan, false)], ["Total including optional fees", total(selectedPlan, true)],
           ]} />
+          {onDuplicatePlan && duplicateBlockReason && <p className="text-xs text-ui-fg-muted">{duplicateBlockReason}</p>}
           <div className="flex flex-wrap gap-2">
+            {onDuplicatePlan && <button type="button" className={workspaceControlClass} aria-haspopup="dialog" disabled={Boolean(duplicateBlockReason)}
+              onClick={() => { if (onDuplicatePlan(selectedPlan._id)) setSelectedPlan(null); }}>Duplicate</button>}
             {selectedPlan.isActive && onArchivePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "archive", plan: selectedPlan })}>Stop future billing</button>}
             {!selectedPlan.isActive && onRestorePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "restore", plan: selectedPlan })}>Restore</button>}
             {selectedPlan.usage.canDelete && onDeletePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "delete", plan: selectedPlan })}>Delete</button>}

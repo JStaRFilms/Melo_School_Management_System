@@ -1,11 +1,12 @@
 "use client";
 
-import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { encodeSiteUploadMetadata } from "@school/shared/site-upload-metadata";
 import { appToast } from "@school/shared/toast";
 
 import { useEffect, useState } from "react";
 import { useAction, useConvex, useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { copyableAdminLogo } from "@/site-logo-copy";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -13,12 +14,37 @@ import { siteManifest, validateSiteContent, type SiteContentV1, type PreviewSite
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
 import { SettingsNavigationTabs } from "../components/SettingsNavigationTabs";
+import { editorialFieldLabel } from "./editorial-labels";
+
+const pageLabels = new Map([["home", "Homepage"], ["about", "About page"], ["contact", "Contact page"]]);
 
 const sites = api.functions.sites;
 const input = workspaceInputClass;
 const button = workspaceControlClass;
 const empty: SiteContentV1 = { fields: [], routeSeo: [] };
 type View = Awaited<ReturnType<ReturnType<typeof useAction<typeof sites.management.schoolView>>>>;
+
+function siteErrorKind(error: unknown) {
+  const message = error instanceof ConvexError && typeof error.data === "string"
+    ? error.data : error instanceof Error ? error.message : "";
+  if (/\b(?:Site settings access denied|Not found or access denied)\b/.test(message)) return "denied";
+  if (/\bDRAFT_VERSION_CONFLICT\b/.test(message)) return "conflict";
+  return "unknown";
+}
+
+function actionErrorMessage(error: unknown) {
+  const kind = siteErrorKind(error);
+  if (kind === "denied") return "You don't have permission to do this for this school.";
+  if (kind === "conflict") return "Someone else changed this draft. Your edits are still here. Copy them before reloading.";
+  switch (error instanceof Error ? error.message : "") {
+    case "No accessible Admin logo for this school": return "No accessible Admin logo for this school.";
+    case "Image upload denied": return "The image couldn't be uploaded. Check the file and try again.";
+    case "Choose a future expiry within 366 days": return "Choose an expiry date within the next 366 days.";
+    case "Select the actual authorization source": return "Select the authorization source.";
+    case "Select child classification before approval": return "Select a child classification before approving.";
+    default: return "We couldn't complete this action. Check the current status before trying again.";
+  }
+}
 
 export default function SiteSettingsPage() {
   const { workspaceAccess } = useAuth();
@@ -44,6 +70,8 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
   const [content, setContent] = useState<SiteContentV1>(empty);
   const [version, setVersion] = useState(0);
   const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState<"denied" | "failed" | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [draftPreview, setDraftPreview] = useState<PreviewSiteV1 | null>(null);
@@ -67,10 +95,21 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
     setView(result);
     if (replace) { setContent(result.draft?.content ?? empty); setVersion(result.draft?.version ?? 0); setDirty(false); }
   }
-  useEffect(() => { let alive = true; read({ schoolId }).then(result => { if (alive) { setView(result); setContent(result.draft?.content ?? empty); setVersion(result.draft?.version ?? 0); } }).catch(e => { if (alive) setError(String(e)); }); return () => { alive = false; }; }, [read, schoolId]);
+  useEffect(() => {
+    let alive = true;
+    read({ schoolId }).then(result => {
+      if (!alive) return;
+      setView(result);
+      setContent(result.draft?.content ?? empty);
+      setVersion(result.draft?.version ?? 0);
+    }).catch((error: unknown) => {
+      if (alive) setLoadError(siteErrorKind(error) === "denied" ? "denied" : "failed");
+    });
+    return () => { alive = false; };
+  }, [read, schoolId, loadAttempt]);
   async function run(fn: () => Promise<unknown>, reload = true) {
     setBusy(true); setError("");
-    try { await fn(); if (reload) await load(); } catch (e) { setError(e instanceof Error ? e.message : "Operation denied"); } finally { setBusy(false); }
+    try { await fn(); if (reload) await load(); } catch (error) { setError(actionErrorMessage(error)); } finally { setBusy(false); }
   }
   const manifest = view?.profile ? siteManifest(view.profile.rendererKey ?? "", view.profile.rendererSchemaVersion ?? "") : null;
   function textField(fieldId: string, value: string) {
@@ -84,27 +123,44 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
     return result.assetId;
   }
   const needsSensitive = !!manifest && (content.fields.some(f => f.value.kind === "asset_ref" || manifest.fields.find(def => def.fieldId === f.fieldId)?.evidence === "sensitive_public") || content.routeSeo.some(seo => seo.shareAssetId));
-  if (!view) return <p role="status">Loading private site settings… {error}</p>;
+  if (!view) return <main className={workspaceContentClass}>
+    <PageHeader tone="first-bell" eyebrow="School settings / Website" title="School website" />
+    <SettingsNavigationTabs />
+    {!loadError ? <p role="status">Loading private site settings…</p> : (
+      <WorkspacePanel compact title="Site settings unavailable">
+        <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
+          <p role="alert">{loadError === "denied"
+            ? "Site settings access is not granted for your account at this school."
+            : "We couldn't load the site settings. Please try again."}</p>
+          {loadError === "failed" && <button className={button} onClick={() => {
+            setLoadError(null);
+            setLoadAttempt(attempt => attempt + 1);
+          }}>Retry</button>}
+        </div>
+      </WorkspacePanel>
+    )}
+  </main>;
   return <main className={workspaceContentClass}>
     <PageHeader tone="first-bell" eyebrow="School settings / Website" title="School website"
       description="Edit a private draft. Saving here does not update the public website or sync Static Sites." />
     <SettingsNavigationTabs />
     <p>Managed site settings are private. Drafts never update the published site. Reviewers must record the actual authorization source before approval.</p>
-    {error && <p role="alert" className="text-status-error-fg">{error} {error.includes("DRAFT_VERSION_CONFLICT") && "Your edits are still here. Copy them before reloading; do not overwrite another editor's changes."}</p>}
+    {error && <p role="alert" className="text-status-error-fg">{error}</p>}
     {!manifest ? <p role="alert">No managed renderer is provisioned. Ask a platform operator to provision an approved renderer. This school cannot choose or change it.</p> : <>
       <p>Renderer: {manifest.rendererKey} / {manifest.schemaVersion}. Status: {view.profile?.status}.{view.canEdit ? ` Draft version: ${version}. ${dirty ? "Unsaved changes" : "Saved view"}.` : ""}</p>
       <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
       {(view.canEdit || view.draft) && <WorkspacePanel compact title="Website draft"><div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
         {view.canEdit && <>
-        {manifest.fields.filter(f => f.kind === "text").map(f => <label key={f.fieldId} className="block">{f.fieldId}{f.required ? " (required)" : ""}
+        {manifest.fields.filter(f => f.kind === "text").map(f => <label key={f.fieldId} className="block">{editorialFieldLabel(f.fieldId)}{f.required ? " (required)" : ""}
           <textarea className={input} maxLength={f.maxLength} value={content.fields.find(item => item.fieldId === f.fieldId)?.value.kind === "text" ? (content.fields.find(item => item.fieldId === f.fieldId)?.value as {kind:"text";value:string}).value : ""} onChange={e => textField(f.fieldId, e.target.value)} /></label>)}
-        {manifest.fields.filter(f => f.kind === "asset_ref").map(f => { const selected = content.fields.find(item => item.fieldId === f.fieldId)?.value; return <label key={f.fieldId} className="block">{f.fieldId}{f.required ? " (required)" : " (optional)"}
+        {manifest.fields.filter(f => f.kind === "asset_ref").map(f => { const selected = content.fields.find(item => item.fieldId === f.fieldId)?.value; return <label key={f.fieldId} className="block">{editorialFieldLabel(f.fieldId)}{f.required ? " (required)" : " (optional)"}
           <select className={input} value={selected?.kind === "asset_ref" ? selected.assetId : ""} onChange={e => { const id = e.target.value; setContent(old => ({...old,fields:[...old.fields.filter(item => item.fieldId !== f.fieldId), ...(id ? [{fieldId:f.fieldId,value:{kind:"asset_ref" as const,assetId:id}}] : [])]})); setDirty(true); setValidation(null); }}><option value="">{f.fieldId === "site_favicon" ? "Use published school logo" : "No image"}</option>{view.assets.filter(a => a.kind === f.assetKind && a.status !== "retired").map(a => <option key={a.id} value={a.id}>{a.fileName} ({a.rightsStatus})</option>)}</select></label>; })}
-        <h3 className="font-semibold">Search metadata</h3>{manifest.routes.map(route => { const seo = content.routeSeo.find(s => s.routeId === route.routeId); return <div key={route.routeId}><p>{route.path}</p>{(["title", "description"] as const).map(key => <label key={key} className="block">{route.routeId} {key}<input className={input} maxLength={key === "title" ? 120 : 300} value={seo?.[key] ?? ""} onChange={e => { const value = e.target.value; setContent(old => ({...old, routeSeo: [...old.routeSeo.filter(s => s.routeId !== route.routeId), {routeId:route.routeId,...seo,[key]:value || undefined}]})); setDirty(true); }} /></label>)}</div>; })}
+        <h3 className="font-semibold">Search appearance</h3>{manifest.routes.map(route => { const seo = content.routeSeo.find(s => s.routeId === route.routeId); return <div key={route.routeId}><p>{route.path}</p>{(["title", "description"] as const).map(key => <label key={key} className="block">{pageLabels.get(route.routeId) ?? route.path} search {key}<input className={input} maxLength={key === "title" ? 120 : 300} value={seo?.[key] ?? ""} onChange={e => { const value = e.target.value; setContent(old => ({...old, routeSeo: [...old.routeSeo.filter(s => s.routeId !== route.routeId), {routeId:route.routeId,...seo,[key]:value || undefined}]})); setDirty(true); }} /></label>)}</div>; })}
         <button className={button} disabled={busy} onClick={() => run(async () => { validateSiteContent(content,manifest); const result = await save({schoolId,content:content as Parameters<typeof save>[0]["content"],expectedDraftVersion:version}); setVersion(result.draftVersion); setDirty(false); appToast.success("Draft saved. The public website has not changed. Changed facts may need fresh approval."); })}>Save draft</button>
+        <p className="text-xs text-ui-fg-muted">Saving does not publish or change the domain.</p>
         </>}
-        {!view.canEdit && view.draft && <div aria-label="Saved draft content"><p>Read-only saved draft, version {version}. Your grants do not allow content editing.</p>{content.fields.map(f => <p key={f.fieldId}>{f.fieldId}: {f.value.kind === "text" ? f.value.value : f.value.kind === "asset_ref" ? f.value.assetId : "Typed value"}</p>)}</div>}
-        {view.canPreview && <button className={button} disabled={busy} onClick={() => run(async () => { const result = await preview({schoolId}); setDraftPreview(result); }, false)}>Preview authorized draft</button>}
+        {!view.canEdit && view.draft && <div aria-label="Saved draft content"><p>Read-only saved draft, version {version}. Your grants do not allow content editing.</p>{content.fields.map(f => <p key={f.fieldId}>{editorialFieldLabel(f.fieldId)}: {f.value.kind === "text" ? f.value.value : f.value.kind === "asset_ref" ? f.value.assetId : "Typed value"}</p>)}</div>}
+        {view.canPreview && <button className={button} disabled={busy} onClick={() => run(async () => { const result = await preview({schoolId}); setDraftPreview(result); }, false)}>Preview saved draft</button>}
         {(view.canPublish || view.canPreview) && <button className={button} disabled={busy} onClick={() => run(async () => { const result = await validate({schoolId}); setValidation(result.valid); }, false)}>Check publication gates</button>}
         {validation !== null && <p role="status">{validation ? "Evidence check passed for this draft at check time. Publish rechecks it." : "Blocked. Check identity reviewer, image rights, child applicability/consent, expiry and publisher independence."}</p>}
         {view.canPublish && needsSensitive && !view.canPublishSensitive && <p role="alert">This draft needs a separate site.publish.sensitive grant. Standard publication alone cannot publish these facts or images.</p>}
@@ -113,9 +169,9 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
       {(view.canPreview || draftPreview) && <WorkspacePanel compact title="Private preview">
         <div className="space-y-2 border-t border-ui-border p-3.5 text-sm">
           {draftPreview ? <div className="space-y-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3">
-            <h3 className="font-extrabold">{draftPreview.watermark}</h3>
+            <StatusBadge tone="neutral" label="Private draft · Not published" />
             <p className="text-ui-fg-muted">Only authorized staff can see this preview. It has no public link.</p>
-            {draftPreview.fields.map(f => <p key={f.fieldId}>{f.fieldId}: {f.value.kind === "text" ? f.value.value : f.value.kind === "asset_placeholder" ? f.value.message : "Private value"}</p>)}
+            {draftPreview.fields.map(f => <p key={f.fieldId}>{editorialFieldLabel(f.fieldId)}: {f.value.kind === "text" ? f.value.value : f.value.kind === "asset_placeholder" ? f.value.message : "Private value"}</p>)}
           </div> : <p className="text-ui-fg-muted">Open a preview to see the last saved draft. Unsaved changes won’t appear.</p>}
         </div>
       </WorkspacePanel>}
@@ -138,8 +194,8 @@ function SiteEditor({ schoolId }: { schoolId: Id<"schools"> }) {
         </>}
         {view.assets.map(a => <div key={a.id} className="border border-ui-border p-2"><p>{a.fileName}, {a.kind}, {a.status}, rights {a.rightsStatus}, children {a.childApplicability}{a.rightsExpiresAt ? `, rights expire ${new Date(a.rightsExpiresAt).toLocaleDateString()}` : ""}</p><p>Checksum for reviewer: {a.checksum}</p>{view.canReview && (["asset_rights","asset_child_applicability","asset_child_consent"] as const).map(kind => <button className={button} key={kind} onClick={() => { setReview(null); setAssetCandidate({kind,assetId:a.id,expectedChecksum:a.checksum,classification:undefined}); setConfirmed(false); }}>{kind.replaceAll("_"," ")}</button>)}</div>)}
       </div></WorkspacePanel>}
-      {view.canReview && <WorkspacePanel compact title="Independent fact review"><div className="space-y-2 border-t border-ui-border p-3.5 text-sm"><p>The reviewer must hold a separate school-wide privacy.approve grant. Do not self-approve a fact you will publish.</p>{manifest.fields.filter(f => f.evidence).map(f => <button className={button} key={f.fieldId} disabled={busy} onClick={() => run(async () => { const result = await candidate({schoolId,fieldId:f.fieldId}); setReview(result); setAssetCandidate(null); setConfirmed(false); }, false)}>Review {f.fieldId}</button>)}
-        {(review || assetCandidate) && <div className="border border-ui-border p-3 space-y-2"><h3 className="font-semibold">Approval candidate</h3>{review ? <p>{review.fieldId}: {review.value.kind === "text" ? review.value.value : "Typed value"}. Class {review.evidenceClass}. SHA-256 digest {review.digest}</p> : <><p>{assetCandidate?.kind}, asset {assetCandidate?.assetId}, server storage checksum {assetCandidate?.expectedChecksum}</p>{assetCandidate?.kind === "asset_child_applicability" && <label>Child classification<select className={input} value={assetCandidate.classification ?? ""} onChange={e => { setConfirmed(false); setAssetCandidate({...assetCandidate,classification:e.target.value as "no_children" | "contains_children"}); }}><option value="" disabled>Select after reviewing the image</option><option value="no_children">No children</option><option value="contains_children">Contains children, consent required</option></select></label>}</>}
+      {view.canReview && <WorkspacePanel compact title="Independent fact review"><div className="space-y-2 border-t border-ui-border p-3.5 text-sm"><p>The reviewer must hold a separate school-wide privacy.approve grant. Do not self-approve a fact you will publish.</p>{manifest.fields.filter(f => f.evidence).map(f => <button className={button} key={f.fieldId} disabled={busy} onClick={() => run(async () => { const result = await candidate({schoolId,fieldId:f.fieldId}); setReview(result); setAssetCandidate(null); setConfirmed(false); }, false)}>Review {editorialFieldLabel(f.fieldId).toLowerCase()}</button>)}
+        {(review || assetCandidate) && <div className="border border-ui-border p-3 space-y-2"><h3 className="font-semibold">Approval candidate</h3>{review ? <p>{editorialFieldLabel(review.fieldId)}: {review.value.kind === "text" ? review.value.value : "Typed value"}. Class {review.evidenceClass}. SHA-256 digest {review.digest}</p> : <><p>{assetCandidate?.kind}, asset {assetCandidate?.assetId}, server storage checksum {assetCandidate?.expectedChecksum}</p>{assetCandidate?.kind === "asset_child_applicability" && <label>Child classification<select className={input} value={assetCandidate.classification ?? ""} onChange={e => { setConfirmed(false); setAssetCandidate({...assetCandidate,classification:e.target.value as "no_children" | "contains_children"}); }}><option value="" disabled>Select after reviewing the image</option><option value="no_children">No children</option><option value="contains_children">Contains children, consent required</option></select></label>}</>}
           <label className="block">Independent source reference<input className={input} value={reference} maxLength={500} onChange={e => { setReference(e.target.value); setConfirmed(false); }} /></label><label className="block">Authorization source<select className={input} value={sourceKind} onChange={e => { setSourceKind(e.target.value as typeof sourceKind); setConfirmed(false); }}><option value="">Select the actual source</option><option value="owner_attestation">Owner attestation</option><option value="document_review">Reviewed documentation</option></select></label>
           <label className="block">Approval lifetime<select className={input} value={lifetime} onChange={e => { setLifetime(e.target.value as typeof lifetime); setConfirmed(false); }}><option value="dated">Dated authorization</option><option value="until_revoked">Until revoked</option></select></label>
           {lifetime === "dated" ? <label className="block">Approval expires on<input className={input} type="date" value={expiry} onChange={e => { setExpiry(e.target.value); setConfirmed(false); }} /></label> : <p>Use only when the source has no end date. Revocation and exact-value review still apply.</p>}

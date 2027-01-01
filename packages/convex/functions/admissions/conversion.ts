@@ -216,6 +216,9 @@ export const processAcceptedConversionTransaction = internalMutation({
     const contact = objectValue(contactUnknown, "Primary contact");
     const firstName = requiredString(profile, "firstName", "First name");
     const lastName = requiredString(profile, "lastName", "Last name");
+    const emergencyContactName = optionalString(profile, "emergencyContactName");
+    const emergencyContactPhone = optionalString(profile, "emergencyContactPhone");
+    if (Boolean(emergencyContactName) !== Boolean(emergencyContactPhone)) throw new ConvexError("CONVERSION_SNAPSHOT_INVALID");
     const dateOfBirth = profile.dateOfBirth;
     if (typeof dateOfBirth !== "number" || !Number.isSafeInteger(dateOfBirth) || dateOfBirth <= 0) throw new ConvexError("Date of birth is missing from the accepted snapshot");
     const guardianUser = await resolveGuardianUser(ctx, guardian, conversion.schoolId, snapshot.signerName, contact);
@@ -253,7 +256,9 @@ export const processAcceptedConversionTransaction = internalMutation({
       photo = { storageId: document.storageId, fileName: document.fileName, contentType: document.mimeType, sourceApplicationId: application._id, sourceDocumentId: document._id };
     }
     const enrollment = await createCanonicalStudentEnrollmentHelper(ctx, { schoolId: conversion.schoolId, classId: selectedClass._id, name: [firstName, optionalString(profile, "middleName"), lastName].filter(Boolean).join(" "), firstName, middleName: optionalString(profile, "middleName"), lastName, admissionNumber: conversion.requestedAdmissionNumber ?? "", ...(optionalString(profile, "gender") ? { gender: optionalString(profile, "gender") } : {}), dateOfBirth, address: optionalString(profile, "address"), sourceApplicationId: application._id, ...(photo ? { photo } : {}), overrideReason: conversion.overrideReason, overrideConfirmed: conversion.overrideConfirmed, overrideCounterDecision: conversion.overrideCounterDecision, advanceCounterTo: conversion.advanceCounterTo, numberingVersion: conversion.numberingVersion, numberingFormatVersion: conversion.numberingFormatVersion, numberingCounterKey: conversion.numberingCounterKey, numberingCounterVersion: conversion.numberingCounterVersion, numberingSessionId: conversion.numberingSessionId, numberingResetPeriod: conversion.numberingResetPeriod, ...(conversion.requestedByUserId ? { requestedByUserId: conversion.requestedByUserId } : {}) });
-    await ctx.db.patch(enrollment.studentId, { familyId: family._id, emergencyContactMode: "primary",
+    await ctx.db.patch(enrollment.studentId, { familyId: family._id,
+      emergencyContactMode: emergencyContactName && emergencyContactPhone ? "override" : "primary",
+      ...(emergencyContactName && emergencyContactPhone ? { guardianName: emergencyContactName, guardianPhone: emergencyContactPhone } : {}),
       addressMode: conversion.familyResolutionKind === "create" || !optionalString(profile, "address") ? "residential" : "different", updatedAt: now });
     await ctx.db.patch(conversion._id, { state: "succeeded", admissionNumber: enrollment.admissionNumber, familyId: family._id, familyMemberId: familyMember._id, guardianUserId: guardianUser._id, studentUserId: enrollment.studentUserId, studentId: enrollment.studentId, completedAt: now, leaseExpiresAt: undefined, errorCode: undefined, updatedAt: now });
     await ctx.db.insert("admissionsConversionAttempts", { schoolId: conversion.schoolId, conversionId: conversion._id, attemptNumber, workerKey: conversion.idempotencyKey, outcome: "succeeded", startedAt, finishedAt: now, createdAt: now });

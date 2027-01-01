@@ -1,6 +1,6 @@
 "use client";
 
-import { listReportCardPdfTemplates, type ReportCardTemplateId } from "@school/shared";
+import { listReportCardPdfTemplates, type ReportCardTemplateId } from "@school/shared/report-card-pdf";
 
 interface SchoolReportTemplatePickerProps {
   value: ReportCardTemplateId;

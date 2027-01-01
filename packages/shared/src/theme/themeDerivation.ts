@@ -123,6 +123,16 @@ export function calculateContrastRatio(color1: string, color2: string): number {
 export const isWcagAABody = (contrastRatio: number) => contrastRatio >= 4.5;
 export const isWcagAALarge = (contrastRatio: number) => contrastRatio >= 3;
 
+/** Grade badges keep the exact policy colour; choose the higher-contrast ink. */
+export function gradeBadgeColors(color: string | undefined) {
+  const background = normalizeThemeColor(color);
+  if (!background) return undefined;
+  const black = "#000000";
+  const white = "#ffffff";
+  const foreground = calculateContrastRatio(background, black) >= calculateContrastRatio(background, white) ? black : white;
+  return { background, foreground };
+}
+
 export function getContrastSafeText(background: string): string {
   const whiteContrast = calculateContrastRatio(background, CONTRAST_LIGHT_TEXT);
   const darkContrast = calculateContrastRatio(background, CONTRAST_DARK_TEXT);

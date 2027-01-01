@@ -5,7 +5,7 @@ import { guardianBillingCategory } from "../schema/v2BillingEmail";
 import { recordAuditEventHelper } from "./academic/audit";
 import { normalizeDeliverableEmail } from "./academic/emailSender";
 import { getPortalStudentAccess, resolvePortalMemberships } from "./academic/portalIdentity";
-import { billingNoticeDeliveryEnabled } from "./billingNoticeEligibility";
+import { guardianBillingEmailEnabled, isBillingNoticeDeliveryEnabled } from "./billingNoticeEligibility";
 
 const kinds = ["new_bill", "fee_reminder", "school_contributions"] as const;
 
@@ -38,7 +38,7 @@ type ChoiceScope = NonNullable<Awaited<ReturnType<typeof readChoices>>>;
 
 async function reviewedChoice(scope: ChoiceScope, schoolId: Id<"schools">, category: Infer<typeof guardianBillingCategory>) {
   const choice = scope.row?.choices[category];
-  const enabled = Boolean(scope.address && choice?.enabled && choice.address === scope.address);
+  const enabled = guardianBillingEmailEnabled(category, choice, scope.address);
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
     schoolId, scope.guardianId, scope.personId, scope.membershipId, scope.address, category, choice?.revision ?? 0,
   ])));
@@ -66,7 +66,7 @@ export const getOwnBillingEmailChoices = query({
   args: { schoolId: v.id("schools") },
   handler: async (ctx, { schoolId }) => {
     const scope = await readChoices(ctx, schoolId);
-    return scope ? { canSave: Boolean(scope.address), deliveryEnabled: billingNoticeDeliveryEnabled,
+    return scope ? { canSave: Boolean(scope.address), deliveryEnabled: await isBillingNoticeDeliveryEnabled(ctx, schoolId),
       choices: await Promise.all(kinds.map(kind => reviewedChoice(scope, schoolId, kind))) } : null;
   },
 });
@@ -93,8 +93,9 @@ export const setOwnBillingEmailChoice = mutation({
     if (review.reviewedVersion !== reviewedVersion) throw new ConvexError("Your email preference or address changed. Review it again before saving.");
     const revision = (scope.row?.choices[category]?.revision ?? 0) + 1;
     const choices = { ...scope.row?.choices, [category]: { enabled, address: scope.address, revision } };
-    if (scope.row) await ctx.db.patch("guardianBillingEmailChoices", scope.row._id, { choices });
-    else await ctx.db.insert("guardianBillingEmailChoices", { schoolId, guardianId: scope.guardianId, choices });
+    const update = { choices, updatedAt: Date.now(), updatedByUserId: scope.guardianId };
+    if (scope.row) await ctx.db.patch("guardianBillingEmailChoices", scope.row._id, update);
+    else await ctx.db.insert("guardianBillingEmailChoices", { schoolId, guardianId: scope.guardianId, ...update });
     const { guardianId, personId, membershipId } = scope;
     await ctx.db.insert("guardianBillingEmailChoiceReceipts", { schoolId, guardianId, personId, idempotencyKey, category, enabled, reviewedVersion, revision });
     await recordAuditEventHelper(ctx, { schoolId, actorKind: "user", actorPersonId: personId,

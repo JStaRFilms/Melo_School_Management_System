@@ -10,6 +10,7 @@ export function feePlanValidation(draft: FeePlanDraft): string | null {
   if (!draft.lineItems.length || draft.lineItems.some(item => !item.label.trim() || !item.amount.trim() || !Number.isFinite(Number(item.amount)) || Number(item.amount) <= 0)) {
     return "Every fee item needs a name and a finite amount greater than zero";
   }
+  if (draft.allowPartialPayments === undefined) return "Choose how families can pay online.";
   const minimum = draft.firstPaymentMinimum.trim();
   if (draft.allowPartialPayments && minimum && (!/^\d+(?:\.\d{1,2})?$/.test(minimum) ||
       !Number.isSafeInteger(Math.round(Number(minimum) * 100)) || Number(minimum) <= 0)) {

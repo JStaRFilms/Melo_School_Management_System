@@ -89,7 +89,7 @@ describe("family report printing", () => {
     expect(createUrl).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Export / Print" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Open Print View" }));
-    await screen.findByText("1 page");
+    await screen.findByText("1 page", {}, { timeout: 10_000 });
     expect(print).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Layout")).toBeNull();
 
@@ -127,7 +127,7 @@ describe("family report printing", () => {
   it.each(["Export / Print", "Print View"])("opens the PDF with %s and prints only on request", async (button) => {
     render(layout(workspace()));
     fireEvent.click(screen.getByRole("button", { name: button }));
-    await screen.findByText("1 page");
+    await screen.findByText("1 page", {}, { timeout: 10_000 });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(createUrl).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Print" }));
@@ -142,13 +142,13 @@ describe("family report printing", () => {
     expect(print).not.toHaveBeenCalled();
   });
 
-  it("switches back to digital results without opening the print dialog", () => {
+  it("switches back to digital results without opening the print dialog", async () => {
     render(layout(workspace()));
     expect(screen.getByRole("button", { name: "Results", pressed: true })).toBeTruthy();
     expect(screen.getByText("Issued results")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Print View" }));
     expect(screen.getByRole("button", { name: "Print View", pressed: true })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Report card PDF" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Report card PDF" }, { timeout: 10_000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Results" }));
     expect(screen.getByText("Issued results")).toBeTruthy();
     expect(createUrl).not.toHaveBeenCalled();

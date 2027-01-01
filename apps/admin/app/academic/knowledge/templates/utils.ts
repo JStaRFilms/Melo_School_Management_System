@@ -1,4 +1,5 @@
 import type { SubjectRecord } from "@/types";
+import type { TemplateImportProposal } from "@school/convex/functions/academic/instructionTemplateImportContract";
 import type {
   InstructionTemplateDraft,
   InstructionTemplateListItem,
@@ -88,6 +89,48 @@ export function createInstructionTemplateDraft(template: InstructionTemplateList
         formatHint: section.formatHint ?? "",
       })),
   };
+}
+
+export function createInstructionTemplateDraftFromImport(
+  proposal: TemplateImportProposal,
+  subjects: Pick<SubjectRecord, "_id" | "name" | "code">[],
+  levelOptions: Array<{ value: string; label: string }>,
+) {
+  const { subject, level } = proposal.suggestedApplicability;
+  const warnings = [...proposal.warnings];
+  const match = (value: string | null, ...options: string[]) =>
+    value !== null && options.some((option) => normalizeText(option).toLowerCase() === normalizeText(value).toLowerCase());
+  const subjectMatches = subjects.filter((item) => match(subject, item.name, item.code));
+  const levelMatches = levelOptions.filter((item) => match(level, item.label, item.value));
+  const unmatched = (subject && subjectMatches.length !== 1) || (level && levelMatches.length !== 1);
+  const subjectId = unmatched ? null : subjectMatches[0]?._id ?? null;
+  const matchedLevel = unmatched ? "" : levelMatches[0]?.value ?? "";
+  const templateScope = subjectId ? (matchedLevel ? "subject_and_level" : "subject_only") : matchedLevel ? "level_only" : "school_default";
+  if (unmatched) warnings.push("The suggested subject or level didn’t match your school’s options. Check who should use this template.");
+  const draft: InstructionTemplateDraft = {
+    templateId: null,
+    title: proposal.suggestedTitle,
+    description: "",
+    outputType: proposal.outputType,
+    templateScope,
+    subjectId,
+    level: matchedLevel,
+    isSchoolDefault: templateScope === "school_default",
+    isActive: false,
+    sourcePresetId: null,
+    sourcePresetVersion: null,
+    objectiveMinimums: {
+      minimumObjectives: String(proposal.objectiveMinimums.minimumObjectives),
+      minimumSourceMaterials: String(proposal.objectiveMinimums.minimumSourceMaterials),
+      minimumSections: String(proposal.objectiveMinimums.minimumSections),
+    },
+    sections: proposal.sections.map((section) => ({
+      ...createInstructionTemplateSectionDraftFromExisting(section),
+      guidance: section.guidance ?? "",
+      formatHint: section.formatHint ?? "",
+    })),
+  };
+  return { draft, warnings, unmappedNotes: proposal.unmappedNotes };
 }
 
 export function createEmptyInstructionTemplateSectionDraft(): InstructionTemplateSectionDraft {

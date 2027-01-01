@@ -1,6 +1,6 @@
 import { WORKSPACE_ROUTE_REGISTRY } from "@school/shared";
 
-export type RecordKind = "student" | "staff" | "class";
+export type RecordKind = "student" | "staff";
 
 export function recordProfileHref(kind: RecordKind, params: Record<string, string>) {
   const path = WORKSPACE_ROUTE_REGISTRY.find(route => route.id === `${kind}-profile`)?.path;

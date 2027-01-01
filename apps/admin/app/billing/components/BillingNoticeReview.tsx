@@ -14,8 +14,9 @@ export type BillingNoticeScope = Extract<PreviewArgs["scope"], { kind: "invoice"
 const label = "grid gap-1 text-xs font-extrabold";
 const eligibility = { eligible: "Eligible", cleared: "Balance cleared", cancelled: "Cancelled", draft: "Draft" };
 
-export function BillingNoticeReview({ schoolId, branchName, source, onClose }: {
+export function BillingNoticeReview({ schoolId, branchName, source, onClose, canConfigure, onOpenSettings }: {
   schoolId: Id<"schools">; branchName: string; source?: BillingNoticeScope; onClose: () => void;
+  canConfigure?: boolean; onOpenSettings?: () => void;
 }) {
   const client = useConvex();
   const queue = useMutation(notices.queueBillingNotice);
@@ -101,14 +102,19 @@ export function BillingNoticeReview({ schoolId, branchName, source, onClose }: {
           </ul></details>
         </WorkspaceDetail>
         <WorkspaceDetail title="Who can receive this email" rows={[
-          ["Linked guardians", review.quote.guardianCount], ["Unique email addresses", review.quote.recipientCount],
+          ["Eligible guardians", review.quote.guardianCount], ["Unique email addresses", review.quote.recipientCount],
+          ...(review.quote.optedOutGuardianCount > 0 ? [["Guardians who turned off these emails", review.quote.optedOutGuardianCount] as [string, number]] : []),
           ["Students without an eligible email address", review.quote.skippedStudentCount],
           ["Shared sending limit left today (UTC)", review.quote.remainingDailyQuota],
         ]} />
         <WorkspaceDetail title="Email preview" rows={[["From", review.quote.senderName], ["Subject", review.quote.subject]]}>
           <p className="text-sm">{review.quote.body}</p><p className="text-xs text-ui-fg-muted">View Billing opens Family Portal after sign-in. The email contains no student names, invoice numbers, amounts or bank details.</p>
         </WorkspaceDetail>
-        {!review.quote.deliveryEnabled ? <p role="status" className="text-sm">Billing emails are not available to send yet.</p>
+        {!review.quote.deliveryEnabled ? <p role="status" className="text-sm">{review.quote.paused
+          ? "Sending billing emails is paused. Try again later."
+          : <>Billing emails are turned off for this school. {canConfigure
+            ? <>Enable them in <Link href="/billing#settings" onClick={onOpenSettings} className="font-semibold text-ui-accent-fg underline">Billing Settings</Link> to send notices.</>
+            : "Ask someone who manages Billing Settings to turn them on."}</>}</p>
           : !review.quote.emailConfigured ? <p role="status" className="text-sm">The school’s email sender is unavailable.</p>
           : !review.quote.recipientCount ? <p role="status" className="text-sm">No eligible email addresses in this review.</p>
           : <p className="text-xs text-ui-fg-muted">Invoices and guardian links are checked again before sending. Other emails may use the remaining quota first.</p>}

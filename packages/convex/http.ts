@@ -11,6 +11,7 @@ import {
 } from "./functions/admissions/uploadHttp";
 import { streamAdmissionsDocument } from "./functions/admissions/accessHttp";
 import { handleAgentCoverHttp } from "./functions/agentCoverHttp";
+import { handleAgentMcpHttp } from "./functions/agentMcpHttp";
 import { uploadWebsiteAsset, streamWebsiteAsset } from "./functions/sites/assets";
 
 const http = httpRouter();
@@ -52,5 +53,7 @@ http.route({ path: "/sites/asset-upload", method: "POST", handler: uploadWebsite
 http.route({ path: "/sites/asset-bytes", method: "POST", handler: streamWebsiteAsset });
 
 http.route({ path: "/api/v2/agent/class-cover", method: "POST", handler: handleAgentCoverHttp });
+for (const method of ["POST", "GET", "DELETE"] as const)
+  http.route({ path: "/api/v2/mcp", method, handler: handleAgentMcpHttp });
 
 export default http;

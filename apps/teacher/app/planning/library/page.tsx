@@ -1,30 +1,25 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState, useEffect, useRef } from "react";
+import { useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { appToast } from "@school/shared/toast";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/lib/AuthProvider";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { 
-  Plus, 
-  Sparkles, 
-  Shield,
-  BookOpenText, 
-  CheckCircle2, 
-  Filter,
-  Loader2,
-  Search
-} from "lucide-react";
+import { Plus, CheckCircle2, Filter, Loader2, Search } from "lucide-react";
 import {
   parseTeacherLessonPlanSourceIds,
   getUserFacingErrorMessage,
   applyPlanningSourceIdsToReturnTo,
   hasEffectiveCapability,
+  useDebouncedValue,
+} from "@school/shared";
+import {
   resolveKnowledgeMaterialUploadEndpoint,
   type KnowledgeMaterialUploadInput,
   type KnowledgeMaterialUploadReadiness,
-} from "@school/shared";
+} from "@school/shared/components/KnowledgeMaterialUploadForm";
 
 // Feature Imports
 import { 
@@ -39,12 +34,8 @@ import {
 import { uploadIntentSuccessMessage } from "../../../features/planning-library/constants";
 import { MaterialCard } from "../../../features/planning-library/components/MaterialCard";
 import { LibrarySidebar } from "../../../features/planning-library/components/LibrarySidebar";
-import { MaterialEditSheet } from "../../../features/planning-library/components/MaterialEditSheet";
+import { MaterialEditForm } from "../../../features/planning-library/components/MaterialEditForm";
 import { MaterialPreviewInspector } from "../../../features/planning-library/components/MaterialPreviewInspector";
-
-// UI Components
-import { TeacherSheet } from "@/lib/components/ui/TeacherSheet";
-import { StatGroup } from "@/lib/components/ui/StatGroup";
 
 export default function TeacherLibraryPage() {
   const { session, workspaceAccess } = useAuth();
@@ -58,28 +49,48 @@ export default function TeacherLibraryPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [levelFilter, setLevelFilter] = useState("all");
-  const [visibility] = useState<any>("all");
-  const [processingStatus] = useState<any>("all");
+  const visibility = "all";
+  const processingStatus = "all";
 
   // Selection & UI State
-  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [isMobileUploadOpen, setIsMobileUploadOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
-  const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
-  const returnToPreviewOnEditCloseRef = useRef(false);
-  
-  const [isMobile, setIsMobile] = useState(false);
+  const [materialView, setMaterialView] = useState<"preview" | "mobile-edit" | "desktop-edit" | null>(null);
+  const previousView = useRef(materialView);
+  const materialTrigger = useRef<HTMLElement | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (materialView === "preview" && previousView.current === "mobile-edit") {
+      editButton.current?.focus();
+    }
+    previousView.current = materialView;
+  }, [materialView]);
+
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 1024);
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
+    if (materialView !== null || !materialTrigger.current) return;
+    const trigger = materialTrigger.current;
+    (trigger.isConnected ? trigger : searchInput.current)?.focus({ preventScroll: true });
+    materialTrigger.current = null;
+  }, [materialView]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(min-width: 1024px)");
+    setIsDesktop(media.matches);
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    if (typeof media.addEventListener === "function") {
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    }
   }, []);
 
-  const deferredSearch = useDeferredValue(searchQuery);
+  const debouncedSearch = useDebouncedValue(searchQuery, 250);
   const sourceIdsParam = searchParams.get("sourceIds");
   const returnTo = searchParams.get("returnTo");
   const safeReturnTo = returnTo && returnTo.startsWith("/planning/") ? returnTo : null;
@@ -94,11 +105,11 @@ export default function TeacherLibraryPage() {
   // Queries
   const queryArgs = useMemo(() => ({
     ...(schoolId ? { schoolId } : {}),
-    searchQuery: deferredSearch.trim() || undefined,
+    searchQuery: debouncedSearch.trim() || undefined,
     visibility,
     processingStatus,
     limit: 100,
-  }), [schoolId, deferredSearch, visibility, processingStatus]);
+  }), [schoolId, debouncedSearch, visibility, processingStatus]);
 
   const materialsData = useQuery(
     "functions/academic/lessonKnowledgeTeacher:listTeacherKnowledgeLibraryMaterials" as never,
@@ -133,14 +144,17 @@ export default function TeacherLibraryPage() {
     topicQueryArgs as never
   ) as TeacherKnowledgeTopic[] | undefined;
 
+  const isUploadSurfaceOpen = isMobileUploadOpen || (isDesktop && previewMaterialId === null);
   const [readinessObservedAt, setReadinessObservedAt] = useState(() => Date.now());
   useEffect(() => {
+    if (!schoolId || !isUploadSurfaceOpen) return;
+    setReadinessObservedAt(Date.now());
     const interval = window.setInterval(() => setReadinessObservedAt(Date.now()), 60_000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [isUploadSurfaceOpen, schoolId]);
   const uploadReadinessData = useQuery(
     "functions/academic/knowledgeUploadReadiness:getKnowledgeMaterialUploadReadiness" as never,
-    schoolId ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
+    schoolId && isUploadSurfaceOpen ? ({ schoolId, now: readinessObservedAt } as never) : ("skip" as never),
   ) as { fingerprintVersion?: 0 | 1 } & Omit<KnowledgeMaterialUploadReadiness, "isLoading" | "storageStatus" | "availableBytes" | "allocatedBytes" | "maxFileSizeBytes" | "maxPagesPerOperation"> & {
     storage: {
       status: KnowledgeMaterialUploadReadiness["storageStatus"];
@@ -168,12 +182,6 @@ export default function TeacherLibraryPage() {
     () => materials.find((material) => material._id === previewMaterialId) ?? null,
     [materials, previewMaterialId]
   );
-
-  // Persistence for smooth exit animations
-  const [activeMaterial, setActiveMaterial] = useState<TeacherLibraryMaterial | null>(null);
-  useEffect(() => {
-    if (previewMaterial) setActiveMaterial(previewMaterial);
-  }, [previewMaterial]);
 
   const sourceProofArgs = useMemo(
     () =>
@@ -237,10 +245,10 @@ export default function TeacherLibraryPage() {
 
   const returnLabel = useMemo(() => {
     if (!safeReturnTo) return "Return";
-    if (safeReturnTo.includes("/lesson-plans")) return "Return to Note";
-    if (safeReturnTo.includes("/question-bank")) return "Return to Bank";
-    if (safeReturnTo.includes("/videos")) return "Return to Videos";
-    return "Return to Workspace";
+    if (safeReturnTo.includes("/lesson-plans")) return "Return to lesson plan";
+    if (safeReturnTo.includes("/question-bank")) return "Return to question bank";
+    if (safeReturnTo.includes("/videos")) return "Return to videos";
+    return "Return to workspace";
   }, [safeReturnTo]);
 
   const levelOptions = useMemo(() => {
@@ -256,26 +264,17 @@ export default function TeacherLibraryPage() {
     return options;
   }, [assignableClasses]);
 
-  // Smart Focus: Auto-scroll to selected card on mobile
-  useEffect(() => {
-    if (previewMaterialId && isMobile) {
-      const timerId = window.setTimeout(() => {
-        const element = document.getElementById(`material-${previewMaterialId}`);
-        if (element) {
-          const yOffset = -120;
-          const y = element.getBoundingClientRect().top + window.scrollY + yOffset;
-          window.scrollTo({ top: y, behavior: "smooth" });
-        }
-      }, 100);
-      return () => window.clearTimeout(timerId);
-    }
-  }, [previewMaterialId, isMobile]);
-
-  // Handlers
-  const handleOpenPreview = (id: string) => {
+  const handleOpenPreview = (id: string, trigger: HTMLElement) => {
     setPreviewMaterialId(id);
-    if (isMobile) setIsMobilePreviewOpen(true);
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      materialTrigger.current = trigger;
+      setMaterialView("preview");
+    }
   };
+
+  function closeMaterialDialog() {
+    setMaterialView(null);
+  }
 
   const handleToggleSelection = (id: string) => {
     const nextIds = selectedSourceIdSet.has(id)
@@ -367,10 +366,12 @@ export default function TeacherLibraryPage() {
         topicLabel: draft.topicLabel,
         topicId: draft.topicId || undefined,
       } as never);
-      setEditingMaterialId(null);
+      if (materialView === "mobile-edit") setMaterialView("preview");
+      else closeMaterialDialog();
       appToast.success("Changes saved.");
+      return null;
     } catch (err) {
-      appToast.error("Save failed", { description: getUserFacingErrorMessage(err, "Save failed.") });
+      return getUserFacingErrorMessage(err, "Changes could not be saved. Try again.");
     } finally {
       setIsSaving(false);
     }
@@ -391,8 +392,8 @@ export default function TeacherLibraryPage() {
 
   if (!activeMaterialsData && materialsData === undefined) {
     return (
-      <div className="flex h-screen items-center justify-center bg-surface-200">
-        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+      <div role="status" aria-label="Loading planning library" className="flex h-screen items-center justify-center bg-ui-bg">
+        <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-ui-fg-muted" />
       </div>
     );
   }
@@ -416,146 +417,129 @@ export default function TeacherLibraryPage() {
   };
 
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200 relative overflow-x-hidden">
-      <MaterialEditSheet
-        isOpen={Boolean(editingMaterialId)}
-        onClose={() => {
-          setEditingMaterialId(null);
-          if (returnToPreviewOnEditCloseRef.current) {
-            returnToPreviewOnEditCloseRef.current = false;
-            // Small delay to let the edit sheet begin its exit before re-opening preview
-            setTimeout(() => setIsMobilePreviewOpen(true), 50);
-          }
-        }}
-        material={materials.find(m => m._id === editingMaterialId) ?? null}
-        onSave={handleSaveDraft}
-        onPublish={async (id) => { await publishMaterial({ ...(schoolId ? { schoolId } : {}), materialId: id as never } as never); }}
-        onArchive={handleArchive}
-        isSaving={isSaving}
-        topicCandidates={topicCandidates}
-        levelOptions={levelOptions}
-      />
-
-      {/* Mobile Selection/Preview Sheet */}
-      <TeacherSheet
-        isOpen={isMobilePreviewOpen}
-        onClose={() => setIsMobilePreviewOpen(false)}
-        title="Material Insight"
-        description="Preview source content and actions."
-      >
-        {activeMaterial && (
-          <MaterialPreviewInspector
-            material={activeMaterial}
-            sourceProof={sourceProof}
-            isSourceProofLoading={isSourceProofLoading}
-            isSelectedAsSource={selectedSourceIdSet.has(activeMaterial._id)}
-            onToggleSelection={() => handleToggleSelection(activeMaterial._id)}
-            onEdit={() => {
-              returnToPreviewOnEditCloseRef.current = true;
-              setEditingMaterialId(activeMaterial._id);
-              setIsMobilePreviewOpen(false);
-            }}
-            onClose={() => setIsMobilePreviewOpen(false)}
-            onRetry={async () => { await handleRetryMaterial(activeMaterial); }}
-            variant="sheet"
-            className="-mx-6 -mb-6 h-[calc(100vh-7rem)]"
-          />
-        )}
-      </TeacherSheet>
-
-      {/* Mobile Configuration Sheets */}
-      <TeacherSheet 
-        isOpen={isMobileFiltersOpen} 
-        onClose={() => setIsMobileFiltersOpen(false)}
-        title="Filter Library"
-      >
-        <LibrarySidebar {...sidebarProps} view="filters" />
-      </TeacherSheet>
-
-      <TeacherSheet 
-        isOpen={isMobileUploadOpen} 
-        onClose={() => setIsMobileUploadOpen(false)}
-        title="Upload Material"
-      >
-        <LibrarySidebar {...sidebarProps} view="upload" />
-      </TeacherSheet>
-
-      <div className="flex-1 flex flex-col lg:flex-row-reverse lg:overflow-hidden min-h-0">
-        {/* Sticky Desktop Workbench Sidebar */}
-        <aside className="hidden lg:block w-[420px] h-full overflow-y-auto border-l border-slate-200/60 bg-white/40 backdrop-blur-xl custom-scrollbar shrink-0">
-          {previewMaterial ? (
+    <div className="relative flex flex-col overflow-x-hidden bg-ui-bg lg:h-full lg:min-h-0 lg:overflow-hidden">
+      {materialView && (
+        <WorkspaceDialog
+          title={materialView === "preview" ? "Preview material" : "Edit material"}
+          description={previewMaterial?.title}
+          scrollBody={materialView !== "desktop-edit"}
+          closeDisabled={isSaving}
+          onClose={closeMaterialDialog}
+        >
+          {!previewMaterial ? (
+            <p role="status" className="text-sm text-ui-fg-muted">This material is no longer in the library view.</p>
+          ) : materialView === "preview" ? (
             <MaterialPreviewInspector
               material={previewMaterial}
               sourceProof={sourceProof}
               isSourceProofLoading={isSourceProofLoading}
               isSelectedAsSource={selectedSourceIdSet.has(previewMaterial._id)}
               onToggleSelection={() => handleToggleSelection(previewMaterial._id)}
-              onEdit={() => setEditingMaterialId(previewMaterial._id)}
-              onClose={() => setPreviewMaterialId(null)}
-              onRetry={async () => { await handleRetryMaterial(previewMaterial); }}
+              onEdit={() => setMaterialView("mobile-edit")}
+              editButtonRef={editButton}
+              onRetry={() => void handleRetryMaterial(previewMaterial)}
+              variant="sheet"
             />
           ) : (
-            <LibrarySidebar {...sidebarProps} />
+            <MaterialEditForm
+              key={previewMaterial._id}
+              material={previewMaterial}
+              onSave={handleSaveDraft}
+              onPublish={async (id) => { await publishMaterial({ ...(schoolId ? { schoolId } : {}), materialId: id as never } as never); }}
+              onArchive={handleArchive}
+              isSaving={isSaving}
+              topicCandidates={topicCandidates}
+              levelOptions={levelOptions}
+              onBack={materialView === "mobile-edit" ? () => setMaterialView("preview") : undefined}
+              onCancel={closeMaterialDialog}
+            />
           )}
+        </WorkspaceDialog>
+      )}
+
+      {/* Mobile Configuration Sheets */}
+      {isMobileFiltersOpen && (
+        <WorkspaceDialog title="Filter materials" onClose={() => setIsMobileFiltersOpen(false)}>
+          <LibrarySidebar {...sidebarProps} view="filters" />
+        </WorkspaceDialog>
+      )}
+
+      {isMobileUploadOpen && (
+        <WorkspaceDialog title="Add material" closeDisabled={isUploading} onClose={() => setIsMobileUploadOpen(false)}>
+          <LibrarySidebar {...sidebarProps} view="upload" />
+        </WorkspaceDialog>
+      )}
+
+      <div className="flex-1 flex flex-col lg:flex-row-reverse lg:overflow-hidden min-h-0">
+        {/* Sticky Desktop Workbench Sidebar */}
+        <aside className="custom-scrollbar hidden h-full w-[420px] shrink-0 overflow-y-auto border-l border-ui-border bg-ui-bg lg:block">
+          {isDesktop ? (
+            previewMaterial ? (
+              <MaterialPreviewInspector
+                material={previewMaterial}
+                sourceProof={sourceProof}
+                isSourceProofLoading={isSourceProofLoading}
+                isSelectedAsSource={selectedSourceIdSet.has(previewMaterial._id)}
+                onToggleSelection={() => handleToggleSelection(previewMaterial._id)}
+                onEdit={(trigger) => {
+                  materialTrigger.current = trigger;
+                  setMaterialView("desktop-edit");
+                }}
+                onClose={() => setPreviewMaterialId(null)}
+                onRetry={async () => { await handleRetryMaterial(previewMaterial); }}
+              />
+            ) : (
+              <LibrarySidebar {...sidebarProps} />
+            )
+          ) : null}
         </aside>
 
         {/* Main Resource Catalog */}
         <main className="flex-1 lg:h-full lg:overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-8 lg:p-10">
           <div className="max-w-[1200px] mx-auto space-y-8 lg:space-y-12">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-              <div className="space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-400">
-                  Academic Engine
-                </p>
-                <h1 className="font-display text-2xl lg:text-3xl font-black tracking-tighter text-slate-950 uppercase">
-                  Planning Library
-                </h1>
-                <p role="status" className="text-sm">Automatic text reading for scanned files is unavailable. Upload a text-based copy instead. Upload limits still apply, and you are not charged for text reading.</p>
-              </div>
-
-              <StatGroup
-                stats={[
-                  { label: "Private", value: summary.privateOwner, icon: <Shield className="h-4 w-4" /> },
-                  { label: "Staff Shared", value: summary.staffVisible, icon: <Sparkles className="h-4 w-4" /> },
-                  { label: "Selected", value: selectedSourceIds.length, icon: <CheckCircle2 className="h-4 w-4" /> },
-                ]}
-                className="lg:translate-y-1"
-              />
-            </div>
-
-
+            <header className="space-y-1">
+              <p className="text-xs font-semibold text-ui-fg-muted">Planning</p>
+              <h1 className="text-2xl font-bold tracking-tight text-ui-fg">Planning library</h1>
+              <p className="text-sm text-ui-fg-muted">Materials and drafts for your assigned classes.</p>
+              <p className="text-sm text-ui-fg-muted">
+                {summary.privateOwner} private · {summary.staffVisible} shared with staff
+                {selectedSourceIds.length > 0 && ` · ${selectedSourceIds.length} selected as sources`}
+              </p>
+              <p role="status" className="text-sm text-ui-fg-muted">Automatic text reading for scanned files is unavailable. Upload a text-based copy instead. Upload limits still apply, and you are not charged for text reading.</p>
+            </header>
 
             <div className="space-y-6 lg:space-y-8">
               {/* Toolbar */}
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-slate-200/60 pb-6">
-                 <div className="space-y-1.5 min-w-0">
-                   <h3 className="font-display text-lg lg:text-xl font-black tracking-tight text-slate-950 uppercase truncate">
-                     {searchQuery ? "Search Results" : "Live Library"}
-                   </h3>
-                   <div className="flex items-center gap-2">
-                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                     <p className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.1em]">
-                       {filteredMaterials.length} Documents Available
-                     </p>
-                   </div>
+              <div className="flex flex-col gap-4 border-b border-ui-border pb-6 sm:flex-row sm:items-end sm:justify-between">
+                 <div className="min-w-0 space-y-1">
+                   <h2 className="truncate text-lg font-bold text-ui-fg">
+                     {searchQuery ? "Search results" : "Materials"}
+                   </h2>
+                   <p className="text-sm text-ui-fg-muted">
+                     {filteredMaterials.length} {filteredMaterials.length === 1 ? "material" : "materials"}
+                   </p>
                  </div>
                  
-                 <div className="flex gap-2.5 sm:gap-3 w-full sm:w-auto">
+                 <div className="flex w-full gap-2.5 sm:w-auto sm:gap-3">
                     <div className="relative flex-1 sm:w-72">
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-300" />
+                      <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ui-fg-muted" />
                       <input
+                        ref={searchInput}
+                        type="search"
+                        aria-label="Filter catalogue"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Filter catalog..."
-                        className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5 placeholder:text-slate-300 shadow-sm"
+                        placeholder="Title, topic or subject"
+                        className={`${workspaceInputClass} pl-9`}
                       />
                     </div>
-                    {/* Mobile Filters Toggle */}
-                    <button 
+                    <button
+                      type="button"
                       onClick={() => setIsMobileFiltersOpen(true)}
-                      className="lg:hidden h-11 w-11 shrink-0 flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-950 shadow-sm"
+                      aria-label="Filter materials"
+                      className={`${workspaceControlClass} w-11 shrink-0 lg:hidden`}
                     >
-                      <Filter className="h-4 w-4" />
+                      <Filter aria-hidden="true" className="h-4 w-4" />
                     </button>
                  </div>
               </div>
@@ -570,19 +554,18 @@ export default function TeacherLibraryPage() {
                       isSelected={previewMaterialId === m._id}
                       isSelectedAsSource={selectedSourceIdSet.has(m._id)}
                       onSelect={() => handleToggleSelection(m._id)}
-                      onInspect={() => handleOpenPreview(m._id)}
+                      onInspect={(trigger) => handleOpenPreview(m._id, trigger)}
                       isSelectionMode={isSelectionMode}
                     />
                   ))}
                 </div>
               ) : (
-                <div className="py-32 flex flex-col items-center justify-center rounded-[2.5rem] border-2 border-dashed border-slate-200 bg-white/50 text-center">
-                  <div className="rounded-2xl bg-white p-5 text-slate-200 shadow-sm ring-1 ring-slate-950/5 mb-6">
-                    <Filter className="h-10 w-10" />
-                  </div>
-                  <h4 className="text-base font-black uppercase tracking-widest text-slate-950">Catalog Empty</h4>
-                  <p className="mt-2 text-xs font-medium text-slate-400 max-w-[280px]">
-                    Try adjusting your subject filters or upload a new source document.
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-ui-border bg-ui-surface px-4 py-16 text-center">
+                  <h3 className="text-sm font-bold text-ui-fg">
+                    {materials.length === 0 ? "No materials yet" : "No materials match these filters"}
+                  </h3>
+                  <p className="mt-1 max-w-[280px] text-sm text-ui-fg-muted">
+                    {materials.length === 0 ? "Add a material to start your library." : "Change the search or filters to see more materials."}
                   </p>
                 </div>
               )}
@@ -594,54 +577,37 @@ export default function TeacherLibraryPage() {
 
       {/* Floating Selection Command Bar */}
       {selectedSourceIds.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-2xl animate-in fade-in slide-in-from-bottom-6 duration-700 cubic-bezier(0.16, 1, 0.3, 1)">
-          <div className="bg-slate-950/95 backdrop-blur-2xl border border-white/10 rounded-2xl p-2.5 sm:p-3.5 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.6)]">
-            <div className="flex items-center justify-between gap-3 sm:gap-6">
-              <div className="flex items-center gap-2.5 sm:gap-3.5 pl-1">
-                <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-white/10 flex items-center justify-center shrink-0 ring-1 ring-white/5">
-                  <BookOpenText className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-400" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-white whitespace-nowrap">
-                      {selectedSourceIds.length} Selected
-                    </span>
-                    <span className="hidden md:block h-1 w-1 rounded-full bg-white/20" />
-                    <span className="hidden md:block text-[10px] font-bold text-emerald-400 uppercase tracking-widest">
-                      Ready
-                    </span>
-                  </div>
-                  <p className="hidden sm:block text-[10px] font-bold text-slate-500 uppercase tracking-tight mt-0.5">
-                    Context synced to workspace
-                  </p>
-                </div>
-              </div>
-              
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button 
+        <div className="fixed bottom-6 left-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-ui-border bg-ui-surface p-2.5 shadow-lg sm:p-3">
+            <p className="flex items-center gap-2 pl-1 text-sm font-bold text-ui-fg">
+              <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-status-success-fg" />
+              {selectedSourceIds.length} selected
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const params = new URLSearchParams(searchParams.toString());
+                  params.delete("sourceIds");
+                  router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname, { scroll: false });
+                }}
+                className={workspaceControlClass}
+              >
+                Clear
+              </button>
+              {safeReturnTo && (
+                <button
+                  type="button"
                   onClick={() => {
-                    const params = new URLSearchParams(searchParams.toString());
-                    params.delete("sourceIds");
-                    router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname, { scroll: false });
+                    const href = applyPlanningSourceIdsToReturnTo(safeReturnTo, selectedSourceIds);
+                    if (href) router.push(href);
                   }}
-                  className="h-9 sm:h-11 px-3 sm:px-4 rounded-xl hover:bg-white/5 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white transition-all"
+                  className={workspacePrimaryClass}
                 >
-                  Clear
+                  <span className="hidden min-[450px]:inline">{returnLabel}</span>
+                  <span className="min-[450px]:hidden">Return</span>
                 </button>
-                {safeReturnTo && (
-                  <button 
-                    onClick={() => {
-                      const href = applyPlanningSourceIdsToReturnTo(safeReturnTo!, selectedSourceIds);
-                      if (href) router.push(href);
-                    }}
-                    className="h-9 sm:h-11 px-4 sm:px-6 rounded-xl bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest hover:bg-emerald-400 transition-all shadow-xl shadow-emerald-500/20 flex items-center gap-2 whitespace-nowrap"
-                  >
-                    <span className="hidden min-[450px]:inline">{returnLabel}</span>
-                    <span className="min-[450px]:hidden">Return</span>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -651,10 +617,10 @@ export default function TeacherLibraryPage() {
       <button
         type="button"
         onClick={() => setIsMobileUploadOpen(true)}
-        aria-label="Open upload readiness"
-        className="fixed bottom-8 right-8 z-50 flex h-16 w-16 items-center justify-center rounded-full bg-slate-950 text-white shadow-2xl shadow-slate-950/40 lg:hidden"
+        aria-label="Add material"
+        className="fixed bottom-8 right-8 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-ui-accent text-ui-accent-contrast shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg lg:hidden"
       >
-        <Plus className="h-7 w-7" />
+        <Plus aria-hidden="true" className="h-6 w-6" />
       </button>
     </div>
   );

@@ -2,11 +2,16 @@
 
 import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { StatusBadge, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
+import { ScoreRecoveryBar, StatusBadge, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { useSaveAction } from "@school/shared/examSelection/client";
 import type { SaveBarProps } from "@school/shared/examSelection";
 
-type AdminSaveActionBarProps = SaveBarProps & { findStudent: ReactNode };
+type AdminSaveActionBarProps = SaveBarProps & {
+  findStudent: ReactNode;
+  recoveryMessage?: string;
+  clearedCount: number;
+  onRestore: () => void;
+};
 
 export function AdminSaveActionBar({
   hasUnsavedChanges,
@@ -17,7 +22,9 @@ export function AdminSaveActionBar({
   dirtyCount,
   isEditingLocked = false,
   findStudent,
-
+  recoveryMessage,
+  clearedCount,
+  onRestore,
 }: AdminSaveActionBarProps) {
   const { isSaving, handleSave } = useSaveAction({
     hasUnsavedChanges,
@@ -30,28 +37,25 @@ export function AdminSaveActionBar({
     },
   });
 
-  const isDisabled = isEditingLocked || !hasUnsavedChanges || isSaving;
+  const isDisabled = isEditingLocked || !hasUnsavedChanges || isSaving || Boolean(recoveryMessage);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0">
-        {hasUnsavedChanges ? (
-          <StatusBadge tone="warning" borderStyle="dashed" label={`Draft · ${dirtyCount} changed ${dirtyCount === 1 ? "row" : "rows"}`} />
-        ) : <StatusBadge label={isEditingLocked ? "Editing locked" : "No unsaved changes"} />}
-        <p className="mt-1 text-xs text-ui-fg-muted">
-          {hasValidationErrors ? `Check ${errorCount} ${errorCount === 1 ? "score" : "scores"} before saving.` : "Saving does not release report cards."}
-        </p>
-      </div>
-      <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
-        {findStudent}
-        {hasUnsavedChanges && (
-          <button type="button" onClick={onCancel} disabled={isSaving} className={workspaceControlClass}>Discard</button>
-        )}
-        <button type="button" onClick={handleSave} disabled={isDisabled} className={workspacePrimaryClass}>
+    <ScoreRecoveryBar
+      status={<div className="mb-1">{hasUnsavedChanges ? (
+        <StatusBadge tone="warning" borderStyle="dashed" label={`Draft · ${dirtyCount} changed ${dirtyCount === 1 ? "row" : "rows"}`} />
+      ) : <StatusBadge label={isEditingLocked ? "Editing locked" : "No unsaved changes"} />}</div>}
+      message={hasValidationErrors ? `Check ${errorCount} ${errorCount === 1 ? "score" : "scores"} before saving.` : "Saving scores does not release report cards."}
+      recovery={recoveryMessage ? { message: recoveryMessage, count: clearedCount, onRestore, disabled: isEditingLocked || isSaving } : undefined}
+      secondaryActions={<>{findStudent}{hasUnsavedChanges && (
+        <button type="button" onClick={onCancel} disabled={isSaving} className={workspaceControlClass}>Discard</button>
+      )}</>}
+    >
+      {(descriptionId) => (
+        <button type="button" onClick={handleSave} disabled={isDisabled} aria-describedby={descriptionId} className={workspacePrimaryClass}>
           {isSaving && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
-          {isSaving ? "Saving…" : isEditingLocked ? "Editing locked" : hasValidationErrors ? "Check scores" : "Save scores"}
+          {isSaving ? "Saving…" : isEditingLocked ? "Editing locked" : hasValidationErrors && !recoveryMessage ? "Check scores" : "Save scores"}
         </button>
-      </div>
-    </div>
+      )}
+    </ScoreRecoveryBar>
   );
 }

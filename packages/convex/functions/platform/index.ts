@@ -12,8 +12,9 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { getAuthenticatedPlatformAdmin } from "./auth";
 import { isEmailAddress } from "../foundation/normalize";
 import {
-  cleanupProvisionedSchoolAdminAuthUser,
+  getBetterAuthIssuer,
   provisionSchoolAdminAuthUser,
+  rollbackFailedSchoolAdminProvisioning,
 } from "./provisioningHelpers";
 import { createAuth } from "../../betterAuth";
 import { resolveStoredUserNameFields } from "../academic/studentNameCompat";
@@ -41,15 +42,9 @@ import {
 import { recordAuditEventHelper } from "../academic/audit";
 import { applySchoolAdminEmailUpdate } from "./schoolAdminEmailUpdate";
 import { recordStaffServiceEvent } from "../academic/staffServiceHistory";
-import { applyStandaloneGovernance, assertStandaloneSchool, schoolStartingAuthority } from "./schoolGovernance";
+import { applySchoolGovernance, assertStandaloneSchool, schoolStartingAuthority } from "./schoolGovernance";
 
 const MAX_ENROLLMENT_COUNT_RECALCULATION_ROWS = 10_000;
-
-function getBetterAuthIssuer(): string {
-  const issuer = process.env.CONVEX_SITE_URL?.trim();
-  if (!issuer) throw new ConvexError("Authentication issuer is not configured");
-  return issuer;
-}
 
 function getBetterAuthTokenIdentifier(authId: string): string {
   return `${getBetterAuthIssuer()}|${authId}`;
@@ -230,32 +225,32 @@ export const listSchools = query({
 
     const schools = await ctx.db.query("schools").order("desc").collect();
 
-    const result = [];
-    for (const school of schools) {
-      const adminUser = await assignedSchoolAdmin(ctx, school._id);
+    return await Promise.all(
+      schools.map(async (school) => {
+        const [adminUser, enrollmentCount] = await Promise.all([
+          assignedSchoolAdmin(ctx, school._id),
+          ctx.db
+            .query("schoolEnrollmentCounts")
+            .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+            .unique(),
+        ]);
 
-      const enrollmentCount = await ctx.db
-        .query("schoolEnrollmentCounts")
-        .withIndex("by_school", (q) => q.eq("schoolId", school._id))
-        .unique();
-
-      result.push({
-        _id: school._id,
-        name: school.name,
-        slug: school.slug,
-        branchLabel: school.branchLabel,
-        status: school.status ?? "active",
-        createdAt: school.createdAt,
-        updatedAt: school.updatedAt,
-        adminUserId: adminUser?._id ?? null,
-        adminName: adminUser?.name ?? null,
-        adminEmail: adminUser?.email ?? null,
-        currentStudentCount: enrollmentCount?.currentStudentCount ?? null,
-        features: resolveSchoolModuleFeatures(school.features),
-      });
-    }
-
-    return result;
+        return {
+          _id: school._id,
+          name: school.name,
+          slug: school.slug,
+          branchLabel: school.branchLabel,
+          status: school.status ?? "active",
+          createdAt: school.createdAt,
+          updatedAt: school.updatedAt,
+          adminUserId: adminUser?._id ?? null,
+          adminName: adminUser?.name ?? null,
+          adminEmail: adminUser?.email ?? null,
+          currentStudentCount: enrollmentCount?.currentStudentCount ?? null,
+          features: resolveSchoolModuleFeatures(school.features),
+        };
+      }),
+    );
   },
 });
 
@@ -615,7 +610,7 @@ export const assignSchoolAdminInternal = internalMutation({
     // Check if the email is already in use by a school-scoped user
     const existingUser = await ctx.db
       .query("users")
-      .filter((q) => q.eq(q.field("email"), args.adminEmail))
+      .withIndex("by_email", (q) => q.eq("email", args.adminEmail))
       .first();
 
     if (existingUser) {
@@ -649,7 +644,7 @@ export const assignSchoolAdminInternal = internalMutation({
       q.eq("personId", personId).eq("schoolId", args.schoolId)).unique();
     if (!membership) throw new ConvexError("School administrator membership is missing");
     const startingAuthority = args.startingAuthority ?? "primary_admin";
-    await applyStandaloneGovernance(ctx, membership, startingAuthority, args.displayTitle, "Initial school administrator setup");
+    await applySchoolGovernance(ctx, membership, startingAuthority, args.displayTitle, "Initial school administrator setup");
     await recordAuditEventHelper(ctx, {
       schoolId: args.schoolId, actorKind: "platform_admin", actorEmailSnapshot: args.actorEmail, module: "rbac", action: "starting_school_governance_assigned",
       targetType: "branchMembership", targetId: membership._id, outcome: "success",
@@ -697,48 +692,15 @@ export const assignSchoolAdminInternal = internalMutation({
   },
 });
 
-export const inspectProvisioningEmailInternal = internalQuery({
-  args: {
-    email: v.string(),
-    authId: v.string(),
-  },
-  returns: v.object({
-    schoolUserExists: v.boolean(),
-    platformAdminExists: v.boolean(),
-    canonicalPersonExists: v.boolean(),
-  }),
-  handler: async (ctx, args) => {
-    const normalizedEmail = args.email.trim().toLowerCase();
-
-    const existingSchoolUser = await ctx.db
-      .query("users")
-      .filter((q) => q.eq(q.field("email"), normalizedEmail))
-      .first();
-
-    const existingPlatformAdmin = await ctx.db
-      .query("platformAdmins")
-      .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-      .unique();
-
-    const [personByEmail, personByToken] = await Promise.all([
-      ctx.db.query("persons").withIndex("by_email", q => q.eq("email", normalizedEmail)).first(),
-      ctx.db.query("persons").withIndex("by_token_identifier", q => q.eq("authTokenIdentifier", `${getBetterAuthIssuer()}|${args.authId}`)).first(),
-    ]);
-    return {
-      schoolUserExists: Boolean(existingSchoolUser),
-      platformAdminExists: Boolean(existingPlatformAdmin),
-      canonicalPersonExists: Boolean(personByEmail || personByToken),
-    };
-  },
-});
-
 export const inspectProvisioningAuthIdInternal = internalQuery({
   args: {
     authId: v.string(),
+    authTokenIdentifier: v.optional(v.string()),
   },
   returns: v.object({
     schoolUserId: v.union(v.id("users"), v.null()),
     platformAdminId: v.union(v.id("platformAdmins"), v.null()),
+    canonicalPersonId: v.optional(v.id("persons")),
   }),
   handler: async (ctx, args) => {
     const existingSchoolUser = await ctx.db
@@ -751,9 +713,14 @@ export const inspectProvisioningAuthIdInternal = internalQuery({
       .withIndex("by_auth", (q) => q.eq("authId", args.authId))
       .unique();
 
+    const token = args.authTokenIdentifier;
+    const canonicalPerson = token ? await ctx.db.query("persons")
+      .withIndex("by_token_identifier", (q) => q.eq("authTokenIdentifier", token)).first() : null;
+
     return {
       schoolUserId: existingSchoolUser?._id ?? null,
       platformAdminId: existingPlatformAdmin?._id ?? null,
+      canonicalPersonId: canonicalPerson?._id,
     };
   },
 });
@@ -840,36 +807,7 @@ export const provisionSchoolAdmin = action({
         }
       );
     } catch (error) {
-      const authUsage = await ctx.runQuery(
-        internal.functions.platform.index.inspectProvisioningAuthIdInternal,
-        { authId },
-      ).catch(() => {
-        throw new ConvexError(
-          "School administrator provisioning needs operator reconciliation; the authentication account state could not be verified",
-        );
-      });
-      if (authUsage.schoolUserId || authUsage.platformAdminId) {
-        throw new ConvexError(
-          "School administrator provisioning needs operator reconciliation; the authentication account remains linked",
-        );
-      }
-      const cleanupStatus = await cleanupProvisionedSchoolAdminAuthUser(ctx, {
-        authId,
-        adminEmail,
-      }).catch(() => {
-        throw new ConvexError(
-          "School administrator provisioning needs operator reconciliation; the authentication rollback could not be verified",
-        );
-      });
-      if (cleanupStatus === "email_conflict") {
-        throw new ConvexError(
-          "School administrator provisioning needs operator reconciliation; the email now belongs to a different authentication account",
-        );
-      }
-      if (error instanceof ConvexError) throw error;
-      throw new ConvexError(
-        "School administrator provisioning failed after the authentication account was rolled back",
-      );
+      return await rollbackFailedSchoolAdminProvisioning(ctx, { authId, authTokenIdentifier, adminEmail }, error);
     }
   },
 });

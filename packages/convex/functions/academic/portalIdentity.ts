@@ -39,11 +39,16 @@ export async function getPortalRole(
     .query("familyMembers")
     .withIndex("by_parent_user", (q) => q.eq("parentUserId", user._id))
     .take(101), 100, () => { throw identityError("RECONCILIATION_REQUIRED", "Parent family links exceed supported bounds"); });
-  for (const link of links) {
-    if (link.schoolId !== user.schoolId) continue;
-    const family = await ctx.db.get(link.familyId);
-    if (family?.schoolId === user.schoolId) return "parent";
-  }
+  const sameSchoolFamilyIds = [
+    ...new Set(
+      links
+        .filter((link) => link.schoolId === user.schoolId)
+        .map((link) => link.familyId),
+    ),
+  ];
+  if (sameSchoolFamilyIds.length === 0) return null;
+  const families = await Promise.all(sameSchoolFamilyIds.map((familyId) => ctx.db.get(familyId)));
+  if (families.some((family) => family?.schoolId === user.schoolId)) return "parent";
   return null;
 }
 
@@ -102,47 +107,63 @@ export async function resolvePortalMemberships(
       },
     );
 
+    const resolvedRows = await Promise.all(
+      rows.map(async (membership): Promise<
+        | { ok: true; value: PortalMembership | null }
+        | { ok: false; error: unknown }
+      > => {
+        try {
+          if (!membership.legacyUserId) return { ok: true, value: null };
+          const [school, user] = await Promise.all([
+            ctx.db.get(membership.schoolId),
+            ctx.db.get(membership.legacyUserId),
+          ]);
+          if (!school || school.status !== "active") return { ok: true, value: null };
+          if (
+            !user ||
+            user.schoolId !== membership.schoolId ||
+            user.personId !== person._id ||
+            user.authTokenIdentifier !== identity.tokenIdentifier
+          ) {
+            throw identityError(
+              "RECONCILIATION_REQUIRED",
+              "Portal branch projection requires reviewed identity repair",
+            );
+          }
+          if (user.isArchived) {
+            if (user.role !== "student")
+              throw identityError("FORBIDDEN", "Portal account is archived");
+            const enrollment = await ctx.db.query("students")
+              .withIndex("by_school_and_user", (q) =>
+                q.eq("schoolId", user.schoolId).eq("userId", user._id),
+              )
+              .unique();
+            if (enrollment?.enrollmentStatus !== "transferred_out")
+              throw identityError("FORBIDDEN", "Archived student account has no transferred enrollment history");
+          }
+          const role = await getPortalRole(ctx, user);
+          if (!role) return { ok: true, value: null };
+          // Convex JWTs issued before a session was deleted can still be presented until expiry.
+          rejectRevokedPortalSession(user, identity.authenticatedAt);
+          return {
+            ok: true,
+            value: {
+              user,
+              role,
+              membershipId: membership._id,
+              isDefaultBranch: membership.isDefaultBranch,
+            },
+          };
+        } catch (error) {
+          return { ok: false, error };
+        }
+      }),
+    );
+
     const memberships: PortalMembership[] = [];
-    for (const membership of rows) {
-      if (!membership.legacyUserId) continue;
-      const [school, user] = await Promise.all([
-        ctx.db.get(membership.schoolId),
-        ctx.db.get(membership.legacyUserId),
-      ]);
-      if (!school || school.status !== "active") continue;
-      if (
-        !user ||
-        user.schoolId !== membership.schoolId ||
-        user.personId !== person._id ||
-        user.authTokenIdentifier !== identity.tokenIdentifier
-      ) {
-        throw identityError(
-          "RECONCILIATION_REQUIRED",
-          "Portal branch projection requires reviewed identity repair",
-        );
-      }
-      if (user.isArchived) {
-        if (user.role !== "student")
-          throw identityError("FORBIDDEN", "Portal account is archived");
-        const enrollment = await ctx.db.query("students")
-          .withIndex("by_school_and_user", (q) =>
-            q.eq("schoolId", user.schoolId).eq("userId", user._id),
-          )
-          .unique();
-        if (enrollment?.enrollmentStatus !== "transferred_out")
-          throw identityError("FORBIDDEN", "Archived student account has no transferred enrollment history");
-      }
-      const role = await getPortalRole(ctx, user);
-      if (role) {
-        // Convex JWTs issued before a session was deleted can still be presented until expiry.
-        rejectRevokedPortalSession(user, identity.authenticatedAt);
-        memberships.push({
-          user,
-          role,
-          membershipId: membership._id,
-          isDefaultBranch: membership.isDefaultBranch,
-        });
-      }
+    for (const outcome of resolvedRows) {
+      if (!outcome.ok) throw outcome.error;
+      if (outcome.value) memberships.push(outcome.value);
     }
     if (!memberships.length) {
       throw identityError("FORBIDDEN", "No active family portal membership");
@@ -194,81 +215,117 @@ export async function getPortalStudentAccess(
   ctx: QueryCtx,
   portalAuth: PortalAuth,
 ): Promise<PortalStudentAccess[]> {
-  const accessible: PortalStudentAccess[] = [];
-  for (const membership of portalAuth.memberships) {
-    if (membership.role === "student") {
-      const students = assertBoundedRows(
-        await ctx.db
-          .query("students")
-          .withIndex("by_school_and_user", (q) =>
-            q
-              .eq("schoolId", membership.user.schoolId)
-              .eq("userId", membership.user._id),
-          )
-          .take(101),
-        100,
-        () => {
-          throw identityError(
-            "RECONCILIATION_REQUIRED",
-            "Student enrollment history exceeds supported bounds",
+  const perMembershipOutcomes = await Promise.all(
+    portalAuth.memberships.map(async (membership): Promise<
+      | { ok: true; entries: PortalStudentAccess[] }
+      | { ok: false; error: unknown }
+    > => {
+      try {
+        if (membership.role === "student") {
+          const students = assertBoundedRows(
+            await ctx.db
+              .query("students")
+              .withIndex("by_school_and_user", (q) =>
+                q
+                  .eq("schoolId", membership.user.schoolId)
+                  .eq("userId", membership.user._id),
+              )
+              .take(101),
+            100,
+            () => {
+              throw identityError(
+                "RECONCILIATION_REQUIRED",
+                "Student enrollment history exceeds supported bounds",
+              );
+            },
           );
-        },
-      );
-      for (const student of students) {
-        if (!student.isArchived) {
-          accessible.push({
-            student,
-            relationship: null,
-            portalMembership: membership,
-          });
+          const entries: PortalStudentAccess[] = [];
+          for (const student of students) {
+            if (!student.isArchived) {
+              entries.push({
+                student,
+                relationship: null,
+                portalMembership: membership,
+              });
+            }
+          }
+          return { ok: true, entries };
         }
-      }
-      continue;
-    }
 
-    const familyLinks = assertBoundedRows(
-      await ctx.db
-        .query("familyMembers")
-        .withIndex("by_parent_user", (q) =>
-          q.eq("parentUserId", membership.user._id),
-        )
-        .take(101),
-      100,
-      () => {
-        throw identityError(
-          "RECONCILIATION_REQUIRED",
-          "Parent family links exceed supported bounds",
+        const familyLinks = assertBoundedRows(
+          await ctx.db
+            .query("familyMembers")
+            .withIndex("by_parent_user", (q) =>
+              q.eq("parentUserId", membership.user._id),
+            )
+            .take(101),
+          100,
+          () => {
+            throw identityError(
+              "RECONCILIATION_REQUIRED",
+              "Parent family links exceed supported bounds",
+            );
+          },
         );
-      },
-    );
-    for (const familyLink of familyLinks) {
-      if (familyLink.schoolId !== membership.user.schoolId) continue;
-      const familyStudents = assertBoundedRows(
-        await ctx.db
-          .query("students")
-          .withIndex("by_family", (q) => q.eq("familyId", familyLink.familyId))
-          .take(101),
-        100,
-        () => {
-          throw identityError(
-            "RECONCILIATION_REQUIRED",
-            "Family student list exceeds supported bounds",
-          );
-        },
-      );
-      for (const student of familyStudents) {
-        if (
-          student.schoolId === membership.user.schoolId &&
-          !student.isArchived
-        ) {
-          accessible.push({
-            student,
-            relationship: familyLink.relationship ?? null,
-            portalMembership: membership,
-          });
+        const sameSchoolLinks = familyLinks.filter(
+          (familyLink) => familyLink.schoolId === membership.user.schoolId,
+        );
+        const perLinkOutcomes = await Promise.all(
+          sameSchoolLinks.map(async (familyLink): Promise<
+            | { ok: true; entries: PortalStudentAccess[] }
+            | { ok: false; error: unknown }
+          > => {
+            try {
+              const familyStudents = assertBoundedRows(
+                await ctx.db
+                  .query("students")
+                  .withIndex("by_family", (q) =>
+                    q.eq("familyId", familyLink.familyId),
+                  )
+                  .take(101),
+                100,
+                () => {
+                  throw identityError(
+                    "RECONCILIATION_REQUIRED",
+                    "Family student list exceeds supported bounds",
+                  );
+                },
+              );
+              const entries: PortalStudentAccess[] = [];
+              for (const student of familyStudents) {
+                if (
+                  student.schoolId === membership.user.schoolId &&
+                  !student.isArchived
+                ) {
+                  entries.push({
+                    student,
+                    relationship: familyLink.relationship ?? null,
+                    portalMembership: membership,
+                  });
+                }
+              }
+              return { ok: true, entries };
+            } catch (error) {
+              return { ok: false, error };
+            }
+          }),
+        );
+        const entries: PortalStudentAccess[] = [];
+        for (const outcome of perLinkOutcomes) {
+          if (!outcome.ok) throw outcome.error;
+          entries.push(...outcome.entries);
         }
+        return { ok: true, entries };
+      } catch (error) {
+        return { ok: false, error };
       }
-    }
+    }),
+  );
+
+  const accessible: PortalStudentAccess[] = [];
+  for (const outcome of perMembershipOutcomes) {
+    if (!outcome.ok) throw outcome.error;
+    accessible.push(...outcome.entries);
   }
 
   const seen = new Set<string>();

@@ -69,8 +69,9 @@ export function sanitizeAuditSummary(text: string): string {
 
 export interface RecordAuditEventArgs {
   schoolId: Id<"schools">;
-  groupId?: Id<"schoolGroups">;
+  groupId?: Id<"schoolGroups"> | null;
   actorKind: "user" | "platform_admin" | "system";
+  actorPlatformAdminId?: Id<"platformAdmins"> | null;
   actorPersonId?: Id<"persons">;
   actorMembershipId?: Id<"branchMemberships">;
   actorEmailSnapshot: string;
@@ -108,16 +109,23 @@ export async function recordAuditEventHelper(
     ? sanitizeAuditSummary(args.afterSummary)
     : undefined;
 
-  const operator =
-    args.actorKind === "platform_admin"
-      ? await resolveGroupPlatformOperator(ctx)
-      : null;
-  const actorPlatformAdminId = operator?.isActive ? operator._id : undefined;
-  const groupLink = await ctx.db
-    .query("schoolGroupBranches")
-    .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
-    .unique();
-  const eventGroupId = args.groupId ?? groupLink?.groupId;
+  let actorPlatformAdminId: Id<"platformAdmins"> | undefined;
+  if (args.actorPlatformAdminId !== undefined) {
+    actorPlatformAdminId = args.actorPlatformAdminId ?? undefined;
+  } else if (args.actorKind === "platform_admin") {
+    const operator = await resolveGroupPlatformOperator(ctx);
+    actorPlatformAdminId = operator?.isActive ? operator._id : undefined;
+  }
+  let eventGroupId: Id<"schoolGroups"> | undefined;
+  if (args.groupId !== undefined) {
+    eventGroupId = args.groupId ?? undefined;
+  } else {
+    const groupLink = await ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .unique();
+    eventGroupId = groupLink?.groupId;
+  }
   const docId = await ctx.db.insert("auditEvents", {
     eventId,
     actorPlatformAdminId,

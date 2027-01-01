@@ -22,17 +22,18 @@ export function validateSequence(value: number) {
   }
 }
 
+const ADMISSION_NUMBER_TOKEN =
+  /\{(SCHOOL|CAMPUS|LEVEL|YEAR(?::([1-4]))?|SEQ:([1-9]))\}/g;
+
 export function validatePattern(pattern: string): void {
   const tokens = pattern.match(/\{[^}]+\}/g) ?? [];
   if (
     pattern.length > 120 ||
     tokens.filter((token) => /^\{SEQ:[1-9]\}$/.test(token)).length !== 1 ||
-    !/^[A-Za-z0-9/_. -]*$/.test(
-      pattern.replace(/\{(SCHOOL|CAMPUS|LEVEL|YEAR|SEQ:[1-9])\}/g, ""),
-    )
+    !/^[A-Za-z0-9/_. -]*$/.test(pattern.replace(ADMISSION_NUMBER_TOKEN, ""))
   ) {
     throw new ConvexError(
-      "Use exactly one {SEQ:1}–{SEQ:9} and only SCHOOL, CAMPUS, LEVEL, YEAR tokens or letters, numbers, / _ . - separators",
+      "Use exactly one {SEQ:1}–{SEQ:9}. Other allowed tokens are {SCHOOL}, {CAMPUS}, {LEVEL}, {YEAR}, and {YEAR:1}–{YEAR:4}. Use only letters, numbers, spaces, and / _ . - outside tokens.",
     );
   }
 }
@@ -50,17 +51,22 @@ export function formatAdmissionNumber(
   validatePattern(pattern);
   validateSequence(tokens.seq);
   return pattern.replace(
-    /\{(SCHOOL|CAMPUS|LEVEL|YEAR|SEQ:([1-9]))\}/g,
-    (_, token: string, width: string) =>
-      token.startsWith("SEQ:")
-        ? String(tokens.seq).padStart(Number(width), "0")
-        : token === "SCHOOL"
-          ? tokens.school
-          : token === "CAMPUS"
-            ? tokens.campus
-            : token === "LEVEL"
-              ? tokens.level
-              : String(tokens.year),
+    ADMISSION_NUMBER_TOKEN,
+    (
+      _,
+      token: string,
+      yearWidth: string | undefined,
+      seqWidth: string | undefined,
+    ) => {
+      if (seqWidth) return String(tokens.seq).padStart(Number(seqWidth), "0");
+      if (token === "SCHOOL") return tokens.school;
+      if (token === "CAMPUS") return tokens.campus;
+      if (token === "LEVEL") return tokens.level;
+      const year = String(tokens.year);
+      if (!yearWidth) return year;
+      const width = Number(yearWidth);
+      return year.slice(-width).padStart(width, "0");
+    },
   );
 }
 

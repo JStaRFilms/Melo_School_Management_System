@@ -12,8 +12,6 @@ export {
   isValidEmailAddress,
 } from "./sign-in-errors";
 
-export { createAppAuthServer } from "./server";
-
 export {
   BetterAuthConvexProvider,
   useWarmQueryCache,

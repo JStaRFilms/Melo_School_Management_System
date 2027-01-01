@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { BookOpen, ClipboardList, Ellipsis, FileText, Home, ListChecks, Video } from "lucide-react";
-import { AppShell, ConnectionIndicator, NavControl, ThemeToggle, useThemePreference, WorkspaceDialog, WorkspacePanel } from "@school/ui";
+import { AppShell, ConnectionIndicator, NavControl, ThemeToggle, useThemePreference, WorkspaceDialog } from "@school/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
@@ -16,6 +16,7 @@ import {
   type WorkspaceNavbarProps,
 } from "@school/shared";
 import { useAuth } from "@/lib/AuthProvider";
+import { TeacherRouteAccessContext } from "@/lib/TeacherRouteAccessContext";
 import { useDepartureGuard } from "@school/shared/drafts";
 import { useDraftConnection } from "@/lib/useDraftConnection";
 import { authClient } from "@/lib/auth-client";
@@ -39,21 +40,28 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const configured = isConvexConfigured();
   const access = !isLoading && !isAuthenticated ? { state: "unauthenticated" as const } : workspaceAccess;
   const branchScopedRoute = isWorkspaceBranchScopedRoute("teacher", pathname);
-  const shellDecision = selectedSchoolId
-    ? getBranchScopedWorkspaceAccess("teacher", pathname, access)
-    : getLegacyWorkspaceAccess("teacher", access);
-  const capabilityDecision = shellDecision.state === "allowed" && !selectedSchoolId
-    ? getWorkspaceCapabilityDenial("teacher", pathname, access) ?? shellDecision
-    : shellDecision;
+  const getRouteAccess = (href: string) => {
+    if (selectedSchoolId) return getBranchScopedWorkspaceAccess("teacher", href, access);
+    const legacyDecision = getLegacyWorkspaceAccess("teacher", access);
+    return legacyDecision.state === "allowed"
+      ? getWorkspaceCapabilityDenial("teacher", href, access) ?? legacyDecision
+      : legacyDecision;
+  };
+  const capabilityDecision = getRouteAccess(pathname);
   const activeSchoolId = access?.state === "ready" ? access.branch.schoolId as Id<"schools"> : undefined;
   const canLoad = configured && !isLoading && isAuthenticated && capabilityDecision.state === "allowed";
+  const canQueryWorkspaceData =
+    configured &&
+    isAuthenticated &&
+    workspaceAccess?.state === "ready" &&
+    capabilityDecision.state === "allowed";
   const assignmentQueryRequired =
     access?.state === "ready" &&
     access.compatibility.legacyRole === "teacher" &&
     !access.compatibility.legacyIsSchoolAdmin;
   const hasTeacherAssignments = useQuery(
     api.functions.academic.teacherSelectors.hasTeacherAssignments,
-    canLoad && assignmentQueryRequired && activeSchoolId
+    canQueryWorkspaceData && assignmentQueryRequired && activeSchoolId
       ? { schoolId: activeSchoolId }
       : "skip",
   );
@@ -63,7 +71,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     assignmentDenied && isTeacherAssignmentRequiredRoute(pathname);
   const schoolBranding = useQuery(
     api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-    canLoad && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
+    canQueryWorkspaceData && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
   );
 
   const verifiedBranding = schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active";
@@ -150,6 +158,10 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     return <AuthoritativeForbiddenView moduleTitle="Teacher workspace" state="reconciliation_required" message="The active school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} onSignOut={() => void handleSignOut()} />;
   }
   const moduleDenial = getWorkspaceModuleDenial("teacher", pathname, schoolBranding?.features);
+  const canOpenRoute = (href: string) =>
+    getRouteAccess(href).state === "allowed" &&
+    !(assignmentDenied && isTeacherAssignmentRequiredRoute(href)) &&
+    !getWorkspaceModuleDenial("teacher", href, schoolBranding?.features);
   const branchSwitcher = access?.state === "ready" ? <BranchSwitcher
     placement="header"
     currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
@@ -205,13 +217,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
           overlay={moreAt === pathname && extra.length > 0 && <WorkspaceDialog dismissOnBackdrop title="More teacher tools" onClose={() => setMoreAt(undefined)}>
             <nav aria-label="More teacher tools">{extra.map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}</nav>
           </WorkspaceDialog>}
-        >{content}{pathname === "/" && dock.some(item => item.href !== "/") && <div className="mx-auto mt-5 max-w-4xl">
-          <WorkspacePanel title="Teacher tools">
-            <div className="divide-y divide-ui-border px-3">
-              {dock.filter(item => item.href !== "/").map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}
-            </div>
-          </WorkspacePanel>
-        </div>}</AppShell>;
+        >{content}</AppShell>;
       }}
     >
       {assignmentRouteDenied ? (
@@ -246,7 +252,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
               <p className="mt-1 text-sm text-ui-fg-muted">You can continue using the available Teacher tools. Contact your school administrator before using class-based assessment and enrollment pages.</p>
             </div>
           ) : null}
-          {children}
+          <TeacherRouteAccessContext.Provider value={canOpenRoute}>
+            {children}
+          </TeacherRouteAccessContext.Provider>
         </>
       )}
     </WorkspaceNavbar>

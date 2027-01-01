@@ -4,7 +4,7 @@ import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import type { PublicSiteV1, PublicAssetV1, SiteFieldValueV1 } from "@school/shared/site-manifests";
 import { siteManifest, routeIdAtPath } from "@school/shared/site-manifests";
-import { validatePublication } from "./shared";
+import { approvedAsset, currentEvidence, fieldValueDigest, sha256, validatePublication } from "./shared";
 import { applicationLinkAtTime } from "../foundation/applicationLinks";
 import { currentProjectId, gatewayAuthorized, normalizeHostname, ready } from "./domainRules";
 
@@ -84,3 +84,76 @@ export const assetAtTime = internalQuery({args: {hostname:v.string(),assetId:v.i
   if (!asset || asset.kind !== kind || asset.status !== "published") return null;
   return {storageId:asset.storageId,mediaType:asset.mediaType};
 }});
+// Lightweight post-fetch TOCTOU revocation check for streamWebsiteAsset.
+// Re-verifies domain/canonical readiness, active school, published profile/revision,
+// and target asset evidence without re-validating every unrelated field/asset on the site.
+export const verifyAssetStillActive = internalQuery({
+  args: {
+    hostname: v.string(),
+    assetId: v.id("schoolSiteAssets"),
+    storageId: v.id("_storage"),
+    mediaType: v.string(),
+    now: v.number(),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const project = currentProjectId();
+    if (!project) return false;
+    const host = await ctx.db
+      .query("schoolDomains")
+      .withIndex("by_hostname", q => q.eq("hostname", args.hostname))
+      .take(2);
+    if (host.length !== 1 || host[0].status !== "active" || !ready(host[0], args.now, project)) return false;
+    const domain = host[0];
+    const [school, profile] = await Promise.all([
+      ctx.db.get(domain.schoolId),
+      ctx.db.query("schoolSiteProfiles").withIndex("by_school", q => q.eq("schoolId", domain.schoolId)).unique(),
+    ]);
+    if (!school || school.status !== "active" || !profile || profile.mode !== "managed" || profile.status !== "published" || !profile.publishedRevisionId) {
+      return false;
+    }
+    const canonicalId = profile.canonicalDomainId;
+    const [canonical, revision] = await Promise.all([
+      canonicalId === domain._id ? Promise.resolve(domain) : canonicalId ? ctx.db.get(canonicalId) : Promise.resolve(null),
+      ctx.db.get(profile.publishedRevisionId),
+    ]);
+    if (!canonical || canonical.schoolId !== domain.schoolId || canonical.status !== "active" || canonical.canonicalIntent !== "canonical" || !ready(canonical, args.now, project) || (domain.canonicalIntent === "redirect" && domain.canonicalDomainId !== canonical._id) || (domain.canonicalIntent === "canonical" && domain._id !== canonical._id)) {
+      return false;
+    }
+    if (!revision || revision.schoolId !== domain.schoolId || revision.state !== "published" || !revision.publishedByUserId || revision.rendererKey !== profile.rendererKey || revision.rendererSchemaVersion !== profile.rendererSchemaVersion || !revision.publishedAt) {
+      return false;
+    }
+    const manifest = siteManifest(revision.rendererKey, revision.rendererSchemaVersion);
+    if (!manifest) return false;
+    const fieldRef = revision.content.fields.find(f => f.value.kind === "asset_ref" && f.value.assetId === args.assetId);
+    const fieldDef = fieldRef ? manifest.fields.find(def => def.fieldId === fieldRef.fieldId) : undefined;
+    const seoRef = revision.content.routeSeo.some(seo => seo.shareAssetId === args.assetId);
+    const kind = fieldDef?.assetKind ?? (seoRef ? "social_share" : "");
+    if (!kind) return false;
+    try {
+      const altDef = fieldDef?.altFieldId ? manifest.fields.find(def => def.fieldId === fieldDef.altFieldId) : undefined;
+      const altValue = fieldDef?.altFieldId ? revision.content.fields.find(f => f.fieldId === fieldDef.altFieldId)?.value : undefined;
+      const [asset, altEvidence] = await Promise.all([
+        approvedAsset(ctx, domain.schoolId, args.assetId, kind, args.now, revision.publishedByUserId),
+        altDef?.evidence && altValue
+          ? (async () => {
+              const digest = await sha256(fieldValueDigest(altValue));
+              const subject = `v1:${manifest.rendererKey}:${manifest.schemaVersion}:${altDef.fieldId}:${digest}`;
+              return currentEvidence(ctx, domain.schoolId, "site_content", subject, altDef.evidence!, args.now, revision.publishedByUserId);
+            })()
+          : Promise.resolve(true),
+      ]);
+      if (asset.kind !== kind || asset.status !== "published" || asset.storageId !== args.storageId || asset.mediaType !== args.mediaType) {
+        return false;
+      }
+      if (fieldDef?.altFieldId) {
+        if (altValue?.kind !== "text" || asset.decorative || !asset.altText || asset.altText !== altValue.value || !altEvidence) {
+          return false;
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+});

@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { normalizeOptionalPhone } from "../academic/familyContactPhone";
 import { isEmailAddress } from "../foundation/normalize";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import { getReadableUserName, resolveStoredUserNameFields } from "../academic/studentNameCompat";
@@ -19,7 +20,10 @@ import {
 import { getCurrentRetentionPolicy } from "./retention";
 import { conditionMatches, parseSerializedValue, validateAnswerForField } from "./validation";
 
-const profileInputValidator = v.object({
+const optionalProfileText = v.optional(v.string());
+const optionalProfileTextInput = v.optional(v.union(v.string(), v.null()));
+
+const draftProfileValidator = v.object({
   firstName: v.string(),
   lastName: v.string(),
   middleName: v.optional(v.union(v.string(), v.null())),
@@ -29,6 +33,17 @@ const profileInputValidator = v.object({
   nationality: v.optional(v.string()),
   countryOfBirth: v.optional(v.string()),
   address: v.optional(v.string()),
+  previousSchool: optionalProfileText,
+  lastClass: optionalProfileText,
+  emergencyContactName: optionalProfileText,
+  emergencyContactPhone: optionalProfileText,
+});
+
+const profileInputValidator = draftProfileValidator.extend({
+  previousSchool: optionalProfileTextInput,
+  lastClass: optionalProfileTextInput,
+  emergencyContactName: optionalProfileTextInput,
+  emergencyContactPhone: optionalProfileTextInput,
 });
 
 const answerInputValidator = v.object({
@@ -86,6 +101,35 @@ function assertDraftMutationKey(value: string) {
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(value)) throw new ConvexError("A bounded draft mutation key is required");
 }
 
+function nextOptionalProfileText(value: string | null | undefined, existing: string | undefined, label: string, limit: number) {
+  if (value === undefined) return existing;
+  const normalized = value?.trim().replace(/\s+/g, " ");
+  if (!normalized) return undefined;
+  if (normalized.length > limit) throw new ConvexError(`${label} must be ${limit} characters or fewer`);
+  return normalized;
+}
+
+function extraProfileFields(profile: Doc<"admissionsApplicantProfiles">) {
+  // Omit absent keys so submissions without the new fields keep the legacy digest.
+  return {
+    ...(profile.previousSchool ? { previousSchool: profile.previousSchool } : {}),
+    ...(profile.lastClass ? { lastClass: profile.lastClass } : {}),
+    ...(profile.emergencyContactName && profile.emergencyContactPhone
+      ? { emergencyContactName: profile.emergencyContactName, emergencyContactPhone: profile.emergencyContactPhone }
+      : {}),
+  };
+}
+
+function canonicalApplicantProfile(profile: Doc<"admissionsApplicantProfiles">) {
+  return { firstName: profile.firstName, lastName: profile.lastName, middleName: profile.middleName ?? null, dateOfBirth: profile.dateOfBirth, gender: profile.gender ?? null, preferredName: profile.preferredName ?? null, nationality: profile.nationality ?? null, countryOfBirth: profile.countryOfBirth ?? null, address: profile.address ?? null, ...extraProfileFields(profile) };
+}
+
+function canonicalPrimaryContact(primaryContact: Doc<"admissionsApplicationContacts"> | null, guardian: Doc<"admissionsGuardians">, signer: { signerName: string; signerRelationship: string }) {
+  return primaryContact
+    ? { fullName: primaryContact.fullName, firstName: primaryContact.firstName ?? null, middleName: primaryContact.middleName ?? null, lastName: primaryContact.lastName ?? null, addressMode: primaryContact.addressMode ?? null, relationship: primaryContact.relationship, email: primaryContact.email ?? guardian.normalizedEmail, phone: primaryContact.phone ?? null, address: primaryContact.address ?? null }
+    : { fullName: signer.signerName, relationship: signer.signerRelationship, email: guardian.normalizedEmail, phone: guardian.normalizedPhone ?? null, address: null };
+}
+
 function submittedDocumentVersions(items: Doc<"admissionsSubmissionSnapshotItems">[]) {
   const versions = new Map<string, number>();
   for (const item of items) {
@@ -103,6 +147,35 @@ function submittedDocumentVersions(items: Doc<"admissionsSubmissionSnapshotItems
     }
   }
   return versions;
+}
+
+function unchangedCorrections(
+  scope: NonNullable<ReturnType<typeof mergeCorrectionScopes>>,
+  snapshotItems: Doc<"admissionsSubmissionSnapshotItems">[],
+  profile: ReturnType<typeof canonicalApplicantProfile> | undefined,
+  contact: ReturnType<typeof canonicalPrimaryContact> | undefined,
+  requestedEntryLabel: string | undefined,
+  answers: ReadonlyMap<string, Doc<"admissionsApplicationAnswers">>,
+  documents: Doc<"admissionsDocuments">[],
+) {
+  const priorVersions = submittedDocumentVersions(snapshotItems);
+  const unchangedRequirementIds = scope.requirementIds.filter((requirementId) => !documents.some((document) =>
+    document.requirementId === requirementId && (document.state === "uploaded" || document.state === "accepted")
+    && document.version > (priorVersions.get(requirementId) ?? 0),
+  ));
+  const coreValues = new Map([
+    ["profile", JSON.stringify(profile)],
+    ["primaryContact", JSON.stringify(contact)],
+    ["requestedEntryLabel", requestedEntryLabel?.trim()],
+  ]);
+  const priorItems = new Map(snapshotItems.map((item) => [item.itemKey, item]));
+  const unchangedFieldKeys = scope.fieldKeys.filter((fieldKey) => {
+    if (coreValues.has(fieldKey)) return priorItems.get(fieldKey)?.serializedValue === coreValues.get(fieldKey);
+    const prior = priorItems.get(`answer:${fieldKey}`);
+    const answer = answers.get(fieldKey);
+    return prior?.serializedValue === answer?.serializedValue && prior?.valueType === answer?.valueType;
+  });
+  return { unchangedFieldKeys, unchangedRequirementIds };
 }
 
 /** Paid ownership recovery remains available after module suspension so a verified entitlement is never stranded. */
@@ -216,6 +289,19 @@ export const saveDraft = mutation({
       if (!Number.isSafeInteger(args.profile.dateOfBirth) || args.profile.dateOfBirth <= 0 || args.profile.dateOfBirth >= now) throw new ConvexError("A valid date of birth is required");
       const existingProfile = await ctx.db.query("admissionsApplicantProfiles").withIndex("by_application", (q) => q.eq("applicationId", application._id)).unique();
       const parts = normalizeStructuredPersonName({ firstName, lastName, middleName: args.profile.middleName === undefined ? existingProfile?.middleName : args.profile.middleName });
+      const previousSchool = nextOptionalProfileText(args.profile.previousSchool, existingProfile?.previousSchool, "Previous school", 160);
+      const lastClass = nextOptionalProfileText(args.profile.lastClass, existingProfile?.lastClass, "Last class", 80);
+      const emergencyContactName = nextOptionalProfileText(args.profile.emergencyContactName, existingProfile?.emergencyContactName, "Emergency contact name", 160);
+      let emergencyContactPhone = nextOptionalProfileText(args.profile.emergencyContactPhone, existingProfile?.emergencyContactPhone, "Emergency contact phone", 40);
+      if (args.profile.emergencyContactPhone !== undefined) {
+        try {
+          if (emergencyContactPhone && !/^\+?[\d\s().-]+$/.test(emergencyContactPhone)) throw new Error("Invalid phone characters");
+          emergencyContactPhone = normalizeOptionalPhone(emergencyContactPhone);
+        } catch {
+          throw new ConvexError("Emergency contact phone must be a valid phone number with 7 to 15 digits");
+        }
+      }
+      if (Boolean(emergencyContactName) !== Boolean(emergencyContactPhone)) throw new ConvexError("Emergency contact name and phone must be provided together");
       const profile = {
         firstName: parts.firstName ?? firstName,
         lastName: parts.lastName ?? lastName,
@@ -226,6 +312,10 @@ export const saveDraft = mutation({
         nationality: args.profile.nationality?.trim().slice(0, 100) || undefined,
         countryOfBirth: args.profile.countryOfBirth?.trim().slice(0, 100) || undefined,
         address: args.profile.address?.trim().slice(0, 500) || undefined,
+        previousSchool,
+        lastClass,
+        emergencyContactName,
+        emergencyContactPhone,
         normalizedName: normalizedName(parts.firstName ?? firstName, parts.lastName ?? lastName, parts.middleName),
         updatedAt: now,
       };
@@ -315,8 +405,8 @@ export const submit = mutation({
     const missingRequirements = requirements.filter((requirement) => (requirement.requiredMode === "required" || (requirement.requiredMode === "conditional" && conditionMatches(requirement.conditionJson, parsedAnswers))) && !activeDocuments.some((document) => document.requirementId === requirement._id && (document.state === "uploaded" || document.state === "accepted"))).map((requirement) => requirement.label);
     const signerName = normalizeRequiredText(args.signerName, "Signer name", 160);
     const signerRelationship = normalizeRequiredText(args.signerRelationship, "Signer relationship", 80);
-    const contact = primaryContact ? { fullName: primaryContact.fullName, firstName: primaryContact.firstName ?? null, middleName: primaryContact.middleName ?? null, lastName: primaryContact.lastName ?? null, addressMode: primaryContact.addressMode ?? null, relationship: primaryContact.relationship, email: primaryContact.email ?? guardian.normalizedEmail, phone: primaryContact.phone ?? null, address: primaryContact.address ?? null } : { fullName: signerName, relationship: signerRelationship, email: guardian.normalizedEmail, phone: guardian.normalizedPhone ?? null, address: null };
-    const canonicalProfile = { firstName: profile.firstName, lastName: profile.lastName, middleName: profile.middleName ?? null, dateOfBirth: profile.dateOfBirth, gender: profile.gender ?? null, preferredName: profile.preferredName ?? null, nationality: profile.nationality ?? null, countryOfBirth: profile.countryOfBirth ?? null, address: profile.address ?? null };
+    const contact = canonicalPrimaryContact(primaryContact, guardian, { signerName, signerRelationship });
+    const canonicalProfile = canonicalApplicantProfile(profile);
     const correctionSnapshotId = application.latestSnapshotId;
     if (application.state === "changes_requested" && correctionSnapshotId) {
       const [events, snapshotItems] = await Promise.all([
@@ -326,20 +416,10 @@ export const submit = mutation({
       if (events.length > 500 || snapshotItems.length > 203) throw new ConvexError("Application correction evidence exceeds the supported bound");
       const scope = mergeCorrectionScopes(events, correctionSnapshotId);
       if (!scope) admissionsError("APPLICATION_LOCKED", "Application correction scope is unavailable");
-      const priorVersions = submittedDocumentVersions(snapshotItems);
-      const missingReplacements = scope.requirementIds.filter((requirementId) => !activeDocuments.some((document) => String(document.requirementId) === requirementId && (document.state === "uploaded" || document.state === "accepted") && document.version > (priorVersions.get(requirementId) ?? 0)));
-      if (missingReplacements.length) missingRequirements.push(...requirements.filter((requirement) => missingReplacements.includes(String(requirement._id))).map((requirement) => requirement.label));
-      const priorItems = new Map(snapshotItems.map((item) => [item.itemKey, item]));
+      const { unchangedFieldKeys, unchangedRequirementIds } = unchangedCorrections(scope, snapshotItems, canonicalProfile, contact, application.requestedEntryLabel, answersByKey, activeDocuments);
+      if (unchangedRequirementIds.length) missingRequirements.push(...requirements.filter((requirement) => unchangedRequirementIds.includes(requirement._id)).map((requirement) => requirement.label));
       const correctionLabel = (fieldKey: string) => fieldKey === "profile" ? "Applicant profile" : fieldKey === "primaryContact" ? "Primary contact" : fieldKey === "requestedEntryLabel" ? "Requested entry" : fields.find((field) => field.fieldKey === fieldKey)?.label ?? "Requested answer";
-      const unchangedFields = scope.fieldKeys.filter((fieldKey) => {
-        const itemKey = fieldKey === "profile" || fieldKey === "primaryContact" || fieldKey === "requestedEntryLabel" ? fieldKey : `answer:${fieldKey}`;
-        const prior = priorItems.get(itemKey);
-        const currentAnswer = answersByKey.get(fieldKey);
-        const currentValue = fieldKey === "profile" ? JSON.stringify(canonicalProfile) : fieldKey === "primaryContact" ? JSON.stringify(contact) : fieldKey === "requestedEntryLabel" ? application.requestedEntryLabel?.trim() : currentAnswer?.serializedValue;
-        const currentValueType = currentAnswer?.valueType;
-        return prior?.serializedValue === currentValue && (fieldKey === "profile" || fieldKey === "primaryContact" || fieldKey === "requestedEntryLabel" || prior?.valueType === currentValueType);
-      });
-      if (unchangedFields.length) admissionsError("APPLICATION_INCOMPLETE", `Update requested items before resubmitting: ${unchangedFields.map(correctionLabel).join(", ")}`);
+      if (unchangedFieldKeys.length) admissionsError("APPLICATION_INCOMPLETE", `Update requested items before resubmitting: ${unchangedFieldKeys.map(correctionLabel).join(", ")}`);
     }
     if (missingFields.length || missingRequirements.length) admissionsError("APPLICATION_INCOMPLETE", `Complete required items: ${[...missingFields, ...new Set(missingRequirements)].join(", ")}`);
     if (!entitlement || entitlement.guardianId !== guardian._id || (application.currentRevision === 0 && entitlement.state !== "reserved") || (application.currentRevision > 0 && entitlement.state !== "consumed")) throw new ConvexError("Application entitlement cannot be consumed");
@@ -409,16 +489,24 @@ export const getDraft = query({
     currentRevision: v.number(),
     safeMessages: v.array(v.string()),
     requestedEntryLabel: v.union(v.string(), v.null()),
-    profile: v.union(v.null(), profileInputValidator),
+    profile: v.union(v.null(), draftProfileValidator),
     primaryContact: v.union(v.null(), contactInputValidator),
     form: v.object({ version: v.number(), schemaVersion: v.string(), status: v.string(), fields: v.array(draftFieldDefinitionValidator), requirements: v.array(draftRequirementDefinitionValidator) }),
     declaration: v.object({ version: v.number(), title: v.string(), body: v.string(), purpose: v.string(), status: v.string() }),
-    correction: v.union(v.null(), v.object({ fieldKeys: v.array(v.string()), requirementIds: v.array(v.id("admissionsDocumentRequirements")), reasonCode: v.string(), message: v.string(), createdAt: v.number() })),
+    correction: v.union(v.null(), v.object({
+      fieldKeys: v.array(v.string()),
+      requirementIds: v.array(v.id("admissionsDocumentRequirements")),
+      unchangedFieldKeys: v.optional(v.array(v.string())),
+      unchangedRequirementIds: v.optional(v.array(v.id("admissionsDocumentRequirements"))),
+      reasonCode: v.literal("CHANGES_REQUESTED"),
+      message: v.string(),
+      createdAt: v.number(),
+    })),
     answers: v.array(v.object({ fieldKey: v.string(), valueType: v.string(), serializedValue: v.string(), valueVersion: v.number() })),
     documents: v.array(v.object({ documentKey: v.string(), requirementId: v.union(v.id("admissionsDocumentRequirements"), v.null()), category: v.string(), state: v.string(), version: v.number() })),
   }),
   handler: async (ctx, args) => {
-    const { application } = await requireOwnedApplication(ctx, args.applicationId);
+    const { guardian, application } = await requireOwnedApplication(ctx, args.applicationId);
     const [profile, primaryContact, form, fields, requirements, declaration, answers, documents, guardianEvents, decision] = await Promise.all([
       ctx.db.query("admissionsApplicantProfiles").withIndex("by_application", (q) => q.eq("applicationId", application._id)).unique(),
       ctx.db.query("admissionsApplicationContacts").withIndex("by_application_and_is_primary", (q) => q.eq("applicationId", application._id).eq("isPrimary", true)).unique(),
@@ -436,10 +524,28 @@ export const getDraft = query({
       throw new ConvexError("Application-bound form definitions are unavailable");
     }
     const correctionScope = mergeCorrectionScopes(guardianEvents.filter((event) => event.visibility === "guardian"), application.latestSnapshotId);
+    const requirementIds = requirements.filter((requirement) => correctionScope?.requirementIds.includes(requirement._id)).map((requirement) => requirement._id);
+    let unchanged: { unchangedFieldKeys: string[]; unchangedRequirementIds: Doc<"admissionsDocumentRequirements">["_id"][] } | undefined;
+    const snapshotId = application.latestSnapshotId;
+    if (application.state === "changes_requested" && snapshotId && latestCorrection && correctionScope) {
+      const [snapshotItems, snapshot] = await Promise.all([
+        ctx.db.query("admissionsSubmissionSnapshotItems").withIndex("by_snapshot_and_item_key", (q) => q.eq("snapshotId", snapshotId)).take(204),
+        ctx.db.get(snapshotId),
+      ]);
+      if (!snapshot || snapshot.schoolId !== application.schoolId || snapshot.applicationId !== application._id || snapshotItems.length > 203) {
+        throw new ConvexError("Application correction evidence is unavailable");
+      }
+      // Without a saved primary contact, submit uses the signer. Use the prior signer until the next declaration is submitted.
+      const progress = unchangedCorrections(correctionScope, snapshotItems, profile ? canonicalApplicantProfile(profile) : undefined,
+        canonicalPrimaryContact(primaryContact, guardian, snapshot), application.requestedEntryLabel,
+        new Map(answers.map((answer) => [answer.fieldKey, answer])), documents);
+      unchanged = { unchangedFieldKeys: progress.unchangedFieldKeys, unchangedRequirementIds: requirementIds.filter((id) => progress.unchangedRequirementIds.includes(id)) };
+    }
     const correction = latestCorrection && correctionScope ? {
       fieldKeys: correctionScope.fieldKeys,
-      requirementIds: requirements.filter((requirement) => correctionScope.requirementIds.includes(String(requirement._id))).map((requirement) => requirement._id),
-      reasonCode: latestCorrection.reasonCode ?? "CHANGES_REQUESTED",
+      requirementIds,
+      ...unchanged,
+      reasonCode: "CHANGES_REQUESTED" as const,
       message: latestCorrection.message ?? "Changes were requested.",
       createdAt: latestCorrection.createdAt,
     } : null;
@@ -451,7 +557,7 @@ export const getDraft = query({
       currentRevision: application.currentRevision,
       safeMessages: [...new Set([...(decision?.guardianMessage ? [decision.guardianMessage] : []), ...guardianEvents.flatMap((event) => event.visibility === "guardian" && event.message?.trim() ? [event.message.trim()] : [])])],
       requestedEntryLabel: application.requestedEntryLabel ?? null,
-      profile: profile ? { firstName: profileParts?.firstName ?? profile.firstName, lastName: profileParts?.lastName ?? profile.lastName, ...(profileParts?.middleName ? { middleName: profileParts.middleName } : {}), dateOfBirth: profile.dateOfBirth, ...(profile.gender ? { gender: profile.gender } : {}), ...(profile.preferredName ? { preferredName: profile.preferredName } : {}), ...(profile.nationality ? { nationality: profile.nationality } : {}), ...(profile.countryOfBirth ? { countryOfBirth: profile.countryOfBirth } : {}), ...(profile.address ? { address: profile.address } : {}) } : null,
+      profile: profile ? { firstName: profileParts?.firstName ?? profile.firstName, lastName: profileParts?.lastName ?? profile.lastName, ...(profileParts?.middleName ? { middleName: profileParts.middleName } : {}), dateOfBirth: profile.dateOfBirth, ...(profile.gender ? { gender: profile.gender } : {}), ...(profile.preferredName ? { preferredName: profile.preferredName } : {}), ...(profile.nationality ? { nationality: profile.nationality } : {}), ...(profile.countryOfBirth ? { countryOfBirth: profile.countryOfBirth } : {}), ...(profile.address ? { address: profile.address } : {}), ...extraProfileFields(profile) } : null,
       primaryContact: primaryContact ? { fullName: contactName?.displayName ?? primaryContact.fullName, ...(contactName?.firstName ? { firstName: contactName.firstName } : {}), ...(contactName?.middleName ? { middleName: contactName.middleName } : {}), ...(contactName?.lastName ? { lastName: contactName.lastName } : {}), ...(primaryContact.addressMode ? { addressMode: primaryContact.addressMode } : {}), relationship: primaryContact.relationship, ...(primaryContact.email ? { email: primaryContact.email } : {}), ...(primaryContact.phone ? { phone: primaryContact.phone } : {}), ...(primaryContact.address ? { address: primaryContact.address } : {}) } : null,
       form: {
         version: form.version,

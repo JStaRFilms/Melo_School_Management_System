@@ -39,9 +39,7 @@ export function AdminRecordSearch({ search, schoolId, access, branchScopedOnly, 
     { label: "Staff", rows: records.staff.map(row => ({ ...row, href: recordProfileHref("staff", {
       [row.href.includes("?membershipId=") ? "membershipId" : "userId"]: row.id,
     }) })) },
-    { label: "Classes", rows: records.classes.map(row => ({ ...row, href: recordProfileHref("class", {
-      classId: row.id, ...(row.sessionId ? { sessionId: row.sessionId } : {}),
-    }) })) },
+    { label: "Classes", rows: records.classes },
   ].map(group => ({ ...group, rows: group.rows.filter(row => row.branchId === schoolId &&
     getAdminWorkspaceAccess(row.href.split("?")[0], access, branchScopedOnly).state === "allowed") }));
   return <>

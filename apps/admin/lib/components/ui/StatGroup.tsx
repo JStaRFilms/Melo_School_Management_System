@@ -19,12 +19,12 @@ interface StatProps {
 export function Stat({ label, value, icon, description, className = "" }: StatProps) {
   return (
     <div className={`
-      flex flex-col gap-0.5 rounded-lg border border-slate-200 bg-white p-1.5 shadow-[0_4px_20px_rgb(0,0,0,0.03)] ring-1 ring-slate-950/5 
+      flex flex-col gap-0.5 rounded-lg border border-ui-border bg-ui-surface p-1.5 shadow-[0_4px_20px_rgb(0,0,0,0.03)] ring-1 ring-ui-border/20
       transition-all active:scale-[0.98] sm:p-2 ${className}
     `}>
       <div className="flex items-center gap-1">
         {icon && (
-          <div className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-md bg-slate-50 text-slate-400 border border-slate-100 sm:h-4 sm:w-4">
+          <div className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-md border border-ui-border bg-ui-surface-subtle text-ui-fg-muted sm:h-4 sm:w-4">
             {React.cloneElement(icon, {
               size: 10,
               strokeWidth: 2.5,
@@ -32,16 +32,16 @@ export function Stat({ label, value, icon, description, className = "" }: StatPr
             })}
           </div>
         )}
-        <p className="text-[9px] font-black uppercase tracking-[0.15em] text-slate-400 whitespace-nowrap opacity-80">
+        <p className="text-[11px] font-black uppercase tracking-[0.1em] text-ui-fg-muted">
           {label}
         </p>
       </div>
       <div className="flex items-baseline gap-1 px-0.5">
-        <span className="font-display text-base font-black tracking-tight text-slate-950 sm:text-lg">
+        <span className="font-display text-base font-black tracking-tight text-ui-fg sm:text-lg">
           {value}
         </span>
         {description && (
-          <span className="text-[9px] font-bold text-slate-300 uppercase tracking-widest">
+          <span className="text-[11px] font-bold text-ui-fg-muted uppercase tracking-widest">
             {description}
           </span>
         )}

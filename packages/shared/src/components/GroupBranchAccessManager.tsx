@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { UserMinus, UserPlus } from "lucide-react";
 import { formatBranchName } from "../branch-display";
 
@@ -56,6 +56,8 @@ interface RevocationInput {
 
 interface Props {
   groupSlug: string;
+  hideOptionIdentities?: boolean;
+  renderIdentity?: (id: string, value: string, kind?: "email" | "name") => ReactNode;
   branches: GroupBranchOption[];
   candidates: GroupStaffCandidate[];
   roleTemplates: GroupRoleTemplateOption[];
@@ -78,6 +80,8 @@ interface Props {
 
 export function GroupBranchAccessManager({
   groupSlug,
+  hideOptionIdentities = false,
+  renderIdentity = (_id, value) => value,
   branches,
   candidates,
   roleTemplates,
@@ -94,6 +98,7 @@ export function GroupBranchAccessManager({
   onLoadMoreCandidates,
   onLoadMoreStaff,
 }: Props) {
+  const confirmationId = useId();
   const [sourceSchoolId, setSourceSchoolId] = useState("");
   const [targetSchoolId, setTargetSchoolId] = useState("");
   const [personId, setPersonId] = useState("");
@@ -175,7 +180,7 @@ export function GroupBranchAccessManager({
             <option value="">Select staff source</option>
             {sourceBranches.map((branch) => (
               <option key={branch.schoolId} value={branch.schoolId}>
-                {formatBranchName(branch, branches)}
+                {hideOptionIdentities ? `Campus ${branches.indexOf(branch) + 1}` : formatBranchName(branch, branches)}
               </option>
             ))}
           </select>
@@ -192,7 +197,7 @@ export function GroupBranchAccessManager({
             <option value="">Select destination</option>
             {branches.map((branch) => (
               <option key={branch.schoolId} value={branch.schoolId}>
-                {formatBranchName(branch, branches)}
+                {hideOptionIdentities ? `Campus ${branches.indexOf(branch) + 1}` : formatBranchName(branch, branches)}
               </option>
             ))}
           </select>
@@ -234,9 +239,9 @@ export function GroupBranchAccessManager({
                 <option value="">
                   {candidatesLoading ? "Loading staff…" : "Select a person"}
                 </option>
-                {candidates.map((candidate) => (
+                {candidates.map((candidate, index) => (
                   <option key={candidate.personId} value={candidate.personId}>
-                    {candidate.name} · {candidate.currentRole}
+                    {hideOptionIdentities ? `Staff member ${index + 1}` : candidate.name} · {candidate.currentRole}
                     {candidate.targetMembershipStatus ? " · reactivate" : ""}
                   </option>
                 ))}
@@ -293,19 +298,20 @@ export function GroupBranchAccessManager({
           </div>
           {selectedCandidate && (
             <p className="text-xs text-ui-fg-muted">
-              Assigning {selectedCandidate.name} ({selectedCandidate.email}) to
-              {" "}{formatBranchName(targetBranch, branches)}. Their existing login remains unchanged.
+              Assigning {renderIdentity(`${selectedCandidate.personId}:assignment`, selectedCandidate.name)} ({renderIdentity(`${selectedCandidate.personId}:assignment`, selectedCandidate.email, "email")}) to
+              {" "}{renderIdentity(`${targetBranch.schoolId}:assignment`, formatBranchName(targetBranch, branches))}. Their existing login remains unchanged.
             </p>
           )}
-          <label className="block text-sm font-medium text-ui-fg">
-            Type <span className="font-mono">{targetBranch.slug}</span> to confirm
+          <div className="block text-sm font-medium text-ui-fg">
+            <div id={`${confirmationId}-grant`}>Type <span className="font-mono">{renderIdentity(`${targetBranch.schoolId}:grant-confirmation`, targetBranch.slug)}</span> to confirm</div>
             <input
               required
+              aria-labelledby={`${confirmationId}-grant`}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
               className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 font-mono"
             />
-          </label>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
@@ -330,7 +336,7 @@ export function GroupBranchAccessManager({
       {targetBranch && (
         <div className="mt-6 border-t border-ui-border pt-5">
           <h3 className="text-sm font-semibold text-ui-fg">
-            Active staff in {formatBranchName(targetBranch, branches)}
+            Active staff in {renderIdentity(`${targetBranch.schoolId}:active-staff`, formatBranchName(targetBranch, branches))}
           </h3>
           {branchStaffLoading ? (
             <p className="mt-3 text-sm text-ui-fg-muted">Loading branch staff…</p>
@@ -342,9 +348,9 @@ export function GroupBranchAccessManager({
                 <li key={member.personId} className="p-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-sm font-semibold text-ui-fg">{member.name}</p>
+                      <p className="text-sm font-semibold text-ui-fg">{renderIdentity(`${member.personId}:branch-staff`, member.name)}</p>
                       <p className="text-xs text-ui-fg-muted">
-                        {member.email} · {member.displayTitle ?? member.role}
+                        {renderIdentity(`${member.personId}:branch-staff`, member.email, "email")} · {member.displayTitle ?? member.role}
                       </p>
                     </div>
                     <button
@@ -392,7 +398,7 @@ export function GroupBranchAccessManager({
           }}
         >
           <p className="text-sm font-semibold text-status-error-fg">
-            Revoke {selectedRevocation.name} from {formatBranchName(targetBranch, branches)}
+            Revoke {renderIdentity(`${selectedRevocation.personId}:revocation`, selectedRevocation.name)} from {renderIdentity(`${targetBranch.schoolId}:revocation`, formatBranchName(targetBranch, branches))}
           </p>
           <label className="block text-sm font-medium text-status-error-fg">
             Reason
@@ -405,15 +411,16 @@ export function GroupBranchAccessManager({
               className="mt-1 min-h-20 w-full rounded-lg border border-status-error-border bg-ui-surface p-2.5"
             />
           </label>
-          <label className="block text-sm font-medium text-status-error-fg">
-            Type <span className="font-mono">{targetBranch.slug}</span> to confirm
+          <div className="block text-sm font-medium text-status-error-fg">
+            <div id={`${confirmationId}-revoke`}>Type <span className="font-mono">{renderIdentity(`${targetBranch.schoolId}:revoke-confirmation`, targetBranch.slug)}</span> to confirm</div>
             <input
               required
+              aria-labelledby={`${confirmationId}-revoke`}
               value={revokeConfirmation}
               onChange={(event) => setRevokeConfirmation(event.target.value)}
               className="mt-1 w-full rounded-lg border border-status-error-border bg-ui-surface p-2.5 font-mono"
             />
-          </label>
+          </div>
           <div className="flex gap-3">
             <button
               type="submit"
@@ -434,7 +441,7 @@ export function GroupBranchAccessManager({
       )}
 
       <p className="mt-4 text-xs text-ui-fg-muted">
-        Group: <span className="font-mono">{groupSlug}</span>. Revocation takes
+        Group: <span className="font-mono">{renderIdentity("group-slug", groupSlug)}</span>. Revocation takes
         effect on the next authorized branch request; it does not delete the person.
       </p>
     </section>

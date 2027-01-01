@@ -12,6 +12,16 @@ const mocks = vi.hoisted(() => ({
   recertify: vi.fn(),
 }));
 
+vi.mock("@/AuthProvider", () => ({
+  useAuth: () => ({
+    workspaceAccess: {
+      state: "ready",
+      branch: { schoolId: "school-1" },
+      effectiveCapabilities: ["academic.report_cards.publish_final"],
+      compatibility: { permissionManaged: true },
+    },
+  }),
+}));
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
   useMutation: (ref: FunctionReference<"mutation">) =>

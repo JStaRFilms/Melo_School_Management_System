@@ -120,14 +120,23 @@ async function enrollmentMetric(
     .take(SOURCE_ROW_LIMIT + 1);
   if (students.length > SOURCE_ROW_LIMIT)
     return overflowMetric("enrollment", "Student roster");
-  const activeUserIds = new Set<string>();
+  const currentStudents: Doc<"students">[] = [];
   let excluded = 0;
   for (const student of students) {
     if (!isCurrentEnrollment(student)) {
       excluded += 1;
-      continue;
+    } else {
+      currentStudents.push(student);
     }
-    const user = await ctx.db.get(student.userId);
+  }
+  const uniqueUserIds = [...new Set(currentStudents.map((s) => s.userId))];
+  const userDocs = await Promise.all(uniqueUserIds.map((id) => ctx.db.get(id)));
+  const usersById = new Map<Id<"users">, Doc<"users"> | null>(
+    uniqueUserIds.map((id, index) => [id, userDocs[index]]),
+  );
+  const activeUserIds = new Set<string>();
+  for (const student of currentStudents) {
+    const user = usersById.get(student.userId) ?? null;
     if (
       !isActiveStudentUser(user, schoolId) ||
       !user ||
@@ -224,16 +233,23 @@ async function attendanceMetric(
       "Only complete terms are used; partial-term attendance is not inferred.",
     );
   const termIds = new Set(terms.map((term) => String(term._id)));
-  const [classRows, studentRows] = await Promise.all([
-    ctx.db
-      .query("reportCardAttendanceClassValues")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .take(SOURCE_ROW_LIMIT + 1),
+  const [classRowsByTerm, studentRows] = await Promise.all([
+    Promise.all(
+      terms.map((term) =>
+        ctx.db
+          .query("reportCardAttendanceClassValues")
+          .withIndex("by_school_and_term", (q) =>
+            q.eq("schoolId", schoolId).eq("termId", term._id),
+          )
+          .take(SOURCE_ROW_LIMIT + 1),
+      ),
+    ),
     ctx.db
       .query("reportCardAttendanceStudentValues")
       .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
       .take(SOURCE_ROW_LIMIT + 1),
   ]);
+  const classRows = classRowsByTerm.flat();
   if (
     classRows.length > SOURCE_ROW_LIMIT ||
     studentRows.length > SOURCE_ROW_LIMIT
@@ -362,15 +378,34 @@ async function financeMetric(
     entry.outstanding += invoice.balanceDue;
     entry.waived += invoice.waiverAmount;
   }
-  for (const payment of payments) {
-    const status = await receiptStatus(ctx, payment);
-    if (status !== "successful" && status !== "reconciled") continue;
-    let currency = invoiceCurrency.get(String(payment.invoiceId));
-    if (!currency) {
-      const invoice = await ctx.db.get(payment.invoiceId);
-      if (!invoice || invoice.schoolId !== schoolId) continue;
-      currency = invoice.currency;
+  const paymentStatuses = await Promise.all(
+    payments.map((payment) => receiptStatus(ctx, payment)),
+  );
+  const eligiblePayments = payments.filter((_, index) => {
+    const status = paymentStatuses[index];
+    return status === "successful" || status === "reconciled";
+  });
+  const missingInvoiceIds = [
+    ...new Set(
+      eligiblePayments
+        .map((payment) => payment.invoiceId)
+        .filter((invoiceId) => !invoiceCurrency.has(String(invoiceId))),
+    ),
+  ];
+  if (missingInvoiceIds.length > 0) {
+    const fetchedInvoices = await Promise.all(
+      missingInvoiceIds.map((invoiceId) => ctx.db.get(invoiceId)),
+    );
+    for (let i = 0; i < missingInvoiceIds.length; i += 1) {
+      const invoice = fetchedInvoices[i];
+      if (invoice && invoice.schoolId === schoolId) {
+        invoiceCurrency.set(String(missingInvoiceIds[i]), invoice.currency);
+      }
     }
+  }
+  for (const payment of eligiblePayments) {
+    const currency = invoiceCurrency.get(String(payment.invoiceId));
+    if (!currency) continue;
     ensure(currency).collected += payment.amountApplied;
   }
   const details = [...values.entries()]
@@ -637,49 +672,51 @@ export async function getOperationalOverviewHelper(
     const terms = aggregateSourcesAllowed
       ? await periodTerms(ctx, school._id, args.startDate, args.endDate)
       : null;
-    const metrics: Metric[] = [];
-    for (const definition of dimensions) {
-      const enabled =
-        !definition.module || school.features?.[definition.module] !== false;
-      const allowed = capabilities.includes(definition.capability);
-      if (!enabled) {
-        metrics.push(
-          metric(
-            definition.key,
-            "module_disabled",
-            null,
-            "Branch module is disabled.",
-            "No source records were read for this dimension.",
-          ),
-        );
-      } else if (!allowed) {
-        metrics.push(
-          metric(
-            definition.key,
-            "denied",
-            null,
-            "The active branch membership lacks the required summary capability.",
-            "No source records were read for this dimension.",
-          ),
-        );
-      } else if (!aggregateSourcesAllowed) {
-        metrics.push(unavailableForLargeGroup(definition.key));
-      } else if (definition.key === "enrollment") {
-        metrics.push(await enrollmentMetric(ctx, school._id));
-      } else if (definition.key === "attendance") {
-        metrics.push(await attendanceMetric(ctx, school._id, terms));
-      } else if (definition.key === "finance") {
-        metrics.push(
-          await financeMetric(ctx, school._id, args.startDate, args.endDate),
-        );
-      } else if (definition.key === "staffing") {
-        metrics.push(await staffingMetric(ctx, school._id));
-      } else {
-        metrics.push(
-          await academicsMetric(ctx, school._id, args.startDate, args.endDate),
-        );
-      }
-    }
+    const metrics = await Promise.all(
+      dimensions.map((definition) => {
+        const enabled =
+          !definition.module || school.features?.[definition.module] !== false;
+        const allowed = capabilities.includes(definition.capability);
+        if (!enabled) {
+          return Promise.resolve(
+            metric(
+              definition.key,
+              "module_disabled",
+              null,
+              "Branch module is disabled.",
+              "No source records were read for this dimension.",
+            ),
+          );
+        }
+        if (!allowed) {
+          return Promise.resolve(
+            metric(
+              definition.key,
+              "denied",
+              null,
+              "The active branch membership lacks the required summary capability.",
+              "No source records were read for this dimension.",
+            ),
+          );
+        }
+        if (!aggregateSourcesAllowed) {
+          return Promise.resolve(unavailableForLargeGroup(definition.key));
+        }
+        if (definition.key === "enrollment") {
+          return enrollmentMetric(ctx, school._id);
+        }
+        if (definition.key === "attendance") {
+          return attendanceMetric(ctx, school._id, terms);
+        }
+        if (definition.key === "finance") {
+          return financeMetric(ctx, school._id, args.startDate, args.endDate);
+        }
+        if (definition.key === "staffing") {
+          return staffingMetric(ctx, school._id);
+        }
+        return academicsMetric(ctx, school._id, args.startDate, args.endDate);
+      }),
+    );
     branches.push({
       ...base,
       access: "scoped",

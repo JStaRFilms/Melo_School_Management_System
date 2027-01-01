@@ -7,8 +7,23 @@ const nextConfig = {
   // Emit the published tenant icon in the initial document head.
   htmlLimitedBots: /.*/,
   transpilePackages: ["@school/observability", "@school/ui"],
+  experimental: {
+    optimizePackageImports: [
+      "@school/shared",
+      "@school/ui",
+      "lucide-react",
+      "@formkit/auto-animate",
+    ],
+  },
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] }];
+    return [
+      { source: "/review/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      { source: "/api/auth/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      {
+        source: "/:file(melo-favicon\\.png|apple-icon\\.png|og-image\\.png)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+    ];
   },
 };
 

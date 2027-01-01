@@ -29,7 +29,7 @@ export function StudentCountValue({ school }: { school: CountedSchool }) {
     try {
       await recalculate({ schoolId: school._id as never } as never);
       appToast.success("Student count calculated", {
-        description: `${school.name} now has a current enrollment count.`,
+        description: "The school now has a current enrollment count.",
       });
     } catch (error) {
       appToast.error("Could not calculate student count", {
