@@ -8,7 +8,7 @@ function getConvexUrl() {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ materialId: string }> }
 ) {
   const token = await getToken();
@@ -22,13 +22,14 @@ export async function GET(
   }
 
   const { materialId } = await context.params;
+  const schoolId = new URL(request.url).searchParams.get("schoolId") ?? undefined;
   const client = new ConvexHttpClient(convexUrl);
   client.setAuth(token);
 
   try {
     const access = await client.query(
       api.functions.academic.lessonKnowledgeAdmin.getAdminKnowledgeMaterialOriginalFileAccess,
-      { materialId: materialId as never }
+      { materialId: materialId as never, schoolId: schoolId as never }
     );
 
     const upstream = await fetch(access.downloadUrl, { cache: "no-store" });

@@ -1803,11 +1803,11 @@ export const getStudentProfile = query({
       enrollmentStatus: student.enrollmentStatus ?? "active",
       enrollmentRevision: student.enrollmentRevision ?? 0,
       graduatedAt: student.graduatedAt ?? null,
-      graduatingSessionId: student.graduatingSessionId ?? null,
+      graduatingSessionId: gradSessionDoc?.schoolId === schoolId ? gradSessionDoc._id : null,
       graduatingSessionName: gradSessionDoc?.schoolId === schoolId
         ? normalizeHumanName(gradSessionDoc.name)
         : null,
-      graduatingClassId: student.graduatingClassId ?? null,
+      graduatingClassId: gradClassDoc?.schoolId === schoolId ? gradClassDoc._id : null,
       graduatingClassName: gradClassDoc?.schoolId === schoolId
         ? normalizeHumanName(gradClassDoc.name)
         : null,
@@ -2178,14 +2178,15 @@ export const deleteStudent = mutation({
 });
 
 export const restoreStudent = mutation({
-  args: { studentId: v.id("students") },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
     await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId) {
@@ -3545,8 +3546,10 @@ async function loadStudentFamilyProfile(
           a.admissionNumber.localeCompare(b.admissionNumber),
         )
         .map(async (familyStudent) => {
+          const className = classNameById.get(String(familyStudent.classId));
           const familyStudentUser = await ctx.db.get(familyStudent.userId);
-          if (!familyStudentUser || familyStudentUser.isArchived) {
+          if (!className || !familyStudentUser || familyStudentUser.schoolId !== schoolId ||
+            familyStudentUser.role !== "student" || familyStudentUser.isArchived) {
             return null;
           }
           const studentName = getReadableUserName(familyStudentUser);
@@ -3555,9 +3558,7 @@ async function loadStudentFamilyProfile(
             studentName: studentName.displayName || "Unnamed Student",
             admissionNumber: familyStudent.admissionNumber,
             classId: familyStudent.classId,
-            className:
-              classNameById.get(String(familyStudent.classId)) ??
-              "Unassigned Class",
+            className,
           };
         }),
     )

@@ -291,13 +291,14 @@ export default function TeacherLibraryPage() {
   const handleUpload = async (data: KnowledgeMaterialUploadInput) => {
     setIsUploading(true);
     try {
+      if (!schoolId) throw new Error("Select an active school before uploading.");
       const uploadEndpoint = resolveKnowledgeMaterialUploadEndpoint(
         process.env.NEXT_PUBLIC_CONVEX_SITE_URL,
         process.env.NEXT_PUBLIC_CONVEX_URL,
       );
       const uploadToken = crypto.randomUUID();
       const upload = (await requestKnowledgeMaterialUpload({
-        ...(schoolId ? { schoolId } : {}),
+        schoolId,
         uploadToken,
         fileName: data.file.name,
         contentType: data.contentType,
@@ -330,6 +331,7 @@ export default function TeacherLibraryPage() {
       );
       if (!response.ok) throw new Error("The secure file transfer was rejected.");
       await finalizeKnowledgeMaterialUpload({
+        schoolId,
         uploadIntentId: upload.uploadIntentId as never,
       } as never);
       appToast.success(uploadIntentSuccessMessage(data.uploadIntent));

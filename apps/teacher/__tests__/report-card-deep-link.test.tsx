@@ -56,7 +56,7 @@ it("opens the verified graded report from a teacher legacy link", () => {
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-default" });
   expect(state.extrasHref).toBe("/assessments/report-card-extras");
 });
-it("threads the selected non-default schoolId through report-card queries and hides unscoped extras link", () => {
+it("threads the selected non-default schoolId through report-card queries and keeps the scoped extras link", () => {
   state.mode = "graded";
   state.schoolId = "school-branch-b";
   state.selectedSchoolId = "school-branch-b";
@@ -65,7 +65,7 @@ it("threads the selected non-default schoolId through report-card queries and hi
   expect(state.calls.find(call => call.name.endsWith("getStaffPeriodReportMode"))?.args).toMatchObject({ schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentsForReportCardBatch"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
-  expect(state.extrasHref).toBeUndefined();
+  expect(state.extrasHref).toBe("/assessments/report-card-extras");
 });
 it("opens a midterm report in its own lane without exam or grade columns in raw mode", () => {
   state.mode = "graded";

@@ -21,16 +21,26 @@ import { admissionParentGuardian, emptyAdmissionContact, restoreAdmissionContact
 import { StudentCreationForm } from "../components/StudentCreationForm";
 import { PortalCredentialPanel } from "../components/PortalCredentialPanel";
 import { uploadStudentPhoto } from "../components/studentPhotoUpload";
-import type { ClassSummary, EnrollmentNotice } from "../components/types";
+import type { EnrollmentNotice } from "../components/types";
 import { studentWorkspaceHref } from "../student-workspace-links";
 
 export default function StudentOnboardingPage() {
   const { workspaceAccess, session } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
-  const canOverrideAdmissionNumber = Boolean(workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("enrollment.admissions.override_number"));
-  const classes = useQuery("functions/academic/academicSetup:listClassOptions" as never) as ClassSummary[] | undefined;
+  if (workspaceAccess?.state !== "ready") return <p role="status">Checking school access…</p>;
+  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  return <StudentOnboarding key={`${schoolId}:${workspaceAccess.compatibility.legacyUserId}:${session?.user.id}`}
+    schoolId={schoolId} accountId={session?.user.id}
+    canOverrideAdmissionNumber={workspaceAccess.effectiveCapabilities.includes("enrollment.admissions.override_number")} />;
+}
+
+function StudentOnboarding({ schoolId, accountId, canOverrideAdmissionNumber }: {
+  schoolId: Id<"schools">;
+  accountId?: string;
+  canOverrideAdmissionNumber: boolean;
+}) {
+  const classes = useQuery(api.functions.academic.academicSetup.listClassOptions, { schoolId });
   const createStudent = useMutation(api.functions.academic.studentEnrollment.createStudent);
-  const saveStudentPhoto = useAction("functions/academic/studentEnrollment:saveStudentPhoto" as never);
+  const saveStudentPhoto = useAction(api.functions.academic.studentEnrollment.saveStudentPhoto);
   const [firstName, setFirstName] = useState("");
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -63,18 +73,18 @@ export default function StudentOnboardingPage() {
   const sectionRef = useRef<HTMLDivElement>(null);
   const connection = useDraftConnection();
   const selectedClassLevel = classes?.find(item => item._id === selectedClassId)?.level;
-  const numbering = useQuery(api.functions.academic.admissionNumbers.getAdmissionNumberPolicy, schoolId ? { schoolId, ...(selectedClassLevel ? { level: selectedClassLevel } : {}) } : "skip");
-  const profile = useQuery(api.functions.academic.studentEnrollment.getStudentProfile, completedStudentId ? { studentId: completedStudentId } : "skip");
-  const family = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, completedStudentId ? { studentId: completedStudentId } : "skip");
+  const numbering = useQuery(api.functions.academic.admissionNumbers.getAdmissionNumberPolicy, { schoolId, ...(selectedClassLevel ? { level: selectedClassLevel } : {}) });
+  const profile = useQuery(api.functions.academic.studentEnrollment.getStudentProfile, completedStudentId ? { schoolId, studentId: completedStudentId } : "skip");
+  const family = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, completedStudentId ? { schoolId, studentId: completedStudentId } : "skip");
   const draftData = useMemo<DraftPayload<"student_onboarding">>(() => ({
     firstName, middleName, lastName, admissionNumber, admissionNumberMode, overrideReason, overrideConfirmed,
     overrideCounterDecision, advanceCounterTo, reviewedNumbering: null, gender, houseName, dateOfBirth,
     guardianName, guardianPhone, emergencyContactMode, address, addressMode: "residential", classId: selectedClassId,
     ...contact, provisionStudentPortalAccess: false, provisionParentPortalAccess: false, enrollmentRequestKey,
   }), [firstName, middleName, lastName, admissionNumber, admissionNumberMode, overrideReason, overrideConfirmed, overrideCounterDecision, advanceCounterTo, gender, houseName, dateOfBirth, guardianName, guardianPhone, emergencyContactMode, address, selectedClassId, contact, enrollmentRequestKey]);
-  const dirty = isSubmitting || Boolean(firstName || middleName || lastName || admissionNumber || gender || houseName || dateOfBirth || guardianName || guardianPhone || address || selectedClassId || contact.contactChoice !== "none" || studentPhotoFile || overrideReason);
+  const dirty = isSubmitting || Boolean(firstName || middleName || lastName || admissionNumber || gender || houseName || dateOfBirth || guardianName || guardianPhone || address || selectedClassId || contact.contactChoice !== "none" || studentPhotoFile || admissionNumberMode !== "automatic" || overrideReason || overrideConfirmed || overrideCounterDecision || advanceCounterTo || emergencyContactMode !== "primary");
   const draft = usePersistentFormDraft({
-    formKey: "student_onboarding", schoolId, accountId: session?.user.id, connection, currentData: draftData,
+    formKey: "student_onboarding", schoolId, accountId, connection, currentData: draftData,
     isDirty: dirty, instanceKey: draftInstanceKey,
     onRestore: payload => {
       setFirstName(payload.firstName); setMiddleName(payload.middleName ?? ""); setLastName(payload.lastName);
@@ -97,7 +107,7 @@ export default function StudentOnboardingPage() {
     setStudentPhotoFile(null); setStudentPhotoResetKey(key => key + 1); setEnrollmentRequestKey(crypto.randomUUID());
     submittedArgs.current = null; setHasReviewedRequest(false);
   };
-  const requestDeparture = useDirtyForm({ name: "Student admission", isDirty: dirty, save: draft.retrySave, discard: async () => {
+  const requestDeparture = useDirtyForm({ name: "Student admission", isDirty: dirty, save: studentPhotoFile || isSubmitting ? undefined : draft.retrySave, discard: async () => {
     if (submitting.current) throw new Error("Wait for admission to finish.");
     await draft.handleDiscardDraft(); resetForm(); setCompletedStudentId(null);
   } });
@@ -123,7 +133,7 @@ export default function StudentOnboardingPage() {
         const closure = await draft.prepareSubmission();
         const governed = Boolean(numbering.policy);
         submittedArgs.current = {
-          requestKey: enrollmentRequestKey, firstName: name.firstName, middleName: name.middleName || undefined, lastName: name.lastName,
+          schoolId, requestKey: enrollmentRequestKey, firstName: name.firstName, middleName: name.middleName || undefined, lastName: name.lastName,
           admissionNumber: governed && admissionNumberMode === "automatic" ? "" : admissionNumber.trim(),
           classId: selectedClassId as Id<"classes">, gender, houseName: houseName.trim() || null,
           dateOfBirth: dateOfBirth ? new Date(dateOfBirth).getTime() : null, address: address.trim() || null,
@@ -145,7 +155,7 @@ export default function StudentOnboardingPage() {
       setCompletedStudentId(id); draft.submissionSucceeded();
       let photoError: string | null = null;
       if (studentPhotoFile) {
-        try { await uploadStudentPhoto(studentPhotoFile, id, saveStudentPhoto); }
+        try { await uploadStudentPhoto(studentPhotoFile, id, saveStudentPhoto, schoolId); }
         catch (error) { photoError = getUserFacingErrorMessage(error, "Photo upload failed."); }
       }
       resetForm(); setDraftInstanceKey(key => key + 1);
@@ -167,7 +177,7 @@ export default function StudentOnboardingPage() {
       <div className="space-y-4 border-t border-ui-border p-3 sm:p-4">
     <PersistentFormDraftControls draft={draft} formTitle="student admission" isDirty={dirty} excludedFieldsNotice="Photos and passwords are not saved. Reselect the photo after recovery." onDiscard={async () => { await draft.handleDiscardDraft(); resetForm(); setDraftInstanceKey(key => key + 1); }} />
     {hasReviewedRequest && !isSubmitting && <p role="status">A reviewed request is pending. Retry sends the same details. Discard the form before starting a different admission.</p>}
-      <StudentCreationForm selectedClassName={classes.find(item => item._id === selectedClassId)?.name ?? "Select class"}
+      <StudentCreationForm schoolId={schoolId} selectedClassName={classes.find(item => item._id === selectedClassId)?.name ?? "Select class"}
         classes={classes} selectedClassId={selectedClassId} onClassIdChange={setSelectedClassId}
         draftStatus={draft.status} draftLastSavedAt={draft.lastSavedAt}
         locked={hasReviewedRequest}
@@ -194,8 +204,8 @@ export default function StudentOnboardingPage() {
     {completedStudentId && profile && <section className="space-y-3 border-t border-ui-border pt-4">
       <h2 className="font-bold">Completed admission: {profile.displayName}</h2>
       <Link href={studentWorkspaceHref("editor", { schoolId, studentId: completedStudentId, classId: profile.classId })}>Open student profile</Link>
-      <PortalCredentialPanel key={profile.userId} title="Student portal access" userId={profile.userId} userName={profile.displayName} email={profile.email} onNotice={showNotice} />
-      {family?.parents.map(parent => <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={showNotice} />)}
+      <PortalCredentialPanel key={profile.userId} schoolId={schoolId} title="Student portal access" userId={profile.userId} userName={profile.displayName} email={profile.email} onNotice={showNotice} />
+      {family?.parents.map(parent => <PortalCredentialPanel key={parent.parentUserId} schoolId={schoolId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={showNotice} />)}
     </section>}
       </div>
     </WorkspacePanel>

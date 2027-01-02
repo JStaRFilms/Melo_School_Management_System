@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import { afterEach, expect, it, vi } from "vitest";
 import ExamEntryPage from "../app/assessments/exams/entry/page";
 
@@ -9,6 +10,8 @@ const state = vi.hoisted(() => ({
   gradedOptions: [{ id: "art", name: "Art" }] as { id: string; name: string }[] | undefined,
   assignedClasses: [{ _id: "class", name: "Nursery" }] as { _id: string; name: string }[] | undefined,
   refreshBoundaries: [] as number[],
+  rows: [] as Array<{ studentId: string; studentName: string; comment: string; issued: boolean }>,
+  save: vi.fn(),
   calls: [] as Array<{ name: string; args: unknown }>,
 }));
 vi.mock("@/lib/convex-runtime", () => ({ isConvexConfigured: () => true }));
@@ -21,7 +24,7 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     if (name.endsWith("getEntryClassMode")) return state.entry;
     if (name.endsWith("getSubjectOptions")) return state.options;
-    if (name.endsWith("getSheet")) return [];
+    if (name.endsWith("getSheet")) return state.rows;
     if (name.endsWith("getTeacherSessions")) return [{ _id: "session", name: "2025" }];
     if (name.endsWith("getTeacherAssignableClasses")) return state.assignedClasses;
     if (name.endsWith("getTermsBySession")) return [{ id: "term", name: "First" }];
@@ -39,10 +42,10 @@ vi.mock("convex/react", () => ({
     }
     return [];
   },
-  useMutation: () => vi.fn(),
+  useMutation: () => state.save,
 }));
 vi.mock("../app/assessments/exams/entry/components/ExamEntryWorkspace", () => ({ ExamEntryWorkspace: ({ subjectUnavailable, isLoadingSubjects }: { subjectUnavailable?: boolean; isLoadingSubjects?: boolean }) => <div><p>Graded entry</p>{subjectUnavailable ? <p role="status">Choose an available subject</p> : isLoadingSubjects ? <p role="status">Loading available subjects</p> : null}</div> }));
-afterEach(() => { cleanup(); state.calls.length = 0; state.options = [{ id: "art", name: "Art" }]; state.gradedOptions = [{ id: "art", name: "Art" }]; state.assignedClasses = [{ _id: "class", name: "Nursery" }]; state.refreshBoundaries = []; });
+afterEach(() => { cleanup(); state.calls.length = 0; state.options = [{ id: "art", name: "Art" }]; state.gradedOptions = [{ id: "art", name: "Art" }]; state.assignedClasses = [{ _id: "class", name: "Nursery" }]; state.refreshBoundaries = []; state.rows = []; state.save.mockReset(); });
 
 it("keeps a stable asOf timestamp and refreshes only at server nextRefreshAt boundaries with timer cleanup", () => {
   vi.useFakeTimers();
@@ -134,19 +137,23 @@ it("shows assignment guidance for narrative exam officer or stale teacher class 
   expect(state.calls.some(call => call.name.endsWith("getSubjectOptions") || call.name.endsWith("getSheet") && call.args !== "skip")).toBe(false);
   expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(false);
 });
-it("mounts narrative entry for a teacher assigned to the class", () => {
+it("mounts narrative entry and saves explicitly within the verified school", async () => {
   state.entry = { mode: "narrative", canEnterNarrative: true };
-  render(<ExamEntryPage />);
+  state.rows = [{ studentId: "branch-student", studentName: "Branch pupil", comment: "", issued: false }];
+  render(<ExamEntryPage />, { wrapper: DepartureGuardProvider });
   expect(screen.getByText("Subject comments")).toBeTruthy();
   expect(state.calls).toContainEqual({ name: "functions/academic/narrativeEntrySheet:getSubjectOptions", args: { schoolId: "school", classId: "class", sessionId: "session", termId: "term" } });
   expect(state.calls).toContainEqual({ name: "functions/academic/narrativeEntrySheet:getSheet", args: { schoolId: "school", classId: "class", sessionId: "session", termId: "term", subjectId: "art" } });
   expect(state.calls.some(call => call.name.endsWith("getSheet") && call.args !== "skip")).toBe(true);
   expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(false);
+  fireEvent.change(screen.getByRole("textbox", { name: /Branch pupil/ }), { target: { value: "Comments for this branch" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(state.save).toHaveBeenCalledWith({ schoolId: "school", classId: "class", sessionId: "session", termId: "term", subjectId: "art", studentId: "branch-student", comment: "Comments for this branch" }));
 });
 it("waits for subject options and rejects an unavailable URL subject without querying the roster", () => {
   state.entry = { mode: "narrative", canEnterNarrative: true };
   state.options = undefined;
-  const view = render(<ExamEntryPage />);
+  const view = render(<ExamEntryPage />, { wrapper: DepartureGuardProvider });
   expect(state.calls.find(call => call.name.endsWith("getSheet"))?.args).toBe("skip");
   state.options = [{ id: "music", name: "Music" }];
   view.rerender(<ExamEntryPage />);

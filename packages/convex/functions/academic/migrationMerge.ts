@@ -132,6 +132,7 @@ export const approveImportWorkspace = mutation({
         numItems: batchSize,
         cursor: starting ? null : (workspace.planningCursor ?? null),
       });
+    if (page.page.some(record => record.schoolId !== args.schoolId)) throw new ConvexError("Import row belongs to another school");
 
     const legacyPlanningCounter =
       workspace.planningCounterKey !== undefined &&
@@ -158,6 +159,7 @@ export const approveImportWorkspace = mutation({
     const reviewedRows = await ctx.db
       .query("stagedImportRecords")
       .withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .take(1000);
     const reservedPlanNumbers = new Set(
       reviewedRows.flatMap((record) => {
@@ -180,7 +182,7 @@ export const approveImportWorkspace = mutation({
       for (const record of reviewedRows) {
         if (record.advanceCounterTo === undefined || !record.selectedClassId) continue;
         const selectedClass = await ctx.db.get(record.selectedClassId);
-        if (!selectedClass) continue;
+        if (selectedClass?.schoolId !== args.schoolId) continue;
         const current = await proposeAdmissionNumberHelper(ctx, { schoolId: args.schoolId, level: selectedClass.level });
         let state = planningCounters.find((item) => item.key === current.counterKey);
         if (!state) {
@@ -452,6 +454,7 @@ export const reopenIncompleteImportReview = mutation({
       .withIndex("by_workspaceId_and_isCommitted", (q) =>
         q.eq("workspaceId", workspace._id).eq("isCommitted", false),
       )
+      .filter(q => q.eq(q.field("schoolId"), args.schoolId))
       .first();
     if (!incomplete)
       throw new ConvexError("No incomplete rows require reconciliation");
@@ -560,6 +563,7 @@ export const commitImportWorkspace = mutation({
     }> = [];
 
     for (const record of page.page) {
+      if (record.schoolId !== args.schoolId) throw new ConvexError("Import row belongs to another school");
       if (record.isCommitted) continue;
       await validateReviewedRecord(
         ctx,

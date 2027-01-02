@@ -1,4 +1,5 @@
 import React, { useState, useRef } from "react";
+import { useDirtyForm } from "../../drafts";
 import { UploadCloud, FileSpreadsheet, ArrowRight, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import {
   parseSpreadsheetContent,
@@ -16,12 +17,18 @@ export interface WorkspaceUploadCardProps {
 
 export function WorkspaceUploadCard({ onStartIngest, isIngesting }: WorkspaceUploadCardProps) {
   const currentYear = new Date().getFullYear();
-  const [workspaceName, setWorkspaceName] = useState(`${currentYear}/${currentYear + 1} Baseline Intake`);
+  const defaultName = `${currentYear}/${currentYear + 1} Baseline Intake`;
+  const [workspaceName, setWorkspaceName] = useState(defaultName);
   const [parseResult, setParseResult] = useState<SpreadsheetParseResult | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  useDirtyForm({ name: "Spreadsheet upload", isDirty: Boolean(parseResult) || workspaceName !== defaultName || isParsing || isIngesting, discard: () => {
+    if (isParsing || isIngesting) throw new Error("Wait for the spreadsheet upload to finish.");
+    setWorkspaceName(defaultName); setParseResult(null); setFileName(null); setParseError(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  } });
 
   const handleFile = async (file: File) => {
     setFileName(file.name);

@@ -5,6 +5,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { correctionScope, correctionPayload, correctionState, type CorrectionScope } from "./profileCorrectionContract";
 import { parentInSchool, parentProjection, correctionTargets, targetBaseline, normalizedCorrection, applyCorrection, validateScope, validateCorrectionNameScope, correctionError } from "./profileCorrectionTargets";
 import { getAuthenticatedSchoolMembership, assertAdminForSchool } from "./auth";
+import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
 import { requiresCorrectionNamePair } from "@school/shared/profile-corrections";
 
@@ -22,6 +23,7 @@ function key(value: string) {
 async function adminInSchool(ctx: Context, schoolId: Id<"schools">) {
   const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId, capability: "enrollment.intakes.manage" });
   await assertAdminForSchool(ctx, actor.userId, schoolId, actor.role);
+  await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
   return actor;
 }
 async function loadRequest(ctx: Context, args: { schoolId: Id<"schools">; requestId: Id<"profileCorrectionRequests"> }, admin = false) {

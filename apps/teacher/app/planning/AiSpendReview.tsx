@@ -8,7 +8,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 type Quote = { attemptId: Id<"usageOperationAttempts">; estimate: number; modelProfile: string; expiresAt: number; status: string; availableUnits: number; remainingAfterHold: number };
 type Pending = { quote: Quote; formKey: string; sourceCount: number; output: string; resolve: (id: Id<"usageOperationAttempts">) => void; reject: (reason: Error) => void };
 
-export function useAiSpendReview(formKey: string) {
+export function useAiSpendReview(formKey: string, schoolId?: Id<"schools">) {
   const formKeyRef = useRef(formKey);
   useLayoutEffect(() => {
     formKeyRef.current = formKey;
@@ -20,10 +20,11 @@ export function useAiSpendReview(formKey: string) {
   const recover = useAction(api.functions.academic.documentGeneration.recoverTeacherGenerationDraft);
   const confirm = useMutation(api.functions.academic.aiSpend.confirm);
   const cancel = useMutation(api.functions.academic.aiSpend.cancel);
-  const status = useQuery(api.functions.academic.aiSpend.status, lastAttempt ? { attemptId: lastAttempt } : "skip");
+  const scope = schoolId ? { schoolId } : {};
+  const status = useQuery(api.functions.academic.aiSpend.status, lastAttempt ? { ...scope, attemptId: lastAttempt } : "skip");
   async function cancelQuote(attemptId: Id<"usageOperationAttempts">): Promise<"cancelled" | "claimed" | "unverified"> {
     try {
-      await cancel({ attemptId });
+      await cancel({ ...scope, attemptId });
       return "cancelled";
     } catch (error) {
       setLastAttempt(attemptId);
@@ -64,7 +65,7 @@ export function useAiSpendReview(formKey: string) {
     setBusy(true);
     try {
       if (formKeyRef.current !== pending.formKey) throw new Error("The form changed. Review a new quote.");
-      await confirm({ attemptId: pending.quote.attemptId, expectedUnits: pending.quote.estimate, confirmation: "CONFIRM" });
+      await confirm({ ...scope, attemptId: pending.quote.attemptId, expectedUnits: pending.quote.estimate, confirmation: "CONFIRM" });
       if (formKeyRef.current !== pending.formKey) throw new Error("The form changed during confirmation.");
       pending.resolve(pending.quote.attemptId);
       setPending(null);
@@ -106,7 +107,7 @@ export function useAiSpendReview(formKey: string) {
         <p role="alert">{message}</p>
       </div>
     </div>}
-    {lastAttempt && !pending && <p role="status" className="px-4 py-2 text-xs text-slate-700">AI attempt: {status?.status ?? "checking"}. Reviewed hold {status?.estimate?.toLocaleString() ?? "…"} ai_tokens{status?.actualUnits != null ? `, measured ${status.actualUnits.toLocaleString()} tokens` : ""}{status?.resultId ? `. Draft ${status.resultId}` : ""}. {status?.status === "needs_reconciliation" ? "Platform must reconcile unknown provider usage. If a measured draft was staged, recover it below." : message}{!status?.resultId && (status?.status === "settled" || status?.status === "needs_reconciliation") && <button type="button" className="ml-2 underline" onClick={() => { void recover({ attemptId: lastAttempt }).catch(error => setMessage(error instanceof Error ? error.message : "Recovery unavailable. Contact Platform.")); }}>Recover saved draft without another AI call</button>}</p>}
+    {lastAttempt && !pending && <p role="status" className="px-4 py-2 text-xs text-slate-700">AI attempt: {status?.status ?? "checking"}. Reviewed hold {status?.estimate?.toLocaleString() ?? "…"} ai_tokens{status?.actualUnits != null ? `, measured ${status.actualUnits.toLocaleString()} tokens` : ""}{status?.resultId ? `. Draft ${status.resultId}` : ""}. {status?.status === "needs_reconciliation" ? "Platform must reconcile unknown provider usage. If a measured draft was staged, recover it below." : message}{!status?.resultId && (status?.status === "settled" || status?.status === "needs_reconciliation") && <button type="button" className="ml-2 underline" onClick={() => { void recover({ ...scope, attemptId: lastAttempt }).catch(error => setMessage(error instanceof Error ? error.message : "Recovery unavailable. Contact Platform.")); }}>Recover saved draft without another AI call</button>}</p>}
   </>;
   return { reviewAfterQuote, reviewDialog };
 }

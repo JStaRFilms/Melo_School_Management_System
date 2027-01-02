@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderWithTestingLibrary, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import { afterEach, expect, it, vi } from "vitest";
 import { PortalCredentialPanel } from "../app/academic/students/components/PortalCredentialPanel";
 
@@ -9,6 +11,7 @@ vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(),
 }));
 afterEach(() => { cleanup(); mocks.state = "provisioned"; mocks.email = "stable@school.local"; mocks.selfManaged = false; mocks.canInvite = undefined; mocks.hasActiveSchoolLogin = undefined; mocks.fail = false; vi.restoreAllMocks(); mocks.action.mockReset(); });
+const render = (ui: ReactElement) => renderWithTestingLibrary(ui, { wrapper: DepartureGuardProvider });
 const props = { title: "Portal access", userId: "user-one", userName: "Synthetic Student", email: "stored@school.local", onNotice: vi.fn() };
 
 it("reopens persisted provisioned state and actual login without a password replay or action", () => {

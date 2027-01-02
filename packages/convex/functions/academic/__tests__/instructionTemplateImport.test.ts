@@ -100,6 +100,22 @@ it("requires a capability-managed school administrator and rejects client-select
   expect(await f.records()).toEqual({ templates: [], knowledge: [], storage: [], audit: [], runs: [] });
 });
 
+it("attributes a non-default import to the selected branch and rechecks it before delivery", async () => {
+  const f = await fixture();
+  const admin = await f.actor("branch-admin");
+  const branch = await f.actor("branch-admin", f.otherSchoolId);
+  const file = await docx();
+  await expect(admin.session.action(analyze, { ...file, schoolId: f.otherSchoolId })).resolves.toMatchObject({ suggestedTitle: modelResult.output.suggestedTitle });
+  expect((await f.records()).runs).toMatchObject([{ schoolId: f.otherSchoolId, actorUserId: branch.userId }]);
+
+  mocks.generate.mockImplementationOnce(async () => {
+    await f.t.run(ctx => ctx.db.patch(branch.membershipId, { status: "suspended" }));
+    return modelResult;
+  });
+  await expect(admin.session.action(analyze, { ...file, schoolId: f.otherSchoolId })).rejects.toThrow(/permission to import/);
+  expect((await f.records()).audit).toMatchObject([{ outcome: "success" }, { schoolId: f.otherSchoolId, outcome: "denied" }]);
+});
+
 it.each(["docx", "pdf"] as const)("extracts ordered %s headings, proposes only, and logs without retaining the source", async (format) => {
   const f = await fixture();
   const admin = await f.actor("admin");
