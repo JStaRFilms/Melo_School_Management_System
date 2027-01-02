@@ -458,4 +458,13 @@ describe("Migration Lifecycle Engine", () => {
     ).rejects.toThrow("merge target is outside this school");
   });
 
+
+  it("Platform cannot manufacture or impersonate a tenant migration actor", async () => {
+    const { t, schoolA } = await setupTestFixture();
+    const platform = t.withIdentity({ subject: "auth-super-admin", issuer: "https://legacy-auth.test" });
+    const before = await t.run((ctx) => ctx.db.query("users").take(20));
+    await expect(platform.mutation(createWorkspace, { schoolId: schoolA, name: "Unauthorized", mode: "super_admin" })).rejects.toThrow();
+    expect(await t.run((ctx) => ctx.db.query("users").take(20))).toEqual(before);
+    expect(await t.run((ctx) => ctx.db.query("importWorkspaces").take(1))).toEqual([]);
+  });
 });

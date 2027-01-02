@@ -184,3 +184,68 @@ it.each(["teacher", "admin"] as const)(
     expect(await f.sessions()).toMatchObject({ page: [] });
   },
 );
+it("revokes every session for both auth IDs when the last teacher membership is archived", async () => {
+  const canonicalSubject = "canonical-staff-id";
+  const f = await canonicalFixture({ canonicalSubject });
+  await f.seedSessions(canonicalSubject, 101);
+  await f.seedSessions();
+  await f.seedSessions("unrelated");
+
+  await f.archive();
+
+  expect(await f.t.run((ctx) => ctx.db.get("persons", f.personId))).toMatchObject({ status: "archived" });
+  expect(await f.sessions(canonicalSubject)).toMatchObject({ page: [] });
+  expect(await f.sessions()).toMatchObject({ page: [] });
+  expect(await f.sessions("unrelated")).toMatchObject({ page: [expect.objectContaining({ userId: "unrelated" })] });
+});
+
+it("preserves a teacher's session when another branch membership is active", async () => {
+  const f = await canonicalFixture();
+  await f.seedSessions();
+  const otherMembershipId = await f.t.run((ctx) => ctx.db.insert("branchMemberships", {
+    personId: f.personId, schoolId: f.otherSchoolId,
+    status: "active", isDefaultBranch: false, joinedAt: 1, updatedAt: 1,
+  }));
+
+  await f.archive();
+
+  expect(await f.t.run((ctx) => ctx.db.get("branchMemberships", otherMembershipId))).toMatchObject({
+    status: "active", isDefaultBranch: true,
+  });
+  expect(await f.sessions()).toMatchObject({ page: [expect.objectContaining({ userId: authId })] });
+});
+
+it("keeps the session when a teacher with family links becomes a parent", async () => {
+  const f = await canonicalFixture();
+  await f.seedSessions();
+  await f.t.run(async (ctx) => {
+    const auditFields = { schoolId: f.schoolId, createdBy: f.operatorId, updatedBy: f.operatorId, ...timestamps };
+    const familyId = await ctx.db.insert("families", { name: "Staff Family", ...auditFields });
+    await ctx.db.insert("familyMembers", { familyId, parentUserId: f.staffId, isPrimaryContact: true, ...auditFields });
+  });
+
+  await f.archive();
+
+  expect(await f.t.run((ctx) => ctx.db.get("users", f.staffId))).toMatchObject({ role: "parent" });
+  expect(await f.sessions()).toMatchObject({ page: [expect.objectContaining({ userId: authId })] });
+});
+
+it("revokes sessions when a legacy staff member only has another non-archived row in a suspended school", async () => {
+  const f = await fixture({ role: "teacher" });
+  await f.seedSessions();
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.otherSchoolId, { status: "suspended" });
+    await ctx.db.insert("users", {
+      ...staffDetails,
+      createdAt: 3,
+      role: "teacher",
+      schoolId: f.otherSchoolId,
+      authId,
+      authTokenIdentifier: f.tokenIdentifier,
+    });
+  });
+
+  await f.archive();
+
+  expect(await f.sessions()).toMatchObject({ page: [] });
+});

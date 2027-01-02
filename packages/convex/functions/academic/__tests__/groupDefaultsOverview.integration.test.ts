@@ -1,3 +1,4 @@
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "../../../schema";
@@ -152,6 +153,213 @@ async function fixture() {
       issuer: "https://legacy-auth.test",
     }),
   };
+}
+
+async function seedOverviewData(f: Awaited<ReturnType<typeof fixture>>) {
+  return f.t.run(async (ctx) => {
+    const sessionId = await ctx.db.insert("academicSessions", {
+      schoolId: f.schoolId,
+      name: "2026/2027",
+      startDate: 100,
+      endDate: 900,
+      isActive: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const termId = await ctx.db.insert("academicTerms", {
+      schoolId: f.schoolId,
+      sessionId,
+      name: "First term",
+      startDate: 200,
+      endDate: 800,
+      isActive: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const classId = await ctx.db.insert("classes", {
+      schoolId: f.schoolId,
+      name: "JSS 1",
+      level: "JSS 1",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const studentUserId = await ctx.db.insert("users", {
+      schoolId: f.schoolId,
+      authId: "student",
+      name: "Student",
+      email: "student@example.test",
+      role: "student",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const studentId = await ctx.db.insert("students", {
+      schoolId: f.schoolId,
+      classId,
+      userId: studentUserId,
+      admissionNumber: "HQ-001",
+      enrollmentStatus: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("students", {
+      schoolId: f.schoolId,
+      classId,
+      userId: studentUserId,
+      admissionNumber: "HQ-DUPLICATE",
+      enrollmentStatus: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const archivedUserId = await ctx.db.insert("users", {
+      schoolId: f.schoolId,
+      authId: "archived-student",
+      name: "Archived Student",
+      email: "archived@example.test",
+      role: "student",
+      isArchived: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("students", {
+      schoolId: f.schoolId,
+      classId,
+      userId: archivedUserId,
+      admissionNumber: "HQ-OLD",
+      enrollmentStatus: "withdrawn",
+      isArchived: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("reportCardAttendanceClassValues", {
+      schoolId: f.schoolId,
+      classId,
+      sessionId,
+      termId,
+      timesSchoolOpened: 100,
+      createdAt: 1,
+      updatedAt: 1,
+      updatedBy: f.ownerUser,
+    });
+    await ctx.db.insert("reportCardAttendanceStudentValues", {
+      schoolId: f.schoolId,
+      classId,
+      studentId,
+      sessionId,
+      termId,
+      timesPresent: 80,
+      createdAt: 1,
+      updatedAt: 1,
+      updatedBy: f.ownerUser,
+    });
+    const feePlanId = await ctx.db.insert("feePlans", {
+      schoolId: f.schoolId,
+      name: "Tuition",
+      currency: "NGN",
+      lineItems: [],
+      installmentPolicy: {
+        enabled: false,
+        installmentCount: 1,
+        intervalDays: 0,
+        firstDueDays: 0,
+      },
+      isActive: true,
+      createdAt: 1,
+      updatedAt: 1,
+      createdBy: f.ownerUser,
+      updatedBy: f.ownerUser,
+    });
+    const invoiceId = await ctx.db.insert("studentInvoices", {
+      schoolId: f.schoolId,
+      feePlanId,
+      studentId,
+      classId,
+      sessionId,
+      termId,
+      invoiceNumber: "INV-1",
+      feePlanNameSnapshot: "Tuition",
+      currency: "NGN",
+      lineItems: [],
+      installmentSchedule: [],
+      subtotal: 10000,
+      waiverAmount: 1000,
+      discountAmount: 0,
+      totalAmount: 9000,
+      amountPaid: 4000,
+      balanceDue: 5000,
+      status: "partially_paid",
+      dueDate: 700,
+      issuedAt: 400,
+      issuedBy: f.ownerUser,
+      createdAt: 400,
+      updatedAt: 500,
+    });
+    await ctx.db.insert("billingPayments", {
+      schoolId: f.schoolId,
+      invoiceId,
+      reference: "PAY-1",
+      paymentMethod: "bank_transfer",
+      amountReceived: 4000,
+      amountApplied: 4000,
+      unappliedAmount: 0,
+      applicationStatus: "applied",
+      status: "successful",
+      receivedAt: 500,
+      recordedBy: f.ownerUser,
+      reconciliationStatus: "unreconciled",
+      reconciledBy: null,
+      createdAt: 500,
+      updatedAt: 500,
+    });
+    await ctx.db.insert("issuedReportCards", {
+      schoolId: f.schoolId,
+      studentId,
+      sessionId,
+      termId,
+      classId,
+      issuedAt: 600,
+      issuedBy: f.ownerUser,
+      report: {
+        schoolName: "Headquarters",
+        schoolLogoUrl: null,
+        sessionName: "2026/2027",
+        termName: "First term",
+        classId,
+        className: "JSS 1",
+        generatedAt: 600,
+        assessmentConfig: { ca1Max: 10, ca2Max: 10, ca3Max: 10, examMax: 70 },
+        resultCalculationMode: "standalone",
+        student: {
+          _id: studentId,
+          name: "Student",
+          displayName: "Student",
+          firstName: null,
+          lastName: null,
+          admissionNumber: "HQ-001",
+          gender: null,
+          dateOfBirth: null,
+          guardianName: null,
+          guardianPhone: null,
+          address: null,
+          houseName: null,
+          nextTermBegins: null,
+          photoUrl: null,
+        },
+        summary: {
+          totalSubjects: 1,
+          recordedSubjects: 1,
+          pendingSubjects: 0,
+          averageScore: 75,
+          totalScore: 75,
+        },
+        results: [],
+        extras: [],
+        classTeacherName: null,
+        classTeacherComment: null,
+        headTeacherComment: null,
+      },
+    });
+    return { studentId };
+  });
 }
 
 describe("U1f versioned branding defaults", () => {
@@ -394,5 +602,31 @@ describe("U1g bounded operational aggregates", () => {
         })
       ).branches[0],
     ).toMatchObject({ access: "denied", metrics: [] });
+  });
+
+  it("excludes a receipt reversed after the reporting period without rewriting the receipt", async () => {
+    const f = await fixture();
+    await seedOverviewData(f);
+    const invoice = await f.t.run(ctx => ctx.db.query("studentInvoices")
+      .withIndex("by_school", q => q.eq("schoolId", f.schoolId)).first());
+    if (!invoice) throw new Error("Missing billing fixture");
+    const { payment } = await f.owner.mutation(api.functions.billing.recordManualPayment, {
+      invoiceId: invoice._id, reference: "in-period-ledger-receipt", paymentMethod: "cash", amountReceived: 500, receivedAt: 550,
+    });
+    const args = { groupId: f.groupId, branchId: f.schoolId, startDate: 0, endDate: 1000 };
+    async function collected() {
+      const report = await f.owner.query(endpoints.getOperationalOverview, args);
+      return report.branches[0].metrics.find(metric => metric.key === "finance")?.details.find(row => row.label === "NGN collected")?.value;
+    }
+    expect(await collected()).toBe(4500);
+    const entry = await f.t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+      q.eq("paymentId", payment._id).eq("kind", "payment")).unique());
+    if (!entry) throw new Error("Missing ledger payment");
+    await f.t.run(ctx => ctx.db.patch(f.schoolId, { features: ALL_SCHOOL_MODULE_FEATURES }));
+    await f.owner.mutation(api.functions.billingCredits.reverseLedgerEntry, {
+      schoolId: f.schoolId, entryId: entry._id, idempotencyKey: "reverse-group-report", reason: "Receipt was entered in error",
+    });
+    expect(await collected()).toBe(4000);
+    expect(await f.t.run(ctx => ctx.db.get("billingPayments", payment._id))).toMatchObject({ status: "successful", amountApplied: 500 });
   });
 });

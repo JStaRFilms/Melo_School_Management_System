@@ -5,7 +5,7 @@ declare global {
 }
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
-import { api } from "../../../_generated/api";
+import { api, internal } from "../../../_generated/api";
 import schema from "../../../schema";
 import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 
@@ -51,4 +51,13 @@ describe("report-card extras branch access", () => {
     })).resolves.toBeNull();
   });
 
+
+  it("denies foreign membership and cross-branch tuples for both read and write", async () => {
+    const { rows, admin } = await setup();
+    const [legacy, branch, foreign] = rows;
+    await expect(admin.query(extras.getStudentReportCardExtrasEntry, foreign)).rejects.toThrow();
+    await expect(admin.mutation(extras.saveStudentReportCardExtrasEntry, { ...foreign, bundleValues: [] })).rejects.toThrow();
+    await expect(admin.query(extras.getStudentReportCardExtrasEntry, { ...legacy, schoolId: branch.schoolId })).rejects.toThrow();
+    await expect(admin.mutation(extras.saveStudentReportCardExtrasEntry, { ...legacy, schoolId: branch.schoolId, bundleValues: [] })).rejects.toThrow();
+  });
 });
