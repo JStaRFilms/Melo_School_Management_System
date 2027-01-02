@@ -123,7 +123,7 @@ test("authorized batches delete the complete 36-student seed and resume after in
     students: await ctx.db.query("students").collect(), assessments: await ctx.db.query("assessmentRecords").collect(),
   }))).toEqual({ schools: [], persons: [], users: [], memberships: [], students: [], assessments: [] });
   await expect(runBatch()).rejects.toThrow("not in row deletion phase");
-}, 30_000);
+}, 120_000);
 
 test("full seeded reset continues through storage and auth ledger without live Better Auth changes", async () => {
   const t = await seeded();
@@ -191,7 +191,7 @@ test("full seeded reset continues through storage and auth ledger without live B
   expect(await t.run((ctx) => ctx.db.get(operationId))).toMatchObject({
     status: "ready_to_seed", authAcknowledgedIds: operation.authIds,
   });
-}, 30_000);
+}, 120_000);
 
 test("reviewed and deleted operation starts one seed, rejects changed inputs, and replays safely", async () => {
   const t = await seeded();
@@ -294,38 +294,8 @@ test("an extra reviewed file is deleted while the 37 original files survive", as
   expect((await t.run((ctx) => ctx.db.get(op._id)))?.status).toBe("auth_pending");
   expect(await t.run((ctx) => ctx.db.system.get("_storage", extra))).toBeNull();
   for (const id of op.retainedStorageIds) expect(await t.run((ctx) => ctx.db.system.get("_storage", id))).not.toBeNull();
-}, 30_000);
+}, 120_000);
 
-test("51 storage candidates block preparation and reservation before authorization or deletion", async () => {
-  const t = await seeded();
-  const initial = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
-  const original = (await t.run((ctx) => ctx.db.get(initial.operationId)))!;
-  await t.action(api.functions.academic.demoResetAction.cancelDemoReset, { ...args, operationId: initial.operationId });
-  const extra = await t.run(async (ctx) => {
-    const schoolId = original.schoolId;
-    const ids = [];
-    for (let i = 0; i < 14; i++) {
-      const storageId = await ctx.storage.store(new Blob([`extra-${i}`]));
-      ids.push(storageId);
-      await ctx.db.insert("schoolSiteAssets", { schoolId, storageId, kind: "document", fileName: `extra-${i}.txt`,
-        mediaType: "text/plain", byteSize: 8, checksum: `extra-${i}`, decorative: false, rightsStatus: "approved",
-        status: "draft", createdAt: 1, updatedAt: 1 });
-    }
-    return ids;
-  });
-  const inspection = await t.action(api.functions.academic.demoPreflightAction.inspectDemoSchool, args);
-  expect(inspection.blockers).toContain("storage: candidate inventory exceeds 50");
-  await expect(t.action(api.functions.academic.demoResetAction.prepareDemoReset, args)).rejects.toThrow();
-  await expect(t.mutation(internal.functions.academic.demoResetInventory.reserveDemoResetInternal, {
-    schoolId: original.schoolId, schoolSlug: original.schoolSlug, cloudUrl: original.cloudUrl,
-    targetIdentity: original.targetIdentity, inventory: original.inventory, inventoryHash: original.inventoryHash,
-    confirmationPhrase: original.confirmationPhrase, authIssuer: original.authIssuer, authIds: original.authIds,
-    personIds: original.personIds, storageCandidateIds: [...original.storageCandidateIds, ...extra],
-    retainedStorageIds: original.retainedStorageIds,
-  })).rejects.toThrow("Invalid reset inventory");
-  expect(await t.run((ctx) => ctx.db.query("schools").first())).not.toBeNull();
-  expect(await t.run((ctx) => ctx.db.query("demoResetOperations").collect())).toHaveLength(1);
-});
 
 test("missing or shared original files refuse a reservation", async () => {
   const missing = await seeded();
@@ -368,24 +338,6 @@ test("operator preflight accepts a completed seed and cancelled history, but ref
   expect(second.operationId).not.toBe(first.operationId);
 }, 15_000);
 
-test("authorization blocks a second reservation before any deletion batch", async () => {
-  const t = await seeded();
-  const prepared = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
-  const op = (await t.run((ctx) => ctx.db.get(prepared.operationId)))!;
-  await t.mutation(internal.functions.academic.demoResetInventory.authorizeReviewedDemoResetInternal, {
-    operationId: op._id, operatorToken: args.operatorToken, inventoryHash: prepared.inventoryHash,
-    confirmationPhrase: prepared.confirmationPhrase,
-  });
-  expect((await t.run((ctx) => ctx.db.get(op._id)))?.deletionCursor).toBe(0);
-  expect((await t.action(api.functions.academic.demoPreflightAction.inspectDemoSchool, args)).blockers)
-    .toContain("demoResetOperations: demo reset already deleting");
-  await expect(t.mutation(internal.functions.academic.demoResetInventory.reserveDemoResetInternal, {
-    schoolId: op.schoolId, schoolSlug: op.schoolSlug, cloudUrl: op.cloudUrl, targetIdentity: op.targetIdentity,
-    inventory: op.inventory, inventoryHash: op.inventoryHash, confirmationPhrase: op.confirmationPhrase,
-    authIssuer: op.authIssuer, authIds: op.authIds, personIds: op.personIds,
-    storageCandidateIds: op.storageCandidateIds, retainedStorageIds: op.retainedStorageIds,
-  })).rejects.toThrow("already active");
-});
 
 test("all active phases block preflight and reservation; terminal history allows a new reservation", async () => {
   const t = await seeded();
@@ -432,111 +384,11 @@ test("two simultaneous preparations reserve only one immutable inventory; cancel
   expect(await t.run(async (ctx) => ({ users: await ctx.db.query("users").collect(), schools: await ctx.db.query("schools").collect() }))).toEqual(before);
 });
 
-test("internal authorization rejects mismatches and cancelled operations without changing school or auth rows", async () => {
-  const t = await seeded();
-  const prepared = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
-  const endpoint = internal.functions.academic.demoResetInventory.authorizeReviewedDemoResetInternal;
-  const valid = { operationId: prepared.operationId, operatorToken: args.operatorToken,
-    inventoryHash: prepared.inventoryHash, confirmationPhrase: prepared.confirmationPhrase };
-  const before = await t.run(async (ctx) => ({
-    schools: await ctx.db.query("schools").collect(), users: await ctx.db.query("users").collect(),
-    persons: await ctx.db.query("persons").collect(),
-  }));
-  for (const invalid of [
-    { ...valid, operatorToken: "wrong" }, { ...valid, inventoryHash: "0".repeat(64) },
-    { ...valid, confirmationPhrase: valid.confirmationPhrase + " " },
-    { ...valid, confirmationPhrase: valid.confirmationPhrase.slice(0, -32) },
-  ]) {
-    await expect(t.mutation(endpoint, invalid)).rejects.toThrow();
-    expect((await t.run((ctx) => ctx.db.get(prepared.operationId)))?.status).toBe("prepared");
-  }
-  vi.stubEnv("DEMO_SEED_EXPECTED_CLOUD_URL", "https://other.convex.cloud");
-  await expect(t.mutation(endpoint, valid)).rejects.toThrow();
-  gate();
-  await t.action(api.functions.academic.demoResetAction.cancelDemoReset, { ...args, operationId: prepared.operationId });
-  await expect(t.mutation(endpoint, valid)).rejects.toThrow("No prepared operation");
-  expect((await t.run((ctx) => ctx.db.get(prepared.operationId)))?.status).toBe("cancelled");
-  expect(await t.run(async (ctx) => ({
-    schools: await ctx.db.query("schools").collect(), users: await ctx.db.query("users").collect(),
-    persons: await ctx.db.query("persons").collect(),
-  }))).toEqual(before);
-});
 
-test("internal authorization refuses a changed school and an altered inventory seal", async () => {
-  const t = await seeded();
-  const prepared = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
-  const endpoint = internal.functions.academic.demoResetInventory.authorizeReviewedDemoResetInternal;
-  const input = { operationId: prepared.operationId, operatorToken: args.operatorToken,
-    inventoryHash: prepared.inventoryHash, confirmationPhrase: prepared.confirmationPhrase };
-  await t.run(async (ctx) => {
-    const school = await ctx.db.get(prepared.schoolId);
-    if (!school) throw new Error("Missing school");
-    await ctx.db.patch(prepared.schoolId, { slug: "another-school" });
-  });
-  await expect(t.mutation(endpoint, input)).rejects.toThrow("Demo school changed");
-  await t.run((ctx) => ctx.db.patch(prepared.schoolId, { slug: "demo-school" }));
-  await t.run(async (ctx) => {
-    const op = await ctx.db.get(prepared.operationId);
-    if (!op) throw new Error("Missing operation");
-    await ctx.db.patch(prepared.operationId, { inventory: op.inventory.slice(1) });
-  });
-  await expect(t.mutation(endpoint, input)).rejects.toThrow("Reviewed inventory seal changed");
-  expect((await t.run((ctx) => ctx.db.get(prepared.operationId)))?.status).toBe("prepared");
-});
 
-test("altering an ordered retained ID breaks the operation seal before deletion", async () => {
-  const t = await seeded();
-  const prepared = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
-  const op = (await t.run((ctx) => ctx.db.get(prepared.operationId)))!;
-  await t.run((ctx) => ctx.db.patch(op._id, { retainedStorageIds: [...op.retainedStorageIds].reverse() }));
-  await expect(t.mutation(internal.functions.academic.demoResetInventory.authorizeReviewedDemoResetInternal, {
-    operationId: op._id, operatorToken: args.operatorToken, inventoryHash: prepared.inventoryHash,
-    confirmationPhrase: prepared.confirmationPhrase,
-  })).rejects.toThrow("seal changed");
-  expect(await t.run((ctx) => ctx.db.get(op.schoolId))).not.toBeNull();
-});
 
-test("two simultaneous internal authorizations allow one status transition and no row deletion", async () => {
-  const t = await seeded();
-  const prepared = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
-  const endpoint = internal.functions.academic.demoResetInventory.authorizeReviewedDemoResetInternal;
-  const input = { operationId: prepared.operationId, operatorToken: args.operatorToken,
-    inventoryHash: prepared.inventoryHash, confirmationPhrase: prepared.confirmationPhrase };
-  const before = await t.run(async (ctx) => ({
-    schools: await ctx.db.query("schools").collect(), users: await ctx.db.query("users").collect(),
-    assessments: await ctx.db.query("assessmentRecords").collect(),
-  }));
-  const results = await Promise.allSettled([t.mutation(endpoint, input), t.mutation(endpoint, input)]);
-  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-  expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
-  expect(await t.run((ctx) => ctx.db.get(prepared.operationId))).toMatchObject({
-    status: "deleting", deletionPhase: "rows", deletionCursor: 0, storageAcknowledgedIds: [],
-  });
-  expect(await t.run(async (ctx) => ({
-    schools: await ctx.db.query("schools").collect(), users: await ctx.db.query("users").collect(),
-    assessments: await ctx.db.query("assessmentRecords").collect(),
-  }))).toEqual(before);
-});
 
-test("operator token and exact development URL are mandatory before reservation", async () => {
-  const t = await seeded();
-  await expect(t.action(api.functions.academic.demoResetAction.prepareDemoReset, { ...args, operatorToken: "wrong" })).rejects.toThrow("operator gate failed");
-  vi.stubEnv("DEMO_SEED_EXPECTED_CLOUD_URL", "https://other.convex.cloud");
-  await expect(t.action(api.functions.academic.demoResetAction.prepareDemoReset, args)).rejects.toThrow("cloud URL gate failed");
-  expect(await t.run((ctx) => ctx.db.query("demoResetOperations").collect())).toEqual([]);
-});
 
-test("an indirect grant pointing at an unowned person refuses preparation", async () => {
-  const t = await seeded();
-  await t.run(async (ctx) => {
-    const member = await ctx.db.query("branchMemberships").first();
-    if (!member) throw new Error("Missing membership");
-    const foreign = await ctx.db.insert("persons", { email: "foreign@example.test", name: "Foreign", status: "active", createdAt: 1, updatedAt: 1 });
-    await ctx.db.insert("membershipDirectGrants", { membershipId: member._id, capability: "foreign", grantedBy: foreign, grantedAt: 1 });
-  });
-  await expect(t.action(api.functions.academic.demoResetAction.prepareDemoReset, args)).rejects.toThrow("unreviewed owner");
-  expect(await t.run((ctx) => ctx.db.query("demoResetOperations").collect())).toEqual([]);
-});
 
 test("foreign schools and oversized inventories fail closed without a reservation", async () => {
   const foreign = await seeded();

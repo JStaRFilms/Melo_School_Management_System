@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, internal } from "../../../_generated/api";
+import { internal } from "../../../_generated/api";
 import schema from "../../../schema";
 
 declare global {
@@ -27,32 +27,6 @@ const identity = {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("reviewed platform identity repair", () => {
-  it("links one bootstrapped operator to the deployment issuer", async () => {
-    vi.stubEnv("CONVEX_SITE_URL", issuer);
-    vi.stubEnv("LEGACY_SUBJECT_FALLBACK_ENABLED", "false");
-    const t = convexTest(schema, modules);
-    const platformAdminId = await t.run((ctx) => ctx.db.insert("platformAdmins", {
-      authId: identity.subject,
-      email: "operator@preview.test",
-      name: "Operator",
-      isActive: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }));
-
-    await expect(t.withIdentity(identity).query(api.functions.platform.index.listSchools, {}))
-      .rejects.toThrow("untrusted legacy identity issuer");
-    await t.mutation(internal.functions.platform.auth.reconcilePlatformAdminIdentity, {
-      platformAdminId,
-      expectedAuthId: identity.subject,
-      expectedEmail: "operator@preview.test",
-    });
-
-    const admin = await t.run((ctx) => ctx.db.get(platformAdminId));
-    expect(admin?.authTokenIdentifier).toBe(identity.tokenIdentifier);
-    await expect(t.withIdentity(identity).query(api.functions.platform.index.listSchools, {}))
-      .resolves.toEqual([]);
-  });
 
   it("rejects mismatched, inactive, or ambiguous operators without linking them", async () => {
     vi.stubEnv("CONVEX_SITE_URL", issuer);

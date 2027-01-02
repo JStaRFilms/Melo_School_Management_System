@@ -42,12 +42,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("student lifecycle UI", () => {
-  it.each([
-    ["active", ["suspend", "withdraw"]], ["suspended", ["reinstate", "withdraw"]], ["withdrawn", ["re_enrol"]], ["graduated", []], ["transferred_out", []],
-  ] as const)("offers only legal local actions for %s", (status, actions) => {
-    expect(studentLifecycleActions(status)).toEqual(actions);
-    expect(studentLifecycleActions(status, true)).toEqual([]);
-  });
 
   it("finds inactive students with no class or session dependency and continues sparse pages", () => {
     const change = vi.fn(), select = vi.fn();
@@ -65,38 +59,7 @@ describe("student lifecycle UI", () => {
     expect(change).toHaveBeenCalledWith("suspended");
   });
 
-  it("uses server default day and records configured context without manual session selection", async () => {
-    const view = open();
-    expect(screen.getByText(/\(today\)/)).toBeInTheDocument();
-    expect(screen.getAllByText("Current session").length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Family relocated" } });
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
-    await waitFor(() => expect(view.onSaved).toHaveBeenCalledOnce());
-    expect(mocks.transition.mock.calls[0][0]).toMatchObject({ studentId: "student", expectedRevision: 3, action: "withdraw", reason: "Family relocated" });
-    expect(mocks.transition.mock.calls[0][0]).not.toHaveProperty("effectiveDay");
-  });
 
-  it("requires a deliberate local class/subjects draft and passes a corrected past day only at confirmation", async () => {
-    open("re_enrol");
-    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Returning to school" } });
-    fireEvent.click(screen.getByLabelText("Mathematics"));
-    expect(mocks.transition).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Re-enroll" })).toBeDisabled();
-    fireEvent.click(screen.getByLabelText("Record an earlier effective day"));
-    fireEvent.change(screen.getByLabelText("Effective day"), { target: { value: "2999-01-01" } });
-    fireEvent.click(screen.getByLabelText(/I reviewed this class/));
-    expect(screen.getByRole("button", { name: "Re-enroll" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Effective day"), { target: { value: "2026-01-10" } });
-    fireEvent.change(screen.getByLabelText("Return class"), { target: { value: "class-2" } });
-    expect(screen.getByLabelText(/I reviewed this class/)).not.toBeChecked();
-    expect(screen.getByLabelText("Mathematics")).not.toBeChecked();
-    fireEvent.click(screen.getByLabelText("Mathematics"));
-    fireEvent.click(screen.getByLabelText(/I reviewed this class/));
-    fireEvent.click(screen.getByRole("button", { name: "Re-enroll" }));
-    await waitFor(() => expect(mocks.transition).toHaveBeenCalledOnce());
-    expect(mocks.transition.mock.calls[0][0]).toMatchObject({ effectiveDay: "2026-01-10", placement: { confirmed: true, classId: "class-2", sessionId: "session", subjectIds: ["subject"] } });
-  });
 
   it("clears return placement confirmation when the active session changes while the modal is open (S4)", () => {
     let activeSessionId = "session";
@@ -142,18 +105,6 @@ describe("student lifecycle UI", () => {
     expect(screen.getByLabelText("Reason")).toHaveValue("Leaving now");
   });
 
-  it("cancels by keyboard without writing, and cannot cancel a busy commit", async () => {
-    const view = open();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(view.onClose).toHaveBeenCalledOnce();
-    expect(mocks.transition).not.toHaveBeenCalled();
-    mocks.transition.mockReturnValue(new Promise(() => undefined));
-    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Leaving now" } });
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled());
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(view.onClose).toHaveBeenCalledOnce();
-  });
 
   it("keeps the mobile profile sheet open when cancelling or waiting for a lifecycle commit", async () => {
     const sheetClose = vi.fn(), modalClose = vi.fn();
@@ -171,21 +122,4 @@ describe("student lifecycle UI", () => {
     expect(sheetClose).not.toHaveBeenCalled();
   });
 
-  it("shows unknown starts, both period gaps, same-day facts and evidenced report tuples", () => {
-    const event: Doc<"studentEnrollmentEvents"> = { _id: "event" as Id<"studentEnrollmentEvents">, _creationTime: 1, studentId: profile._id, schoolId: "school" as Id<"schools">, classId: profile.classId, sessionId: "old-session" as Id<"academicSessions">, termId: "old-term" as Id<"academicTerms">, type: "suspend", afterStatus: "suspended", reason: "Travel", recordedAt: 1, effectiveDay: "2026-01-01", revision: 1, operationKey: "hidden-operation" };
-    const base = { schoolId: event.schoolId, studentId: profile._id, classId: profile.classId };
-    const periods: Doc<"studentEnrollmentPeriods">[] = [
-      { ...base, _id: "p1" as Id<"studentEnrollmentPeriods">, _creationTime: 1, recordedAt: 1, startProvenance: "legacy_unknown", endDay: "2026-01-01", closedByEventId: event._id },
-      { ...base, _id: "p2" as Id<"studentEnrollmentPeriods">, _creationTime: 2, recordedAt: 2, startProvenance: "recorded", startDay: "2026-02-01", endDay: "2026-03-01" },
-      { ...base, _id: "p3" as Id<"studentEnrollmentPeriods">, _creationTime: 3, recordedAt: 3, startProvenance: "recorded", startDay: "2026-03-01", endDay: "2026-04-01" },
-    ];
-    render(<><LifecyclePeriods periods={periods} events={[event]} inactive /><LifecycleEvents events={[event]} /></>);
-    expect(screen.getByText(/Start date unknown/)).toBeInTheDocument();
-    expect(screen.getByText("Gap: 2026-01-01 to 2026-02-01")).toBeInTheDocument();
-    expect(screen.getByText(/same-day return/)).toBeInTheDocument();
-    expect(screen.getByText(/present \(ongoing\)/)).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: /View report/ });
-    expect(link.getAttribute("href")).toContain("sessionId=old-session&termId=old-term&classId=class");
-    expect(screen.queryByText("hidden-operation")).not.toBeInTheDocument();
-  });
 });

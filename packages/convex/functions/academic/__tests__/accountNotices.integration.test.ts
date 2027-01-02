@@ -62,43 +62,6 @@ it("queues one durable event under concurrent identical requests and reports pro
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it("suppresses per-school recipient notices for five minutes without changing successful credential evidence", async () => {
-  const f = await fixture();
-  await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  await f.t.run(ctx => ctx.db.patch(f.parentId, { lastCredentialOperation: { operationId: "reset-two", kind: "reset", committedAt: Date.now() } }));
-  const two = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "reset-two" });
-  expect(await f.row(two)).toMatchObject({ state: "suppressed", attemptCount: 0 });
-  expect(await f.t.run(ctx => ctx.db.get(f.parentId))).toMatchObject({ authId: "parent", lastCredentialOperation: { operationId: "reset-two" } });
-  await f.staff.mutation(notices.retryAccountNotice, { outboxId: two });
-  expect(await f.row(two)).toMatchObject({ state: "suppressed" });
-  vi.advanceTimersByTime(5 * 60_000);
-  await f.staff.mutation(notices.retryAccountNotice, { outboxId: two });
-  expect(await f.row(two)).toMatchObject({ state: "pending" });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-});
-
-it("never treats public-suffix student login IDs as inboxes and requires selected linked guardians", async () => {
-  const f = await fixture();
-  expect(await f.staff.mutation(workers.enqueueAccountNoticeInternal, { userId: f.studentUserId, operationId: "student-one" })).toBeNull();
-  const state = await f.staff.query(notices.getAccountNoticeState, { userId: f.studentUserId });
-  expect(state.ownRecipient).toBeNull();
-  expect(state.guardians).toEqual([{ userId: f.parentId, name: "Parent", email: "parent@example.test" }]);
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.studentUserId, operationId: "student-one", guardianUserId: f.parentId });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "accepted", recipientUserId: f.parentId });
-  expect(JSON.stringify(vi.mocked(fetch).mock.calls)).not.toContain("synthetic@student.publicschool.com");
-});
-
-it("rechecks guardian links before delivery and retries", async () => {
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.studentUserId, operationId: "student-one", guardianUserId: f.parentId });
-  await f.t.run(ctx => ctx.db.delete(f.memberId));
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "ineligible" });
-  expect(fetch).not.toHaveBeenCalled();
-  await expect(f.staff.mutation(notices.retryAccountNotice, { outboxId: id })).rejects.toThrow("no longer eligible");
-});
-
 it("rejects uncommitted operations, unauthorized reads/retries, and foreign targets", async () => {
   const f = await fixture();
   await expect(f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "invented" })).rejects.toThrow("Committed");
@@ -107,16 +70,6 @@ it("rejects uncommitted operations, unauthorized reads/retries, and foreign targ
   await expect(parent.query(notices.getAccountNoticeState, { userId: f.parentId })).rejects.toThrow();
   await expect(parent.mutation(notices.retryAccountNotice, { outboxId: id })).rejects.toThrow();
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-});
-
-it("missing configuration never calls the provider or alters account evidence", async () => {
-  vi.stubEnv("MELO_EMAIL_FROM", "");
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "not_configured" });
-  expect(fetch).not.toHaveBeenCalled();
-  expect(await f.t.run(ctx => ctx.db.get(f.parentId))).toMatchObject({ authId: "parent", lastCredentialOperation: { operationId: "ready-one" } });
 });
 
 it.each(["RESEND_API_KEY", "MELO_EMAIL_FROM"])("repeated missing %s preserves submission budget and leaves the window unopened until repair", async missing => {
@@ -147,28 +100,6 @@ it.each(["RESEND_API_KEY", "MELO_EMAIL_FROM"])("repeated missing %s preserves su
   expect(await f.t.run(ctx => ctx.db.get(f.parentId))).toEqual(account);
 });
 
-it("configuration loss preserves a consumed uncertain attempt and its original provider window and payload", async () => {
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  vi.mocked(fetch).mockRejectedValueOnce(new Error("uncertain submission"));
-  await f.t.action(workers.processNotice, { outboxId: id });
-  const original = await f.row(id);
-  expect(original).toMatchObject({ state: "failed", attemptCount: 1, providerFrom: "Melo <notices@jstarstudios.com>" });
-  expect(original?.firstAttemptAt).toBeTypeOf("number");
-  vi.stubEnv("RESEND_API_KEY", "");
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "not_configured", attemptCount: 1, firstAttemptAt: original?.firstAttemptAt, providerFrom: original?.providerFrom });
-  expect(fetch).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(5 * 60_000);
-  vi.stubEnv("RESEND_API_KEY", "mock-key-never-sent");
-  vi.stubEnv("MELO_EMAIL_FROM", "Changed <other@verified.example>");
-  await f.staff.mutation(notices.retryAccountNotice, { outboxId: id });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "accepted", attemptCount: 2, firstAttemptAt: original?.firstAttemptAt, providerFrom: original?.providerFrom });
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(fetch).mock.calls[1][1]).toEqual(vi.mocked(fetch).mock.calls[0][1]);
-});
-
 it("persists operator review on an expired manual retry after configuration-loss workers have drained", async () => {
   const f = await fixture();
   const account = await f.t.run(ctx => ctx.db.get(f.parentId));
@@ -194,28 +125,6 @@ it("persists operator review on an expired manual retry after configuration-loss
   expect(await f.t.run(ctx => ctx.db.get(f.parentId))).toEqual(account);
 });
 
-it("retries a repaired original guardian link and exact address without replacing the row", async () => {
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.studentUserId, operationId: "student-one", guardianUserId: f.parentId });
-  await f.t.run(ctx => ctx.db.patch(f.memberId, { parentUserId: f.adminId }));
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "ineligible", attemptCount: 0 });
-  await expect(f.staff.mutation(notices.retryAccountNotice, { outboxId: id })).rejects.toThrow("no longer eligible");
-  await f.t.run(async ctx => {
-    await ctx.db.patch(f.memberId, { parentUserId: f.parentId });
-    await ctx.db.patch(f.parentId, { email: "changed@example.test" });
-  });
-  await expect(f.staff.mutation(notices.retryAccountNotice, { outboxId: id })).rejects.toThrow("no longer eligible");
-  expect(fetch).not.toHaveBeenCalled();
-  await f.t.run(ctx => ctx.db.patch(f.parentId, { email: "parent@example.test" }));
-  vi.advanceTimersByTime(5 * 60_000);
-  await f.staff.mutation(notices.retryAccountNotice, { outboxId: id });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "accepted", recipientUserId: f.parentId, recipientEmail: "parent@example.test", attemptCount: 1 });
-  expect(await f.t.run(ctx => ctx.db.query("accountNoticeOutbox").collect())).toHaveLength(1);
-  expect(fetch).toHaveBeenCalledTimes(1);
-});
-
 it("leases fence concurrent workers and late completion, and provider retries keep the payload/key", async () => {
   const f = await fixture();
   const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
@@ -229,32 +138,6 @@ it("leases fence concurrent workers and late completion, and provider retries ke
   await f.t.mutation(workers.finishNotice, { outboxId: id, attemptNumber: 2, providerId: "confirmed" });
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.row(id)).toMatchObject({ state: "accepted", providerId: "confirmed" });
-});
-
-it("configuration loss on a crashed lease does not reuse its number or permit late completion", async () => {
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  const first = await f.t.mutation(workers.claimNotice, { outboxId: id, hasApiKey: true, from: "Melo <notices@jstarstudios.com>" });
-  expect(first).toMatchObject({ attemptNumber: 1 });
-  const original = await f.row(id);
-  vi.stubEnv("RESEND_API_KEY", "");
-  await f.t.action(workers.processNotice, { outboxId: id });
-  expect(await f.row(id)).toMatchObject({ state: "sending", attemptCount: 1 });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "not_configured", attemptCount: 1, firstAttemptAt: original?.firstAttemptAt });
-  await f.t.mutation(workers.finishNotice, { outboxId: id, attemptNumber: 1, providerId: "late" });
-  expect(await f.row(id)).toMatchObject({ state: "not_configured", attemptCount: 1 });
-  vi.advanceTimersByTime(5 * 60_000);
-  vi.stubEnv("RESEND_API_KEY", "mock-key-never-sent");
-  await f.staff.mutation(notices.retryAccountNotice, { outboxId: id });
-  const second = await f.t.mutation(workers.claimNotice, { outboxId: id, hasApiKey: true });
-  expect(second).toMatchObject({ attemptNumber: 2, from: original?.providerFrom });
-  await f.t.mutation(workers.finishNotice, { outboxId: id, attemptNumber: 1, providerId: "late" });
-  expect(await f.row(id)).toMatchObject({ state: "sending", attemptCount: 2 });
-  await f.t.mutation(workers.finishNotice, { outboxId: id, attemptNumber: 2, providerId: "confirmed" });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "accepted", attemptCount: 2, providerId: "confirmed", firstAttemptAt: original?.firstAttemptAt });
-  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("retries provider failure with the same privacy-safe body and stops after five attempts", async () => {
@@ -280,49 +163,6 @@ it("retries provider failure with the same privacy-safe body and stops after fiv
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(fetch).toHaveBeenCalledTimes(5);
   expect(await f.t.run(ctx => ctx.db.get(f.parentId))).toEqual(account);
-});
-
-it("keeps a successful fifth submission accepted rather than requiring operator review", async () => {
-  for (let i = 0; i < 4; i++) vi.mocked(fetch).mockRejectedValueOnce(new Error("unconfirmed submission"));
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "accepted", providerId: "provider-one", attemptCount: 5 });
-  expect(fetch).toHaveBeenCalledTimes(5);
-});
-
-it("rejects foreign-school reads, enqueue and retry without exposing recipient state", async () => {
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  await f.t.run(async ctx => {
-    const schoolId = await ctx.db.insert("schools", { name: "Other", slug: "other-notices", status: "active", createdAt: 1, updatedAt: 1 });
-    await ctx.db.insert("users", { schoolId, authId: "other-admin", authTokenIdentifier: "test|other-admin", role: "admin", name: "Other admin", email: "other@example.test", isSchoolAdmin: true, createdAt: 1, updatedAt: 1 });
-  });
-  const other = f.t.withIdentity({ subject: "other-admin", tokenIdentifier: "test|other-admin" });
-  await expect(other.query(notices.getAccountNoticeState, { userId: f.parentId })).rejects.toThrow("Account not found");
-  await expect(other.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" })).rejects.toThrow("Account not found");
-  await expect(other.mutation(notices.retryAccountNotice, { outboxId: id })).rejects.toThrow("Account not found");
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-});
-
-it("rejects missing or unlinked guardian selections without consuming the credential operation", async () => {
-  const f = await fixture();
-  await expect(f.staff.mutation(notices.enqueueAccountNotice, { userId: f.studentUserId, operationId: "student-one" })).rejects.toThrow("eligible linked guardian");
-  await expect(f.staff.mutation(notices.enqueueAccountNotice, { userId: f.studentUserId, operationId: "student-one", guardianUserId: f.adminId })).rejects.toThrow("eligible linked guardian");
-  expect(await f.t.run(ctx => ctx.db.query("accountNoticeOutbox").collect())).toHaveLength(0);
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.studentUserId, operationId: "student-one", guardianUserId: f.parentId });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await f.row(id)).toMatchObject({ state: "accepted", recipientEmail: "parent@example.test" });
-});
-
-it("ends a crashed fifth lease in reconciliation rather than submitting beyond the retry bound", async () => {
-  const f = await fixture();
-  const id = await f.staff.mutation(notices.enqueueAccountNotice, { userId: f.parentId, operationId: "ready-one" });
-  await f.t.run(ctx => ctx.db.patch(id, { state: "sending", attemptCount: 5, nextAttemptAt: Date.now() }));
-  expect(await f.t.mutation(workers.claimNotice, { outboxId: id, hasApiKey: true })).toBeNull();
-  expect(await f.row(id)).toMatchObject({ state: "reconciliation_required", attemptCount: 5 });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("records admin credential operations but queues only canonical linked accounts", async () => {

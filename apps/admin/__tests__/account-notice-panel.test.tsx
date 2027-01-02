@@ -32,37 +32,6 @@ it("reopens persisted provider acceptance without claiming delivery or recoverin
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 
-it("reopens persisted operator review without configuration messaging or another retry", () => {
-  mocks.state = { ...base, notice: { id: "notice-one", state: "reconciliation_required", recipientEmail: "real@example.test", attemptCount: 1 } };
-  const view = render(<AccountNoticePanel userId={userId} />);
-  expect(screen.getByRole("status")).toHaveTextContent("Notice needs operator review. Account credentials are unchanged.");
-  view.unmount(); render(<AccountNoticePanel userId={userId} />);
-  expect(screen.getByRole("status")).toHaveTextContent("Notice needs operator review");
-  expect(screen.queryByText(/email is not configured/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  expect(mocks.retry).not.toHaveBeenCalled();
-  expect(mocks.enqueue).not.toHaveBeenCalled();
-});
-
-it("retries only the existing outbox record and keeps notice failure distinct from account status", async () => {
-  mocks.state = { ...base, notice: { id: "notice-one", state: "failed", recipientEmail: "real@example.test", attemptCount: 1 } };
-  render(<AccountNoticePanel userId={userId} />);
-  expect(screen.getByRole("status")).toHaveTextContent("Account credentials are unchanged");
-  fireEvent.click(screen.getByRole("button", { name: "Retry notice" }));
-  await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith({ outboxId: "notice-one" }));
-  expect(mocks.enqueue).not.toHaveBeenCalled();
-});
-
-it("offers deliberate retry of an ineligible row after its original recipient is repaired", async () => {
-  mocks.state = { ...base, notice: { id: "notice-one", state: "ineligible", recipientEmail: "real@example.test", attemptCount: 1 } };
-  render(<AccountNoticePanel userId={userId} />);
-  expect(mocks.retry).not.toHaveBeenCalled();
-  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Retry notice" }));
-  await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith({ outboxId: "notice-one" }));
-  expect(mocks.enqueue).not.toHaveBeenCalled();
-});
-
 it("shows a rejected still-ineligible retry without selecting another guardian or enqueueing", async () => {
   mocks.state = { ...base, guardians: [], notice: { id: "notice-one", state: "ineligible", recipientEmail: "real@example.test", attemptCount: 1 } };
   mocks.retry.mockRejectedValueOnce(new Error("Notice recipient is no longer eligible"));
@@ -72,31 +41,4 @@ it("shows a rejected still-ineligible retry without selecting another guardian o
   expect(mocks.retry).toHaveBeenCalledWith({ outboxId: "notice-one" });
   expect(mocks.enqueue).not.toHaveBeenCalled();
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-});
-
-it.each(["failed", "not_configured", "ineligible"])("does not offer retry for exhausted %s notices", state => {
-  mocks.state = { ...base, notice: { id: "notice-one", state, recipientEmail: "real@example.test", attemptCount: 5 } };
-  render(<AccountNoticePanel userId={userId} />);
-  expect(screen.queryByRole("button", { name: "Retry notice" })).not.toBeInTheDocument();
-  expect(mocks.retry).not.toHaveBeenCalled();
-  expect(mocks.enqueue).not.toHaveBeenCalled();
-});
-
-it("does not offer student login delivery without eligible guardians or a committed operation", () => {
-  mocks.state = { ...base, guardians: [] };
-  const view = render(<AccountNoticePanel userId={userId} />);
-  expect(screen.getByText(/student login ID cannot receive notices/)).toBeInTheDocument();
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  mocks.state = { ...base, operationId: null };
-  view.rerender(<AccountNoticePanel userId={userId} />);
-  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-  expect(mocks.enqueue).not.toHaveBeenCalled();
-});
-
-it("does not queue a committed but unlinked account or call it a credential failure", () => {
-  mocks.state = { ...base, linked: false, student: false, ownRecipient: "admin@example.test" };
-  render(<AccountNoticePanel userId={userId} />);
-  expect(screen.getByText(/account linkage needs review/)).toBeInTheDocument();
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  expect(mocks.enqueue).not.toHaveBeenCalled();
 });

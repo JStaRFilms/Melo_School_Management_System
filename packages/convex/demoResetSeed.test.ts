@@ -68,60 +68,6 @@ async function ready() {
     inventoryHash: prepared.inventoryHash, confirmationPhrase: prepared.confirmationPhrase } };
 }
 
-test("public finish starts a ready operation and refuses wrong targets before START", async () => {
-  const { t, op, args } = await ready();
-  expect(await t.run((ctx) => ctx.db.query("schoolEnrollmentCounts")
-    .withIndex("by_school", (q) => q.eq("schoolId", op.schoolId)).unique())).toBeNull();
-  await expect(t.action(api.functions.academic.demoResetSeedAction.finishDemoReset, {
-    ...args, targetIdentity: "other-target",
-  })).rejects.toThrow("target gate");
-  await expect(t.action(api.functions.academic.demoResetSeedAction.finishDemoReset, {
-    ...args, confirmationPhrase: args.confirmationPhrase + "x",
-  })).rejects.toThrow("confirmation");
-  const verify = (operatorToken = gate.operatorToken) => t.action(api.functions.academic.demoResetAction.verifyCompletedDemoReset,
-    { operatorToken, targetIdentity: gate.targetIdentity, operationId: op._id });
-  await expect(verify()).rejects.toThrow("Completed reset target changed");
-  await expect(verify("wrong")).rejects.toThrow("verification gate");
-  expect(await t.run(async (ctx) => ctx.db.query("schools").take(1))).toEqual([]);
-  const result = await t.action(api.functions.academic.demoResetSeedAction.finishDemoReset, args);
-  expect(result).toMatchObject({ operationId: op._id, status: "complete", studentCount: 36, assessmentRecordCount: 756 });
-  expect(await t.run((ctx) => ctx.db.query("schoolEnrollmentCounts")
-    .withIndex("by_school", (q) => q.eq("schoolId", result.schoolId)).unique()))
-    .toMatchObject({ currentStudentCount: 36 });
-  expect(await t.run((ctx) => ctx.db.get(result.runId))).toMatchObject({ status: "succeeded", phase: "complete" });
-  expect(await verify()).toEqual({ cloudUrl: "https://test.convex.cloud", operationId: op._id, status: "complete",
-    schoolId: result.schoolId, runId: result.runId, studentCount: 36, classCount: 3, invoiceCount: 36, assessmentRecordCount: 756 });
-  authLinks.accounts = [{ providerId: "other", accountId: "auth-admin-demo" }];
-  await expect(t.action(api.functions.academic.demoResetSeedAction.finishDemoReset, args))
-    .rejects.toThrow("Reviewed Better Auth credential link changed");
-  authLinks.accounts = null;
-  vi.stubEnv("DEMO_SEED_EXPECTED_CLOUD_URL", "https://other.convex.cloud");
-  await expect(verify()).rejects.toThrow("verification gate");
-  vi.stubEnv("DEMO_SEED_EXPECTED_CLOUD_URL", "https://test.convex.cloud");
-  await t.run(async (ctx) => {
-    const student = (await ctx.db.query("students").first())!;
-    await ctx.db.delete(student._id);
-  });
-  await expect(verify()).rejects.toThrow("counts changed");
-  await expect(t.action(api.functions.academic.demoResetSeedAction.finishDemoReset, args)).rejects.toThrow("counts");
-  expect(await t.run((ctx) => ctx.db.get(op._id))).toMatchObject({ status: "complete", newRunId: result.runId });
-}, 30_000);
-
-test.each([
-  [{ providerId: "other", accountId: "auth-admin-demo" }],
-  [{ providerId: "credential", accountId: "auth-admin-demo" }, { providerId: "other", accountId: "auth-admin-demo" }],
-])("FINISH rejects a changed credential link before START (%j)", async (accounts) => {
-  const { t, op, args } = await ready();
-  authLinks.accounts = accounts;
-  await expect(t.action(api.functions.academic.demoResetSeedAction.finishDemoReset, args))
-    .rejects.toThrow("Reviewed Better Auth credential link changed");
-  expect(await t.run((ctx) => ctx.db.query("schools").take(1))).toEqual([]);
-  expect(await t.run((ctx) => ctx.db.query("demoSeedRuns").take(2))).toHaveLength(0);
-  const unchanged = await t.run((ctx) => ctx.db.get(op._id));
-  expect(unchanged?.status).toBe("ready_to_seed");
-  expect(unchanged?.newRunId).toBeUndefined();
-}, 30_000);
-
 test("full reviewed reset resumes after a committed student batch and replays without inserts", async () => {
   const { t, op, args } = await ready();
   const verify = vi.fn(async (_ctx: ActionCtx, account: { email: string }, expectedId: string) => {

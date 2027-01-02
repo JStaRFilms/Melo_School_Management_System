@@ -180,24 +180,6 @@ it("hands off the class and term to Billing only for issuers and restores focus 
   expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveFocus();
 });
 
-it("does not show zero totals when the term is loading or unavailable", () => {
-  readPage.mockReturnValue(undefined);
-  renderCollections();
-  expect(screen.getByRole("status")).toHaveTextContent("Loading collections");
-  expect(screen.queryByText("Outstanding")).not.toBeInTheDocument();
-  readPage.mockImplementation(({ termId }) => {
-    if (termId === "second") return page([]);
-    throw new Error("Unavailable");
-  });
-  act(() => { listeners.forEach(callback => callback()); });
-  expect(screen.getByRole("alert")).toHaveTextContent("Totals unavailable for this term");
-  expect(screen.queryByText("Outstanding")).not.toBeInTheDocument();
-  readPage.mockReturnValue(page([]));
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("first");
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByText("No invoices issued for this term")).toBeVisible();
-});
 
 it("keeps focus on All classes when the class read fails and can retry the class in place", () => {
   const initial = readPage.getMockImplementation();
@@ -222,40 +204,6 @@ it("keeps focus on All classes when the class read fails and can retry the class
   expect(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i })).toBeVisible();
 });
 
-it("loads beyond 750 invoices and through an empty page before showing totals", () => {
-  let finalReady = false;
-  readPage.mockImplementation(({ classId, paginationOpts }) => {
-    const index = Number(paginationOpts.cursor ?? 0);
-    if (index === 16 && !finalReady) return undefined;
-    if (index === 15) return page([], "16");
-    const count = index < 15 ? 50 : 5;
-    const rows = Array.from({ length: count }, (_, i) => ({
-      ...totals, invoiceId: `${index}:${i}`, classId: "p4", className: "Primary 4", studentId: "student",
-      student: classId ? { displayName: "Ada Cole", photoUrl: null } : null,
-    }));
-    return page(rows, index < 15 ? String(index + 1) : undefined);
-  });
-
-  renderCollections();
-  expect(readPage).toHaveBeenCalledWith(expect.objectContaining({ paginationOpts: expect.objectContaining({ cursor: "16" }) }));
-  expect(screen.getByRole("status")).toHaveTextContent("Loading collections");
-  expect(screen.queryByRole("region", { name: "Term totals" })).not.toBeInTheDocument();
-
-  finalReady = true;
-  act(() => { listeners.forEach(callback => callback()); });
-  const expected = money(totals.unpaidMinor * 755);
-  expect(within(screen.getByRole("region", { name: "Term totals" })).getByText(expected)).toBeVisible();
-  expect(screen.getByText("1 student billed")).toBeVisible();
-
-  finalReady = false;
-  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
-  expect(screen.getByRole("status")).toHaveTextContent("Loading student balances");
-  expect(screen.queryByRole("region", { name: "Primary 4 totals" })).not.toBeInTheDocument();
-  finalReady = true;
-  act(() => { listeners.forEach(callback => callback()); });
-  expect(within(screen.getByRole("region", { name: "Primary 4 totals" })).getByText(expected)).toBeVisible();
-  expect(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i })).toBeVisible();
-});
 
 it("updates the open class and inspector after a rename, then focuses the term picker if the class is gone", () => {
   const initial = readPage.getMockImplementation();

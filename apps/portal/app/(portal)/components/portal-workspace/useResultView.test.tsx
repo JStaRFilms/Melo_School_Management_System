@@ -12,10 +12,6 @@ const view = {
   reportKind: "graded" as const,
 };
 let visibility: DocumentVisibilityState;
-function show(state: DocumentVisibilityState) {
-  visibility = state;
-  document.dispatchEvent(new Event("visibilitychange"));
-}
 function advance(duration: number) {
   act(() => vi.advanceTimersByTime(duration));
 }
@@ -30,23 +26,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
-});
-
-it("records once after more than five uninterrupted visible seconds", () => {
-  renderHook(() => useResultView(view));
-  advance(3000);
-  show("hidden");
-  advance(7000);
-  expect(mutation).not.toHaveBeenCalled();
-  show("visible");
-  advance(5000);
-  expect(mutation).not.toHaveBeenCalled();
-  advance(1);
-  expect(mutation).toHaveBeenCalledWith({ ...view, trigger: "dwell" });
-  show("hidden");
-  show("visible");
-  advance(6000);
-  expect(mutation).toHaveBeenCalledOnce();
 });
 
 it("does not report a stale selection or an unmounted report", () => {

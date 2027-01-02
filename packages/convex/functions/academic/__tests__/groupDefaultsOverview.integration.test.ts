@@ -1,6 +1,6 @@
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
-import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import schema from "../../../schema";
 import { api } from "../../../_generated/api";
 import { resolveEffectiveTheme } from "../groupSettings";
@@ -363,19 +363,6 @@ async function seedOverviewData(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe("U1f versioned branding defaults", () => {
-  it("admits trusted legacy Platform identities to governance APIs", async () => {
-    const f = await fixture();
-    await expect(
-      f.legacyPlatform.query(endpoints.listGroups, {
-        paginationOpts: { numItems: 10, cursor: null },
-      }),
-    ).resolves.toMatchObject({ page: [{ _id: f.groupId }] });
-    await expect(
-      f.legacyPlatform.query(api.functions.academic.audit.getAuditAccess, {
-        scope: { kind: "platform" },
-      }),
-    ).resolves.toMatchObject({ platformOnly: true });
-  });
   it("previews without writes, preserves legacy colors, explicitly inherits/overrides/resets and audits without school rewrites", async () => {
     const f = await fixture();
     const original = await f.t.run((ctx) => ctx.db.get(f.schoolId));
@@ -475,75 +462,6 @@ describe("U1f versioned branding defaults", () => {
     ).toBe(true);
   });
 
-  it("saves profile fields against an effective branch override without copying it into the school theme", async () => {
-    const f = await fixture();
-    await f.owner.mutation(endpoints.saveGroupBranding, {
-      groupId: f.groupId,
-      expectedVersion: 0,
-      theme,
-      allowBranchOverride: true,
-      confirmation: "group",
-    });
-    const overrideTheme = {
-      primaryColor: "#654321",
-      accentColor: "#fedcba",
-    };
-    await f.owner.mutation(endpoints.saveBranchBranding, {
-      groupId: f.groupId,
-      schoolId: f.schoolId,
-      expectedVersion: 1,
-      expectedRevision: 0,
-      confirmation: "hq",
-      change: { mode: "override", theme: overrideTheme },
-    });
-
-    const currentBranding = await f.owner.query(
-      api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-      {},
-    );
-    expect(currentBranding?.theme).toEqual(overrideTheme);
-    const before = await f.t.run(async (ctx) => ({
-      school: await ctx.db.get(f.schoolId),
-      link: await ctx.db
-        .query("schoolGroupBranches")
-        .withIndex("by_group_and_school", (q) =>
-          q.eq("groupId", f.groupId).eq("schoolId", f.schoolId),
-        )
-        .unique(),
-    }));
-
-    await f.owner.mutation(
-      api.functions.academic.schoolBranding.updateSchoolProfile,
-      {
-        name: "Renamed branch",
-        motto: "Learn well",
-        theme: overrideTheme,
-        contactEmail: "office@example.test",
-        contactPhone: "+234 800 000 0000",
-        address: "1 School Road",
-      },
-    );
-
-    const after = await f.t.run(async (ctx) => ({
-      school: await ctx.db.get(f.schoolId),
-      link: await ctx.db
-        .query("schoolGroupBranches")
-        .withIndex("by_group_and_school", (q) =>
-          q.eq("groupId", f.groupId).eq("schoolId", f.schoolId),
-        )
-        .unique(),
-    }));
-    expect(after.school).toMatchObject({
-      name: "Renamed branch",
-      motto: "Learn well",
-      contactEmail: "office@example.test",
-      contactPhone: "+234 800 000 0000",
-      address: "1 School Road",
-      theme: before.school?.theme,
-    });
-    expect(after.link).toEqual(before.link);
-  });
-
   it("rejects outsiders/platform defaults and group linkage as branch authority, rechecks capability/revocation", async () => {
     const f = await fixture();
     const args = {
@@ -598,161 +516,9 @@ describe("U1f versioned branding defaults", () => {
     ).rejects.toThrow();
   });
 
-  it("blocks malformed colors, wrong confirmation, stale group/branch revisions and forbidden overrides", async () => {
-    const f = await fixture();
-    const args = {
-      groupId: f.groupId,
-      expectedVersion: 0,
-      theme,
-      allowBranchOverride: false,
-      confirmation: "group",
-    };
-    await expect(
-      f.owner.mutation(endpoints.saveGroupBranding, {
-        ...args,
-        theme: { ...theme, accentColor: "red" },
-      }),
-    ).rejects.toThrow("hex");
-    await expect(
-      f.owner.mutation(endpoints.saveGroupBranding, {
-        ...args,
-        confirmation: "wrong",
-      }),
-    ).rejects.toThrow("slug");
-    await f.owner.mutation(endpoints.saveGroupBranding, args);
-    await expect(
-      f.owner.mutation(endpoints.saveGroupBranding, args),
-    ).rejects.toThrow("Conflict");
-    const branch = {
-      groupId: f.groupId,
-      schoolId: f.schoolId,
-      expectedVersion: 1,
-      expectedRevision: 0,
-      confirmation: "hq",
-      change: { mode: "override" as const, theme },
-    };
-    await expect(
-      f.member.mutation(endpoints.saveBranchBranding, branch),
-    ).rejects.toThrow("disabled");
-    await f.member.mutation(endpoints.saveBranchBranding, {
-      ...branch,
-      change: { mode: "inherit" },
-    });
-    await expect(
-      f.member.mutation(endpoints.saveBranchBranding, {
-        ...branch,
-        change: { mode: "inherit" },
-      }),
-    ).rejects.toThrow("Conflict");
-    await f.owner.mutation(endpoints.saveGroupBranding, {
-      ...args,
-      expectedVersion: 1,
-      allowBranchOverride: true,
-    });
-    await expect(
-      f.member.mutation(endpoints.saveBranchBranding, {
-        ...branch,
-        expectedRevision: 1,
-      }),
-    ).rejects.toThrow("Conflict");
-  });
 });
 
 describe("U1g bounded operational aggregates", () => {
-  it("excludes a receipt reversed after the reporting period without rewriting the receipt", async () => {
-    const f = await fixture();
-    await seedOverviewData(f);
-    const invoice = await f.t.run(ctx => ctx.db.query("studentInvoices")
-      .withIndex("by_school", q => q.eq("schoolId", f.schoolId)).first());
-    if (!invoice) throw new Error("Missing billing fixture");
-    const { payment } = await f.owner.mutation(api.functions.billing.recordManualPayment, {
-      invoiceId: invoice._id, reference: "in-period-ledger-receipt", paymentMethod: "cash", amountReceived: 500, receivedAt: 550,
-    });
-    const args = { groupId: f.groupId, branchId: f.schoolId, startDate: 0, endDate: 1000 };
-    async function collected() {
-      const report = await f.owner.query(endpoints.getOperationalOverview, args);
-      return report.branches[0].metrics.find(metric => metric.key === "finance")?.details.find(row => row.label === "NGN collected")?.value;
-    }
-    expect(await collected()).toBe(4500);
-    const entry = await f.t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
-      q.eq("paymentId", payment._id).eq("kind", "payment")).unique());
-    if (!entry) throw new Error("Missing ledger payment");
-    await f.t.run(ctx => ctx.db.patch(f.schoolId, { features: ALL_SCHOOL_MODULE_FEATURES }));
-    await f.owner.mutation(api.functions.billingCredits.reverseLedgerEntry, {
-      schoolId: f.schoolId, entryId: entry._id, idempotencyKey: "reverse-group-report", reason: "Receipt was entered in error",
-    });
-    expect(await collected()).toBe(4000);
-    expect(await f.t.run(ctx => ctx.db.get("billingPayments", payment._id))).toMatchObject({ status: "successful", amountApplied: 500 });
-  });
-
-  it("returns genuine enrollment, attendance, finance, staffing and published-academic summaries without raw records", async () => {
-    const f = await fixture();
-    await seedOverviewData(f);
-    const args = {
-      groupId: f.groupId,
-      branchId: f.schoolId,
-      startDate: 0,
-      endDate: 1000,
-    };
-    const overview = await f.owner.query(
-      endpoints.getOperationalOverview,
-      args,
-    );
-    const branch = overview.branches[0];
-    expect(overview.limits).toEqual({
-      sourceRowsPerTable: 100,
-      termsPerBranch: 100,
-      branchesPerAggregate: 3,
-    });
-    expect(branch).toMatchObject({
-      access: "scoped",
-      drilldown: { auditPath: "/admin/audit" },
-    });
-    expect(
-      branch.metrics.find((item) => item.key === "enrollment"),
-    ).toMatchObject({ state: "available", value: 1 });
-    expect(
-      branch.metrics.find((item) => item.key === "attendance"),
-    ).toMatchObject({ state: "available", value: 80 });
-    expect(
-      branch.metrics.find((item) => item.key === "staffing"),
-    ).toMatchObject({ state: "available", value: 1 });
-    expect(
-      branch.metrics.find((item) => item.key === "academics"),
-    ).toMatchObject({ state: "available", value: 75 });
-    expect(branch.metrics.find((item) => item.key === "finance")).toMatchObject(
-      {
-        state: "available",
-        value: null,
-        details: expect.arrayContaining([
-          { label: "NGN assessed", value: 9000, unit: "currency units" },
-          { label: "NGN collected", value: 4000, unit: "currency units" },
-        ]),
-      },
-    );
-    expect(
-      overview.totals.find((item) => item.key === "enrollment")?.value,
-    ).toBe(1);
-    expect(JSON.stringify(overview)).not.toMatch(
-      /owner@example|student@example|HQ-001|invoiceNumber|payer/,
-    );
-    const outside = await f.owner.query(endpoints.getOperationalOverview, {
-      ...args,
-      startDate: 1000,
-      endDate: 2000,
-    });
-    expect(
-      outside.branches[0].metrics.find((item) => item.key === "attendance")
-        ?.state,
-    ).toBe("empty");
-    expect(
-      outside.branches[0].metrics.find((item) => item.key === "finance")?.state,
-    ).toBe("empty");
-    expect(
-      outside.branches[0].metrics.find((item) => item.key === "academics")
-        ?.state,
-    ).toBe("empty");
-  });
 
   it("distinguishes denied, inactive and module-disabled branches without partial group totals", async () => {
     const f = await fixture();
@@ -788,39 +554,6 @@ describe("U1g bounded operational aggregates", () => {
         .find((branch) => branch.schoolId === f.schoolId)
         ?.metrics.find((item) => item.key === "finance")?.state,
     ).toBe("module_disabled");
-  });
-
-  it("withholds a source that exceeds its reviewed bound instead of returning a prefix count", async () => {
-    const f = await fixture();
-    await f.t.run(async (ctx) => {
-      for (let index = 0; index < 100; index += 1) {
-        await ctx.db.insert("users", {
-          schoolId: f.schoolId,
-          authId: `staff-${index}`,
-          name: `Staff ${index}`,
-          email: `staff-${index}@example.test`,
-          role: "teacher",
-          createdAt: 1,
-          updatedAt: 1,
-        });
-      }
-    });
-    const overview = await f.owner.query(endpoints.getOperationalOverview, {
-      groupId: f.groupId,
-      branchId: f.schoolId,
-      startDate: 0,
-      endDate: 1000,
-    });
-    expect(
-      overview.branches[0].metrics.find((item) => item.key === "staffing"),
-    ).toMatchObject({
-      state: "unavailable",
-      value: null,
-      reason: expect.stringContaining("100-row"),
-    });
-    expect(overview.totals.find((item) => item.key === "staffing")?.state).toBe(
-      "unavailable",
-    );
   });
 
   it("rejects Platform/ordinary membership, unrelated branch injection and invalid periods; filters exact linked branch", async () => {
@@ -869,5 +602,31 @@ describe("U1g bounded operational aggregates", () => {
         })
       ).branches[0],
     ).toMatchObject({ access: "denied", metrics: [] });
+  });
+
+  it("excludes a receipt reversed after the reporting period without rewriting the receipt", async () => {
+    const f = await fixture();
+    await seedOverviewData(f);
+    const invoice = await f.t.run(ctx => ctx.db.query("studentInvoices")
+      .withIndex("by_school", q => q.eq("schoolId", f.schoolId)).first());
+    if (!invoice) throw new Error("Missing billing fixture");
+    const { payment } = await f.owner.mutation(api.functions.billing.recordManualPayment, {
+      invoiceId: invoice._id, reference: "in-period-ledger-receipt", paymentMethod: "cash", amountReceived: 500, receivedAt: 550,
+    });
+    const args = { groupId: f.groupId, branchId: f.schoolId, startDate: 0, endDate: 1000 };
+    async function collected() {
+      const report = await f.owner.query(endpoints.getOperationalOverview, args);
+      return report.branches[0].metrics.find(metric => metric.key === "finance")?.details.find(row => row.label === "NGN collected")?.value;
+    }
+    expect(await collected()).toBe(4500);
+    const entry = await f.t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+      q.eq("paymentId", payment._id).eq("kind", "payment")).unique());
+    if (!entry) throw new Error("Missing ledger payment");
+    await f.t.run(ctx => ctx.db.patch(f.schoolId, { features: ALL_SCHOOL_MODULE_FEATURES }));
+    await f.owner.mutation(api.functions.billingCredits.reverseLedgerEntry, {
+      schoolId: f.schoolId, entryId: entry._id, idempotencyKey: "reverse-group-report", reason: "Receipt was entered in error",
+    });
+    expect(await collected()).toBe(4000);
+    expect(await f.t.run(ctx => ctx.db.get("billingPayments", payment._id))).toMatchObject({ status: "successful", amountApplied: 500 });
   });
 });

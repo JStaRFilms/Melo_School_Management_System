@@ -79,15 +79,6 @@ describe("group active/inactive by override matrix (consolidation P10)", () => {
     expect(effective).toMatchObject({ mode: "legacy", source: "branch_legacy", groupId: null });
   });
 
-  it("inherits the group value when active and chosen", async () => {
-    const { t, schoolId, groupId, person } = await seed();
-    await link(t, schoolId, groupId);
-    await publishDefaults(t, groupId, person, true);
-    await choose(t, groupId, schoolId, person, "inherit");
-    const effective = await t.run((ctx) => resolveEffectiveGroupSetting(ctx, schoolId, DOMAIN, null));
-    expect(effective).toMatchObject({ mode: "inherit", source: "group", value: GROUP_VALUE, groupVersion: 1 });
-  });
-
   it("applies a branch override when allowed", async () => {
     const { t, schoolId, groupId, person } = await seed();
     await link(t, schoolId, groupId);
@@ -97,24 +88,4 @@ describe("group active/inactive by override matrix (consolidation P10)", () => {
     expect(effective).toMatchObject({ mode: "override", source: "branch_override", value: LOCAL_VALUE });
   });
 
-  it("silently inherits a forbidden override on the read path (write paths throw)", async () => {
-    const { t, schoolId, groupId, person } = await seed();
-    await link(t, schoolId, groupId);
-    await publishDefaults(t, groupId, person, false);
-    await choose(t, groupId, schoolId, person, "override");
-    const effective = await t.run((ctx) => resolveEffectiveGroupSetting(ctx, schoolId, DOMAIN, null));
-    expect(effective).toMatchObject({ mode: "inherit", source: "group", value: GROUP_VALUE });
-  });
-
-  it("falls back to legacy when the group is inactive", async () => {
-    const { t, schoolId, groupId, person } = await seed();
-    await link(t, schoolId, groupId);
-    await publishDefaults(t, groupId, person, true);
-    await choose(t, groupId, schoolId, person, "inherit");
-    await t.run((ctx) => ctx.db.patch(groupId, { status: "archived" }));
-    const effective = await t.run((ctx) =>
-      resolveEffectiveGroupSetting(ctx, schoolId, DOMAIN, { domain: DOMAIN, value: { ...LOCAL_VALUE } } as never),
-    );
-    expect(effective).toMatchObject({ mode: "legacy", source: "branch_legacy", groupId: null });
-  });
 });

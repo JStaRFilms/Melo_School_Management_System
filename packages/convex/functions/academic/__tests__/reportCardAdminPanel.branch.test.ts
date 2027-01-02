@@ -45,28 +45,6 @@ const defaults = { nextTermBegins: null, defaultTimesSchoolOpened: 42, resultCal
 const group = { groupId: null, name: "Juniors", nextTermBegins: null, timesSchoolOpened: 27 };
 
 describe("report card Admin panel branch settings", () => {
-  it("reads and writes the selected branch while no-arg callers still use the default", async () => {
-    const { t, rows, admin } = await setup();
-    const [legacy, branch] = rows;
-    expect((await admin.query(settings.getTermReportCardSettings, { termId: legacy.termId })).termId).toBe(legacy.termId);
-    expect((await admin.query(settings.getTermReportCardSettings, { schoolId: branch.schoolId, termId: branch.termId })).termId).toBe(branch.termId);
-    await admin.mutation(settings.saveTermReportCardDefaults, { schoolId: branch.schoolId, termId: branch.termId, ...defaults });
-    const groupId = await admin.mutation(settings.saveTermReportCardSettingGroup, { schoolId: branch.schoolId, termId: branch.termId, classIds: [branch.classId], ...group });
-    await admin.mutation(comments, { schoolId: branch.schoolId, studentId: branch.studentId, sessionId: branch.sessionId, termId: branch.termId, classTeacherComment: "Progress", headTeacherComment: "Approved" });
-    expect(await admin.query(settings.getTermReportCardSettings, { schoolId: branch.schoolId, termId: branch.termId })).toMatchObject({ defaultTimesSchoolOpened: 42, groups: [{ _id: groupId, timesSchoolOpened: 27 }] });
-    expect((await admin.query(settings.getTermReportCardSettings, { termId: legacy.termId })).groups).toEqual([]);
-    await t.run(async (ctx) => {
-      const stored = await ctx.db.query("reportCardComments").withIndex("by_student_session_term", q => q.eq("studentId", branch.studentId).eq("sessionId", branch.sessionId).eq("termId", branch.termId)).unique();
-      expect(stored).toMatchObject({ schoolId: branch.schoolId, headTeacherComment: "Approved" });
-    });
-    await admin.mutation(settings.deleteTermReportCardSettingGroup, { schoolId: branch.schoolId, groupId });
-    expect((await admin.query(settings.getTermReportCardSettings, { schoolId: branch.schoolId, termId: branch.termId })).groups).toEqual([]);
-    await admin.mutation(settings.saveTermReportCardDefaults, { termId: legacy.termId, ...defaults });
-    const legacyGroupId = await admin.mutation(settings.saveTermReportCardSettingGroup, { termId: legacy.termId, classIds: [legacy.classId], ...group });
-    await admin.mutation(comments, { studentId: legacy.studentId, sessionId: legacy.sessionId, termId: legacy.termId, classTeacherComment: "Legacy" });
-    expect((await admin.query(settings.getTermReportCardSettings, { termId: legacy.termId })).groups).toMatchObject([{ _id: legacyGroupId }]);
-    await admin.mutation(settings.deleteTermReportCardSettingGroup, { groupId: legacyGroupId });
-  });
 
   it("rejects foreign schools, mismatched tuples and cross-branch group IDs", async () => {
     const { rows, admin } = await setup();

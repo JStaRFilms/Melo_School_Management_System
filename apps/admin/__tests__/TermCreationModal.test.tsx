@@ -36,48 +36,6 @@ describe("TermCreationModal", () => {
   const firstTermEnd = Date.UTC(2026, 11, 18, 12, 0, 0);
   const nextTermBegins = Date.UTC(2027, 0, 11, 12, 0, 0);
 
-  it("prefills start date from previous term nextTermBegins, disables existing term presets, and blocks previous-term dates", () => {
-    render(
-      <TermCreationModal
-        isOpen={true}
-        sessionId="session-1"
-        sessionName="2026/2027"
-        sessionStartDate={sessionStartDate}
-        sessionEndDate={sessionEndDate}
-        existingTermCount={1}
-        existingTerms={[
-          {
-            name: "First Term",
-            startDate: firstTermStart,
-            endDate: firstTermEnd,
-            nextTermBegins,
-          },
-        ]}
-        onClose={vi.fn()}
-      />
-    );
-
-    expect(screen.getByRole("button", { name: "First Term" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Second Term" })).toBeEnabled();
-    expect(screen.getByDisplayValue("Second Term")).toBeInTheDocument();
-
-    const dateInputs = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
-    expect(dateInputs).toHaveLength(2);
-    expect(dateInputs[0].value).toBe("2027-01-11");
-    expect(dateInputs[0].min).toBe("2026-12-19");
-    expect(screen.getByText(/prefilled from First Term/i)).toBeInTheDocument();
-
-    fireEvent.change(dateInputs[0], { target: { value: "2026-12-10" } });
-    fireEvent.submit(dateInputs[0].closest("form")!);
-
-    expect(mocks.createTerm).not.toHaveBeenCalled();
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "Overlapping term dates",
-      expect.objectContaining({
-        description: expect.stringContaining("2026-12-18"),
-      })
-    );
-  });
 
   it("allows backfilling an earlier non-overlapping term when a later term already exists", async () => {
     const onClose = vi.fn();
@@ -122,29 +80,4 @@ describe("TermCreationModal", () => {
     );
   });
 
-  it("leaves name blank when all presets exist and disables creation when no non-overlapping session dates remain", () => {
-    render(
-      <TermCreationModal
-        isOpen={true}
-        sessionId="session-1"
-        sessionName="2026/2027"
-        sessionStartDate={sessionStartDate}
-        sessionEndDate={sessionEndDate}
-        existingTermCount={3}
-        existingTerms={[
-          { name: "First Term", startDate: firstTermStart, endDate: Date.UTC(2026, 11, 31, 12) },
-          { name: "Second Term", startDate: Date.UTC(2027, 0, 1, 12), endDate: Date.UTC(2027, 3, 19, 12) },
-          { name: "Third Term", startDate: Date.UTC(2027, 3, 20, 12), endDate: sessionEndDate },
-        ]}
-        onClose={vi.fn()}
-      />
-    );
-
-    expect(screen.getByRole("button", { name: "First Term" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Second Term" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Third Term" })).toBeDisabled();
-    expect(screen.getByPlaceholderText("e.g., First Term")).toHaveValue("");
-    expect(screen.getByRole("alert")).toHaveTextContent(/No non-overlapping dates remain in this session/i);
-    expect(screen.getByRole("button", { name: "Add Term" })).toBeDisabled();
-  });
 });

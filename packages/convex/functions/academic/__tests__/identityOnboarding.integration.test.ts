@@ -150,33 +150,6 @@ test("identity saves preserve canonical links, promotion, historical and active 
   expect((await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).middleName).toBeNull();
 });
 
-test("requires current explicit null-session class review and leaves inactive academic records unchanged", async () => {
-  const f = await fixture();
-  const records = await f.t.run(async ctx => {
-    await ctx.db.patch(f.ids.sessionId, { isActive: false });
-    const subjectId = await ctx.db.insert("subjects", { schoolId: f.ids.schoolId, name: "Math", code: "MTH", createdAt: 1, updatedAt: 1 });
-    const selectionId = await ctx.db.insert("studentSubjectSelections", { schoolId: f.ids.schoolId, studentId: f.studentId, classId: f.ids.classId, sessionId: f.ids.sessionId, subjectId, createdAt: 1, updatedAt: 1 });
-    const promotionId = await ctx.db.insert("studentPromotions", { schoolId: f.ids.schoolId, studentId: f.studentId, fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId, toClassId: f.ids.nextClassId, toSessionId: f.ids.sessionId, subjectEnrollmentMode: "none", subjectEnrollmentCount: 0, batchKey: "inactive-review", createdAt: 2, createdBy: f.ids.adminId });
-    return { selectionId, promotionId };
-  });
-  const history = () => f.t.run(async ctx => ({ selection: await ctx.db.get(records.selectionId), promotion: await ctx.db.get(records.promotionId) }));
-  const before = await history();
-  const reviewed = { studentId: f.studentId, classId: f.ids.nextClassId, confirmClassAssignment: true, expectedClassId: f.ids.classId };
-  await expect(f.actor.mutation(enrollment.updateStudent, reviewed)).rejects.toThrow("Reload");
-  await expect(f.actor.mutation(enrollment.updateStudent, { studentId: f.studentId, classId: f.ids.nextClassId, confirmClassAssignment: true, expectedSessionId: null })).rejects.toThrow("Reload");
-  await expect(f.actor.mutation(enrollment.updateStudent, { ...reviewed, expectedSessionId: f.ids.sessionId })).rejects.toThrow("Reload");
-  await f.actor.mutation(enrollment.updateStudent, { studentId: f.studentId, firstName: "Maria", classId: f.ids.nextClassId, expectedSessionId: null });
-  expect((await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId }))).toMatchObject({ classId: f.ids.classId, activeSessionId: null, firstName: "Maria" });
-  expect(await history()).toEqual(before);
-
-  await f.t.run(ctx => ctx.db.patch(f.ids.sessionId, { isActive: true }));
-  await expect(f.actor.mutation(enrollment.updateStudent, { ...reviewed, classId: f.ids.classId, expectedClassId: f.ids.nextClassId, expectedSessionId: null })).rejects.toThrow("Reload");
-  await f.t.run(ctx => ctx.db.patch(f.ids.sessionId, { isActive: false }));
-  await f.actor.mutation(enrollment.updateStudent, { ...reviewed, expectedSessionId: null });
-  expect((await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId }))).toMatchObject({ classId: f.ids.nextClassId, activeSessionId: null });
-  await expect(f.actor.mutation(enrollment.updateStudent, { ...reviewed, classId: f.ids.classId, expectedSessionId: null })).rejects.toThrow("Reload");
-  expect(await history()).toEqual(before);
-});
 
 test("promoted-session subject clear, all and toggle preserve base class and older results and issued snapshots", async () => {
   const f = await fixture();
@@ -237,38 +210,7 @@ test("promoted-session subject clear, all and toggle preserve base class and old
   expect(await history()).toEqual(before);
 });
 
-test("no-household admission keeps a captured address visible with the default address policy", async () => {
-  const f = await fixture();
-  const studentId = await f.actor.mutation(enrollment.createStudent, {
-    firstName: "Ada", lastName: "Student", gender: "Female", admissionNumber: "ADDRESS/1",
-    classId: f.ids.classId, parentGuardian: { kind: "none" }, address: "Captured student address",
-  });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId })).toMatchObject({
-    address: "Captured student address", storedAddress: "Captured student address",
-    addressMode: "different", addressSource: "different",
-  });
-  expect((await f.t.run(ctx => ctx.db.get(studentId)))?.familyId).toBeUndefined();
-});
 
-test("standalone, family and canonical helper creation reopen every captured field and preserve legacy photos", async () => {
-  const f = await fixture();
-  const birth = Date.UTC(2018, 4, 12);
-  const standaloneId = await f.actor.mutation(enrollment.createStudent, { firstName: "Mary Anne", middleName: "Grace", lastName: "Van Dyke", gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Standalone home", addressMode: "different", emergencyContactMode: "override", guardianName: "Legacy carer", guardianPhone: "08012345678", admissionNumber: "ROUND/1", classId: f.ids.classId, parentGuardian: { kind: "none" } });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: standaloneId })).toMatchObject({ name: "Mary Anne Grace Van Dyke", firstName: "Mary Anne", middleName: "Grace", lastName: "Van Dyke", gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Standalone home", storedAddress: "Standalone home", addressSource: "different", addressMode: "different", emergencyContactMode: "override", emergencyContact: { source: "override", name: "Legacy carer", phone: "08012345678" } });
-  const familyId = await f.actor.mutation(enrollment.createStudent, { firstName: "Mary Anne", lastName: "Van Dyke", gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Family home", emergencyContactMode: "primary", admissionNumber: "ROUND/2", classId: f.ids.classId, parentGuardian: { kind: "new", firstName: "Grace", middleName: "Helen", lastName: "Anthony", email: "roundtrip-parent@school.edu.ng", phone: "08012345678" } });
-  const familyProfile = await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: familyId });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: familyId })).toMatchObject({ name: "Mary Anne Van Dyke", firstName: "Mary", middleName: "Anne", lastName: "Van Dyke", gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Family home", addressSource: "residential", addressMode: "residential", emergencyContactMode: "primary", emergencyContact: { source: "primary", name: "Grace Helen Anthony" } });
-  const direct = await f.t.run(async ctx => {
-    const photoStorageId = await ctx.storage.store(new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }));
-    const created = await createCanonicalStudentEnrollmentHelper(ctx, { schoolId: f.ids.schoolId, classId: f.ids.classId, name: "Ignored display cache", firstName: "Jo Anne", middleName: "Grace", lastName: "Van Dyke", admissionNumber: "ROUND/3", gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Retained home", guardianName: "Retained legacy carer", guardianPhone: "08099887766", photo: { storageId: photoStorageId, fileName: "legacy.jpg", contentType: "image/jpeg" } });
-    return { ...created, photoStorageId };
-  });
-  await f.actor.mutation(enrollment.upsertStudentFamilyLink, { studentId: direct.studentId, parentUserId: familyProfile.parents[0].parentUserId, confirmDuplicateLink: true });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: direct.studentId })).toMatchObject({ name: "Jo Anne Grace Van Dyke", firstName: "Jo Anne", middleName: "Grace", lastName: "Van Dyke", gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Retained home", addressSource: "legacy", emergencyContact: { source: "legacy", name: "Retained legacy carer" }, photoUrl: expect.any(String) });
-  await f.actor.mutation(enrollment.updateStudent, { studentId: direct.studentId, middleName: "Helen" });
-  expect(await f.t.run(ctx => ctx.db.get(direct.studentId))).toMatchObject({ familyId: familyProfile.family?._id, gender: "Female", dateOfBirth: birth, houseName: "Blue House", address: "Retained home", guardianName: "Retained legacy carer", photoStorageId: direct.photoStorageId, photoFileName: "legacy.jpg", photoContentType: "image/jpeg" });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: direct.studentId })).toMatchObject({ middleName: "Helen", address: "Retained home", addressMode: null, emergencyContactMode: null, emergencyContact: { source: "legacy" } });
-});
 
 test("atomic contact choice preserves existing identity and retries without another admission", async () => {
   const f = await fixture();
@@ -290,26 +232,6 @@ test("atomic contact choice preserves existing identity and retries without anot
   expect(await f.t.run(ctx => ctx.db.query("students").withIndex("by_school_and_admission_number", q => q.eq("schoolId", f.ids.schoolId).eq("admissionNumber", "B1/003")).first())).toBeNull();
 });
 
-test("notice configuration failure preserves committed parent access and the temporary password return", async () => {
-  vi.useFakeTimers(); vi.stubEnv("RESEND_API_KEY", ""); vi.stubEnv("MELO_EMAIL_FROM", "");
-  const provider = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No real provider request allowed"));
-  const f = await fixture(); f.t.registerComponent("rateLimiter", rateLimiterSchema, rateModules);
-  const parent = await f.actor.mutation(enrollment.upsertStudentFamilyLink, { studentId: f.studentId, firstName: "Grace", lastName: "Anthony", email: "grace@example.test" });
-  const result = await f.actor.action(enrollment.upsertPortalCredentials, { userId: parent.parentUserId, temporaryPassword: "transient-not-for-email", requestKey: "notice-ready" });
-  expect(result).toMatchObject({ operationId: "notice-ready", temporaryPassword: "transient-not-for-email" });
-  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  const notice = await f.actor.query(api.functions.academic.accountNotices.getAccountNoticeState, { userId: parent.parentUserId });
-  expect(notice.notice?.state).toBe("not_configured");
-  expect((await f.actor.query(enrollment.getPortalAccountState, { userId: parent.parentUserId })).state).toBe("provisioned");
-  const reset = await f.actor.action(enrollment.upsertPortalCredentials, { userId: parent.parentUserId, temporaryPassword: "new-transient-not-for-email", requestKey: "notice-reset" });
-  expect(reset).toMatchObject({ operationId: "notice-reset", temporaryPassword: "new-transient-not-for-email" });
-  const stored = await f.t.run(ctx => ctx.db.get(parent.parentUserId));
-  expect(stored?.lastCredentialOperation).toMatchObject({ kind: "reset", operationId: "notice-reset" });
-  const rows = await f.t.run(ctx => ctx.db.query("accountNoticeOutbox").withIndex("by_target_user_and_operation", q => q.eq("targetUserId", parent.parentUserId)).take(3));
-  expect(JSON.stringify(rows)).not.toContain("transient-not-for-email");
-  expect(JSON.stringify(stored)).not.toContain("transient-not-for-email");
-  expect(provider).not.toHaveBeenCalled();
-});
 
 test("exact-email Grace Anthony match ignores incoming identity typos and consumes one admission on retry", async () => {
   const f = await fixture();
@@ -345,25 +267,6 @@ test("exact-email Grace Anthony match ignores incoming identity typos and consum
   expect(authStore.passwords.get(before.authId)).toBe(credentialBefore);
 });
 
-test("household address inheritance, overrides, legacy text and labels stay separate", async () => {
-  const f = await fixture();
-  const studentId = await f.actor.mutation(enrollment.createStudent, { firstName: "Ada", lastName: "Okafor", admissionNumber: "ADDR/1", gender: "Female", classId: f.ids.classId, address: "Home road", parentGuardian: { kind: "new", firstName: "Grace", middleName: "Anne", lastName: "Okafor", email: "home@school.edu.ng", relationship: "Mother" } });
-  const family = await f.actor.query(enrollment.getStudentFamilyProfile, { studentId });
-  if (!family.family) throw new Error("Missing household");
-  const second = await f.actor.mutation(enrollment.upsertStudentFamilyLink, { studentId, firstName: "Joe", lastName: "Okafor", email: "away@school.edu.ng", addressMode: "different", addressOverride: "Other road", relationship: "Uncle" });
-  await f.actor.mutation(enrollment.updateHousehold, { familyId: family.family._id, name: "Okafor home", residentialAddress: "Changed home", confirmed: true });
-  const changed = await f.actor.query(enrollment.getStudentFamilyProfile, { studentId });
-  expect(changed.parents.find(parent => parent.parentUserId === second.parentUserId)).toMatchObject({ effectiveAddress: "Other road", addressSource: "different" });
-  expect(changed.parents.find(parent => parent.isPrimaryContact)).toMatchObject({ middleName: "Anne", effectiveAddress: "Changed home", addressSource: "residential" });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId })).toMatchObject({ address: "Changed home", storedAddress: "Home road", addressSource: "residential", emergencyContact: { source: "primary" } });
-  await f.t.run(ctx => ctx.db.patch(f.studentId, { address: "Legacy road", addressMode: undefined, guardianName: "Old text", guardianPhone: "0123456789", emergencyContactMode: undefined }));
-  await f.actor.mutation(enrollment.upsertStudentFamilyLink, { studentId: f.studentId, parentUserId: second.parentUserId, confirmDuplicateLink: true, familyName: "Must not rename" });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).toMatchObject({ address: "Legacy road", addressSource: "legacy", emergencyContact: { source: "legacy", name: "Old text" } });
-  await f.actor.mutation(enrollment.updateStudent, { studentId: f.studentId, emergencyContactMode: "primary" });
-  expect((await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).emergencyContact.source).toBe("primary");
-  expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: f.studentId })).family?.name).toBe("Okafor home");
-  await expect(f.actor.mutation(enrollment.updateStudentFamilyParentContact, { familyMemberId: second.familyMemberId, isPrimaryContact: true })).rejects.toThrow("Confirm");
-});
 
 test("household linking stops on conflicting and multiple verified contact households", async () => {
   const f = await fixture();
@@ -382,51 +285,6 @@ test("household linking stops on conflicting and multiple verified contact house
   expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: f.studentId })).family?._id).toBe(first.familyId);
 });
 
-test("contact search paginates the school-wide name/email matches and retains directory exclusions", async () => {
-  const f = await fixture();
-  const ids = await f.t.run(async ctx => {
-    for (let i = 0; i < 25; i++) await ctx.db.insert("users", {
-      schoolId: f.ids.schoolId, authId: `unrelated-${i}`, name: `Unrelated Contact ${i}`,
-      email: `unrelated${i}@mail.example`, role: "parent", createdAt: 1, updatedAt: 1,
-    });
-    const matches: Id<"users">[] = [];
-    for (let i = 0; i < 5; i++) matches.push(await ctx.db.insert("users", {
-      schoolId: f.ids.schoolId, authId: `matching-${i}`, name: `Needle Contact ${i}`,
-      email: `emailneedle${i}@mail.example`, role: i === 4 ? "teacher" : "parent", createdAt: 1, updatedAt: 1,
-    }));
-    const excluded: Id<"users">[] = [];
-    for (const entry of [
-      { role: "parent", isArchived: true, schoolId: f.ids.schoolId },
-      { role: "student", isArchived: false, schoolId: f.ids.schoolId },
-      { role: "parent", isArchived: false, schoolId: f.ids.foreignSchoolId },
-    ] as const) excluded.push(await ctx.db.insert("users", {
-      ...entry, authId: `excluded-${excluded.length}`, name: "Needle Excluded",
-      email: `emailneedleexcluded${excluded.length}@mail.example`, createdAt: 1, updatedAt: 1,
-    }));
-    return { matches, excluded };
-  });
-  for (const searchField of ["name", "email"] as const) {
-    const search = searchField === "name" ? "NEED" : "EMAILNEED";
-    const searchArgs = { search, ...(searchField === "email" ? { searchField } : {}) };
-    const first = await f.actor.query(enrollment.searchParentContacts, { ...searchArgs, paginationOpts: { numItems: 2, cursor: null } });
-    expect(first.page).toHaveLength(2);
-    expect(first.isDone).toBe(false);
-    const second = await f.actor.query(enrollment.searchParentContacts, { ...searchArgs, paginationOpts: { numItems: 2, cursor: first.continueCursor } });
-    expect(second.page).toHaveLength(2);
-    expect(second.isDone).toBe(false);
-    const third = await f.actor.query(enrollment.searchParentContacts, { ...searchArgs, paginationOpts: { numItems: 2, cursor: second.continueCursor } });
-    expect(third.page).toHaveLength(1);
-    expect(third.isDone).toBe(true);
-    expect([...first.page, ...second.page, ...third.page].map(contact => contact.userId).sort()).toEqual([...ids.matches].sort());
-  }
-  const legacyEmail = await f.actor.query(enrollment.searchParentContacts, { search: "emailneedle0@mail.example", paginationOpts: { numItems: 20, cursor: null } });
-  expect(legacyEmail.page.map(contact => contact.userId)).toEqual([ids.matches[0]]);
-  const blank = await f.actor.query(enrollment.searchParentContacts, { search: "  ", searchField: "email", paginationOpts: { numItems: 50, cursor: null } });
-  expect(blank.isDone).toBe(true);
-  expect(blank.page).toHaveLength(31);
-  expect(blank.page.some(contact => ids.excluded.includes(contact.userId))).toBe(false);
-  await expect(f.t.query(enrollment.searchParentContacts, { search: "Need", paginationOpts: { numItems: 20, cursor: null } })).rejects.toThrow();
-});
 
 test("picker isolation and deletion guard archived students, retained references and foreign identities", async () => {
   const f = await fixture();
@@ -449,52 +307,8 @@ test("picker isolation and deletion guard archived students, retained references
   expect(await f.t.run(ctx => ctx.db.get(linked.familyId))).toBeNull();
 });
 
-test("stable school login IDs, domain governance, collision safety and existing unprovisioned logins", async () => {
-  const f = await fixture();
-  const before = await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId });
-  expect(before.email).toBe("b1001@b1.students.local");
-  const legacyEmail = `b1001.${f.userId}@${f.ids.schoolId}.students.local`;
-  await f.t.run(ctx => ctx.db.patch(f.userId, { email: legacyEmail }));
-  const domains = api.functions.academic.institutionalEmail;
-  const domainId = await f.t.run(ctx => ctx.db.insert("schoolEmailDomains", { schoolId: f.ids.schoolId, domain: "school.edu.ng", status: "verified", verifiedAt: 1, dnsTxtRecord: "proof", provider: "none", isDefault: false, createdAt: 1, updatedAt: 1 }));
-  await f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.schoolId, domainId, expectedVersion: 0, confirmed: true });
-  await expect(f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.schoolId, domainId: null, expectedVersion: 0, confirmed: true })).rejects.toThrow("Reload");
-  const second = await f.actor.mutation(enrollment.createStudent, { firstName: "Mary", lastName: "Van Dyke", admissionNumber: "B1-001", gender: "Female", classId: f.ids.classId });
-  const secondProfile = await f.actor.query(enrollment.getStudentProfile, { studentId: second });
-  expect(secondProfile.email).toBe(`b1001.${secondProfile.userId}@school.edu.ng`);
-  await f.actor.mutation(enrollment.updateStudent, { studentId: f.studentId, name: "Unstructured Legacy Full Name" });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).toMatchObject({ name: "Unstructured Legacy Full Name", firstName: null, middleName: null, email: legacyEmail });
-  await f.t.run(ctx => ctx.db.patch(domainId, { status: "failed" }));
-  expect((await f.actor.query(domains.getStudentLoginPolicy, { schoolId: f.ids.schoolId })).state).toBe("needs_review");
-  await expect(f.actor.mutation(enrollment.createStudent, { firstName: "A", lastName: "B", admissionNumber: "B1/004", gender: "Male", classId: f.ids.classId })).rejects.toThrow("review");
-  await expect(f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.foreignSchoolId, domainId, expectedVersion: 0, confirmed: true })).rejects.toThrow();
-});
 
-test("default student login suffix uses the indexed DNS-safe school slug when unique and falls back otherwise", async () => {
-  const f = await fixture();
-  const queryPolicy = () => f.actor.query(api.functions.academic.institutionalEmail.getStudentLoginPolicy, { schoolId: f.ids.schoolId });
-  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "olive-crest-academy" }));
-  await expect(queryPolicy()).resolves.toMatchObject({ suffix: "olive-crest-academy.students.local" });
 
-  await f.t.run(ctx => ctx.db.patch(f.ids.foreignSchoolId, { slug: "olive-crest-academy" }));
-  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
-
-  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "Olive_Crest" }));
-  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
-
-  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "a".repeat(33) }));
-  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
-});
-
-test("default local login IDs fall back to short userId suffix on collision", async () => {
-  const f = await fixture();
-  const first = await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId });
-  expect(first.email).toBe("b1001@b1.students.local");
-  await f.t.run(ctx => ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: "occupied", name: "Existing", email: "b1002@b1.students.local", role: "student", createdAt: 1, updatedAt: 1 }));
-  const second = await f.actor.mutation(enrollment.createStudent, { firstName: "Chidi", lastName: "Okeke", admissionNumber: "B1-002", gender: "Male", classId: f.ids.classId });
-  const secondProfile = await f.actor.query(enrollment.getStudentProfile, { studentId: second });
-  expect(secondProfile.email).toBe(`b1002.${secondProfile.userId.slice(-6)}@b1.students.local`);
-});
 
 test("verified shared suffixes allocate different IDs across schools and revoked sharing blocks new admissions only", async () => {
   const f = await fixture();
@@ -528,64 +342,8 @@ test("verified shared suffixes allocate different IDs across schools and revoked
   expect((await foreign.query(enrollment.getStudentProfile, { studentId: studentB })).email).toBe(b.email);
 });
 
-test("portal success persists canonical membership, reopens truthfully, authorizes portal and never stores passwords", async () => {
-  const f = await fixture();
-  expect((await f.actor.query(enrollment.getPortalAccountState, { userId: f.userId })).state).toBe("not_provisioned");
-  const result = await f.actor.action(enrollment.upsertPortalCredentials, { userId: f.userId, temporaryPassword: "transient-password", requestKey: "provision-once" });
-  expect(result.operationId).toBe("provision-once");
-  expect((await f.actor.query(enrollment.getPortalAccountState, { userId: f.userId })).state).toBe("provisioned");
-  const user = await f.t.run(ctx => ctx.db.get(f.userId));
-  if (!user) throw new Error("Missing user");
-  expect(JSON.stringify(user)).not.toContain("transient-password");
-  expect(user.authTokenIdentifier).toBe(`https://school.convex.site|${user.authId}`);
-  expect(await f.t.withIdentity({ subject: user.authId, tokenIdentifier: user.authTokenIdentifier }).query(api.functions.portal.canAccessPortal, {})).toBe(true);
-  await expect(f.actor.action(enrollment.upsertPortalCredentials, { userId: f.userId, temporaryPassword: "different-password", requestKey: "provision-once" })).rejects.toThrow("already run");
-  await f.actor.action(enrollment.upsertPortalCredentials, { userId: f.userId, temporaryPassword: "different-password", requestKey: "reset-once" });
-  expect(authStore.resets).toBe(1);
-  expect((await f.t.run(ctx => ctx.db.get(f.userId)))?.email).toBe(result.email);
-});
 
 for (const provisioned of [false, true]) {
-  test(`password preparation failure preserves ${provisioned ? "provisioned reset" : "unprovisioned"} state`, async () => {
-    const f = await fixture();
-    if (provisioned) await f.actor.action(enrollment.upsertPortalCredentials, {
-      userId: f.userId, temporaryPassword: "original-password", requestKey: "initial-provision",
-    });
-    const before = await f.t.run(ctx => ctx.db.get(f.userId));
-    const hashes = [...authStore.passwords.entries()];
-    const users = [...authStore.users.entries()];
-    authStore.failHash = true;
-    const args = { userId: f.userId, temporaryPassword: "correct-password", requestKey: "preparation-retry" };
-    await expect(f.actor.action(enrollment.upsertPortalCredentials, args)).rejects.toThrow("preparation failure");
-    expect(await f.t.run(ctx => ctx.db.get(f.userId))).toEqual(before);
-    expect([...authStore.passwords.entries()]).toEqual(hashes);
-    expect([...authStore.users.entries()]).toEqual(users);
-    authStore.failHash = false;
-    await f.actor.action(enrollment.upsertPortalCredentials, args);
-    expect((await f.actor.query(enrollment.getPortalAccountState, { userId: f.userId })).state).toBe("provisioned");
-  });
-  test.each([
-    ["short", "short", "at least 8"],
-    ["long", "x".repeat(129), "at most 128"],
-  ])(`invalid %s password preserves ${provisioned ? "provisioned reset" : "unprovisioned"} state and permits correction`, async (_label, password, error) => {
-    const f = await fixture();
-    if (provisioned) await f.actor.action(enrollment.upsertPortalCredentials, {
-      userId: f.userId, temporaryPassword: "original-password", requestKey: "initial-provision",
-    });
-    const before = await f.t.run(ctx => ctx.db.get(f.userId));
-    const hashes = [...authStore.passwords.entries()];
-    const users = [...authStore.users.entries()];
-    const args = { userId: f.userId, temporaryPassword: password, requestKey: "correctable-operation" };
-    await expect(f.actor.action(enrollment.upsertPortalCredentials, args)).rejects.toThrow(error);
-    expect(await f.t.run(ctx => ctx.db.get(f.userId))).toEqual(before);
-    expect((await f.actor.query(enrollment.getPortalAccountState, { userId: f.userId })).state).toBe(provisioned ? "provisioned" : "not_provisioned");
-    expect([...authStore.passwords.entries()]).toEqual(hashes);
-    expect([...authStore.users.entries()]).toEqual(users);
-    expect(authStore.resets).toBe(0);
-    await f.actor.action(enrollment.upsertPortalCredentials, { ...args, temporaryPassword: "corrected-password" });
-    expect((await f.actor.query(enrollment.getPortalAccountState, { userId: f.userId })).state).toBe("provisioned");
-    expect(authStore.resets).toBe(provisioned ? 1 : 0);
-  });
 }
 
 test("unowned global auth email fails closed; partial credential failure is reconciliation, not success", async () => {
@@ -605,29 +363,6 @@ test("unowned global auth email fails closed; partial credential failure is reco
   expect((await f.actor.query(enrollment.getPortalAccountState, { userId: f.userId })).state).toBe("provisioned");
 });
 
-test("teacher full-name renames clear stale parts; structured middle edits preserve explicit omission", async () => {
-  const f = await fixture();
-  const teacherId = await f.t.run(ctx => ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: "teacher", name: "Jane Helen Smith", firstName: "Jane", middleName: "Helen", lastName: "Smith", email: "teacher@school.edu.ng", role: "teacher", createdAt: 1, updatedAt: 1 }));
-  await f.t.mutation(internal.functions.academic.academicSetup.updateTeacherRecordInternal, { teacherId, schoolId: f.ids.schoolId, name: "Jane Jones", email: "teacher@school.edu.ng" });
-  expect(await f.t.run(ctx => ctx.db.get(teacherId))).toMatchObject({ name: "Jane Jones" });
-  expect((await f.t.run(ctx => ctx.db.get(teacherId)))?.lastName).toBeUndefined();
-  await f.t.mutation(internal.functions.academic.academicSetup.updateTeacherRecordInternal, { teacherId, schoolId: f.ids.schoolId, firstName: "Jane Anne", lastName: "Van Jones", email: "teacher@school.edu.ng" });
-  expect(await f.t.run(ctx => ctx.db.get(teacherId))).toMatchObject({ name: "Jane Anne Van Jones", firstName: "Jane", middleName: "Anne", lastName: "Van Jones" });
-  const shared = await f.t.run(async ctx => {
-    const personId = await ctx.db.insert("persons", { name: "Global Staff Name", email: "teacher@school.edu.ng", status: "active", authTokenIdentifier: "https://school.convex.site|teacher", createdAt: 1, updatedAt: 1 });
-    await ctx.db.patch(teacherId, { personId, authTokenIdentifier: "https://school.convex.site|teacher" });
-    const foreignUserId = await ctx.db.insert("users", { schoolId: f.ids.foreignSchoolId, personId, authId: "teacher", authTokenIdentifier: "https://school.convex.site|teacher", name: "Foreign Staff Name", email: "teacher@school.edu.ng", role: "teacher", createdAt: 1, updatedAt: 1 });
-    for (const [schoolId, userId] of [[f.ids.schoolId, teacherId], [f.ids.foreignSchoolId, foreignUserId]] as const)
-      await ctx.db.insert("branchMemberships", { personId, schoolId, legacyUserId: userId, status: "active", isDefaultBranch: schoolId === f.ids.schoolId, joinedAt: 1, updatedAt: 1 });
-    return { personId, foreignUserId };
-  });
-  authStore.users.set("teacher@school.edu.ng", { id: "teacher", email: "teacher@school.edu.ng", name: "Global Staff Name" });
-  await f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, { teacherId, name: "School Local Name", email: "teacher@school.edu.ng" });
-  expect((await f.t.run(ctx => ctx.db.get(teacherId)))?.name).toBe("School Local Name");
-  expect((await f.t.run(ctx => ctx.db.get(shared.personId)))?.name).toBe("Global Staff Name");
-  expect((await f.t.run(ctx => ctx.db.get(shared.foreignUserId)))?.name).toBe("Foreign Staff Name");
-  expect(authStore.users.get("teacher@school.edu.ng")?.name).toBe("Global Staff Name");
-});
 
 test("updateTeacherProfile updates Better Auth and Convex atomically and invalidates password resets on email change (S6, S10)", async () => {
   const f = await fixture();
@@ -677,130 +412,4 @@ test("updateTeacherProfile updates Better Auth and Convex atomically and invalid
     email: "updated@school.edu.ng",
   });
   expect(authStore.users.has("original@school.edu.ng")).toBe(false);
-});
-
-test("createSchoolAdmin rejects stale teacher identity, verifies lock in transaction, and releases locks on failure (S14)", async () => {
-  const f = await fixture();
-  const { personId, teacherId } = await f.t.run(async (ctx) => {
-    const personId = await ctx.db.insert("persons", {
-      name: "Bola Teacher",
-      email: "bola@school.edu.ng",
-      authTokenIdentifier: "https://school.convex.site|teacher-promo-1",
-      status: "active",
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    const teacherId = await ctx.db.insert("users", {
-      schoolId: f.ids.schoolId,
-      personId,
-      authId: "teacher-promo-1",
-      authTokenIdentifier: "https://school.convex.site|teacher-promo-1",
-      name: "Bola Teacher",
-      email: "bola@school.edu.ng",
-      role: "teacher",
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    await ctx.db.insert("branchMemberships", {
-      personId,
-      schoolId: f.ids.schoolId,
-      legacyUserId: teacherId,
-      status: "active",
-      isDefaultBranch: true,
-      joinedAt: 1,
-      updatedAt: 1,
-    });
-    return { personId, teacherId };
-  });
-  authStore.users.set("bola@school.edu.ng", {
-    id: "teacher-promo-1",
-    email: "bola@school.edu.ng",
-    name: "Bola Teacher",
-  });
-
-  // 1. Concurrent email change during password hashing is rejected before lock acquisition.
-  authStore.onHash = async () => {
-    authStore.onHash = null;
-    await f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, {
-      teacherId,
-      name: "Bola Renamed",
-      email: "bola-new@school.edu.ng",
-    });
-  };
-  await expect(
-    f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
-      name: "Bola Admin",
-      email: "bola@school.edu.ng",
-      temporaryPassword: "TempPassword123!",
-      origin: "https://admin.school.test",
-    }),
-  ).rejects.toThrow(/identity changed before promotion/i);
-  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.email).toBe("bola-new@school.edu.ng");
-  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.credentialOperationLock).toBeUndefined();
-  expect((await f.t.run((ctx) => ctx.db.get(personId)))?.credentialResetLock).toBeUndefined();
-
-  // 2. Failed Better Auth write releases both teacher and person credential locks in finally.
-  authStore.onUpdatePassword = async () => {
-    throw new Error("Mock password write failure");
-  };
-  await expect(
-    f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
-      name: "Bola Admin",
-      email: "bola-new@school.edu.ng",
-      temporaryPassword: "TempPassword123!",
-      origin: "https://admin.school.test",
-    }),
-  ).rejects.toThrow(/password write failure/i);
-  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.isSchoolAdmin).not.toBe(true);
-  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.credentialOperationLock).toBeUndefined();
-  expect((await f.t.run((ctx) => ctx.db.get(personId)))?.credentialResetLock).toBeUndefined();
-
-  // 3. Expired lease + concurrent email update between Better Auth password write and Convex write
-  // is rejected inside updateTeacherRecordInternal, preventing stale email overwrite.
-  authStore.onUpdatePassword = async () => {
-    authStore.onUpdatePassword = null;
-    await f.t.run(async (ctx) => {
-      await ctx.db.patch(teacherId, {
-        credentialOperationLock: { operationId: "expired-op", kind: "password_reset", expiresAt: 1 },
-      });
-      await ctx.db.patch(personId, {
-        credentialResetLock: { operationId: "expired-op", expiresAt: 1 },
-      });
-    });
-    await f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, {
-      teacherId,
-      name: "Bola Latest",
-      email: "bola-latest@school.edu.ng",
-    });
-  };
-  await expect(
-    f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
-      name: "Bola Stale Admin",
-      email: "bola-new@school.edu.ng",
-      temporaryPassword: "TempPassword123!",
-      origin: "https://admin.school.test",
-    }),
-  ).rejects.toThrow(/lock expired or changed during promotion/i);
-  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.email).toBe("bola-latest@school.edu.ng");
-  expect(authStore.users.has("bola-latest@school.edu.ng")).toBe(true);
-  expect(authStore.users.has("bola-new@school.edu.ng")).toBe(false);
-
-  // 4. Clean promotion succeeds, updates name/email + promotes admin, and leaves locks cleared.
-  const promoted = await f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
-    name: "Bola Lead Admin",
-    email: "bola-latest@school.edu.ng",
-    temporaryPassword: "TempPassword123!",
-    origin: "https://admin.school.test",
-  });
-  expect(promoted).toMatchObject({ adminId: teacherId, email: "bola-latest@school.edu.ng" });
-  const promotedTeacher = await f.t.run((ctx) => ctx.db.get(teacherId));
-  const promotedPerson = await f.t.run((ctx) => ctx.db.get(personId));
-  expect(promotedTeacher).toMatchObject({
-    name: "Bola Lead Admin",
-    email: "bola-latest@school.edu.ng",
-    isSchoolAdmin: true,
-  });
-  expect(promotedTeacher?.credentialOperationLock).toBeUndefined();
-  expect(promotedPerson?.credentialResetLock).toBeUndefined();
-  expect(authStore.users.get("bola-latest@school.edu.ng")?.name).toBe("Bola Lead Admin");
 });

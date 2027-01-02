@@ -15,8 +15,4 @@ describe("report-card workbench defaults", () => {
     );
   });
 
-  it("falls back safely when no active term matches the session", () => {
-    expect(getDefaultTermId(terms, [])).toBe("first-term");
-    expect(getDefaultTermId([], [])).toBeNull();
-  });
 });

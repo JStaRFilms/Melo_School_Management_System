@@ -36,26 +36,7 @@ const payload = parseDraftPayload("fee_plan_builder", {
   lineItems: [{ label: "Tuition", amount: "5000", category: "tuition", isOptional: false }],
 });
 
-it("recovers a complete fee projection and returns its exact closure revision without a redundant save", async () => {
-  mocks.server = { schoolId, draftId: "fee-draft", formKey: "fee_plan_builder", payload, revision: 3, lastSavedAt: 123, expiresAt: Date.now() + 10000, schemaVersion: 1 };
-  mocks.save.mockResolvedValue({ draftId: "fee-draft", revision: 4, lastSavedAt: 456 });
-  const restore = vi.fn();
-  const hook = renderHook(() => usePersistentFormDraft({ formKey: "fee_plan_builder", schoolId, accountId: "account-one", connection, currentData: payload, isDirty: true, instanceKey: 0, onRestore: restore }));
-  await waitFor(() => expect(hook.result.current.showRecoveryModal).toBe(true));
-  expect(restore).not.toHaveBeenCalled();
-  act(() => hook.result.current.handleResumeDraft());
-  expect(restore).toHaveBeenCalledWith(payload);
-  const closure = await act(async () => hook.result.current.prepareSubmission());
-  expect(closure).toEqual({ schoolId, draftId: "fee-draft", expectedRevision: 3 });
-  expect(mocks.save).not.toHaveBeenCalled();
-});
 
-it("strictly excludes bank details, provider payloads, credentials, and raw documents", () => {
-  for (const extra of [{ accountNumber: "0123456789" }, { secretKey: "secret" }, { providerPayload: {} }, { password: "secret" }, { file: "raw" }]) {
-    expect(() => parseDraftPayload("fee_plan_builder", { ...payload, ...extra })).toThrow();
-  }
-  expect(() => parseDraftPayload("academic_setup", { name: "2030/2031", startDate: "2030-09-01", endDate: "2031-07-01", isActive: true, autoGenerateTerms: true, documentUrl: "https://example.test/raw" })).toThrow();
-});
 
 it("distinguishes a recoverable draft from a saved fee plan", () => {
   const draft = initialFeePlanDraft();

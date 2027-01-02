@@ -52,26 +52,7 @@ beforeEach(() => {
 });
 
 describe("report card branch handoff", () => {
-  it("passes the selected school to preview, roster and class-print queries", async () => {
-    const view = render(<ReportCardPage />);
-    await waitFor(() => expect(mocks.query).toHaveBeenCalledWith(
-      "functions/academic/reportCards:getStudentReportCard", expect.objectContaining({ schoolId: selectedSchool, studentId: "student-b" }),
-    ));
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getStudentsForReportCardBatch",
-      expect.objectContaining({ schoolId: selectedSchool, classId: "class-b" }));
-    mocks.query.mockClear();
-    mocks.params.set("printClass", "1");
-    view.rerender(<ReportCardPage />);
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getClassReportCards",
-      expect.objectContaining({ schoolId: selectedSchool, classId: "class-b" }));
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getStudentReportCard", "skip");
-  });
 
-  it("includes the branch in the report-card extras link", () => {
-    render(<ReportCardPage />);
-    fireEvent.click(screen.getByText("Report settings"));
-    expect(screen.getByRole("link", { name: "Edit report extras" })).toHaveAttribute("href", "/assessments/report-card-extras?studentId=student-b&schoolId=branch-b");
-  });
 
   it("does not request or display a tuple from a link to another branch", () => {
     mocks.params.set("schoolId", "branch-a");

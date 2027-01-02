@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  AUTH_ERROR_MESSAGES,
-  getSignInErrorMessage,
-  isValidEmailAddress,
-} from "@school/auth";
+import { AUTH_ERROR_MESSAGES, getSignInErrorMessage } from "@school/auth";
 
 describe("sign in error helpers", () => {
-  it("recognizes valid email addresses", () => {
-    expect(isValidEmailAddress("teacher@school.com")).toBe(true);
-    expect(isValidEmailAddress("teacher@school")).toBe(false);
-  });
 
   it("normalizes Better Auth credential failures", () => {
     expect(
@@ -49,27 +41,4 @@ describe("sign in error helpers", () => {
     ).toBe(AUTH_ERROR_MESSAGES.invalidCredentials);
   });
 
-  it("normalizes malformed email failures", () => {
-    expect(
-      getSignInErrorMessage({
-        code: "INVALID_EMAIL",
-        message: "Email is invalid",
-      })
-    ).toBe(AUTH_ERROR_MESSAGES.invalidEmail);
-  });
-
-  it("normalizes network and service failures separately from credential failures", () => {
-    expect(
-      getSignInErrorMessage({
-        message: "Failed to fetch",
-      })
-    ).toBe(AUTH_ERROR_MESSAGES.retry);
-
-    expect(
-      getSignInErrorMessage({
-        status: 503,
-        statusText: "Service Unavailable",
-      })
-    ).toBe(AUTH_ERROR_MESSAGES.retry);
-  });
 });

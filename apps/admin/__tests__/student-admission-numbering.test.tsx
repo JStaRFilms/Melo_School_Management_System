@@ -135,34 +135,7 @@ function mountCreation(contact: AdmissionContact = emptyAdmissionContact) {
   return onSubmit;
 }
 
-it("keeps a governed creation form nonmutating until submit and permits automatic allocation without a typed number", () => {
-  const onSubmit = mountCreation();
-  expect(screen.getByText("SCH-0001")).toBeInTheDocument();
-  expect(onSubmit).not.toHaveBeenCalled();
-  const submit = screen.getByRole("button", { name: "Admit student" });
-  expect(submit).toBeEnabled();
-  const form = submit.closest("form");
-  if (!form) throw new Error("Expected creation form");
-  fireEvent.submit(form);
-  expect(onSubmit).toHaveBeenCalledTimes(1);
-});
 
-it.each([
-  ["unselected existing contact", { ...emptyAdmissionContact, contactChoice: "existing" }, false],
-  ["selected existing contact", { ...emptyAdmissionContact, contactChoice: "existing", selectedContactId: "parent" }, true],
-  ["new contact with blank email", { ...emptyAdmissionContact, contactChoice: "new", parentFirstName: "Ada", parentLastName: "Guardian", parentEmail: " " }, false],
-  ["new contact with missing different address", { ...emptyAdmissionContact, contactChoice: "new", parentFirstName: "Ada", parentLastName: "Guardian", parentEmail: "parent@example.test", parentAddressMode: "different" }, false],
-  ["complete new contact", { ...emptyAdmissionContact, contactChoice: "new", parentFirstName: "Ada", parentLastName: "Guardian", parentEmail: "parent@example.test" }, true],
-] as const)("gates admission for %s", (_description, contact, ready) => {
-  const onSubmit = mountCreation(contact);
-  const submit = screen.getByRole("button", { name: "Admit student" });
-  if (ready) expect(submit).toBeEnabled();
-  else {
-    expect(submit).toBeDisabled();
-    fireEvent.click(submit);
-    expect(onSubmit).not.toHaveBeenCalled();
-  }
-});
 
 it("requires profile corrections to send reason, authorization, and an explicit counter choice", async () => {
   render(

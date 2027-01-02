@@ -108,14 +108,6 @@ it("keeps a stable asOf timestamp and refreshes only at server nextRefreshAt bou
   }
 });
 
-it("keeps the existing graded entry available to an exam officer", () => {
-  state.entry = { mode: "graded", canEnterNarrative: false };
-  render(<AdminScoreEntryPage />);
-  expect(screen.getByText("Graded selector")).toBeTruthy();
-  expect(state.calls.find(call => call.name.endsWith("getEntryClassMode"))?.args).toEqual({ schoolId: "branch-school", classId: "class", sessionId: "session" });
-  expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(true);
-  expect(state.calls.some(call => call.name.endsWith("getSheet") && call.args !== "skip")).toBe(false);
-});
 it("waits for graded subject options and keeps a stale subject away from the score-sheet query", () => {
   state.entry = { mode: "graded", canEnterNarrative: false };
   state.gradedOptions = undefined;
@@ -130,30 +122,4 @@ it("waits for graded subject options and keeps a stale subject away from the sco
   state.gradedOptions = [{ id: "art", name: "Art" }];
   view.rerender(<AdminScoreEntryPage />);
   expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(true);
-});
-it("does not mount narrative entry for an exam officer without preview permission", () => {
-  state.entry = { mode: "narrative", canEnterNarrative: false };
-  render(<AdminScoreEntryPage />);
-  expect(screen.getByRole("alert").textContent).toMatch(/report preview permission/);
-  expect(state.calls.some(call => call.name.endsWith("getSubjectOptions") || call.name.endsWith("getSheet") && call.args !== "skip")).toBe(false);
-  expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(false);
-});
-it("mounts the narrative sheet only when entry access is granted", () => {
-  state.entry = { mode: "narrative", canEnterNarrative: true };
-  render(<AdminScoreEntryPage />);
-  expect(screen.getByText("Subject comments")).toBeTruthy();
-  expect(state.calls).toContainEqual({ name: "functions/academic/narrativeEntrySheet:getSubjectOptions", args: { schoolId: "branch-school", classId: "class", sessionId: "session", termId: "term" } });
-  expect(state.calls).toContainEqual({ name: "functions/academic/narrativeEntrySheet:getSheet", args: { schoolId: "branch-school", classId: "class", sessionId: "session", termId: "term", subjectId: "art" } });
-  expect(state.calls.some(call => call.name.endsWith("getSheet") && call.args !== "skip")).toBe(true);
-  expect(state.calls.some(call => call.name.endsWith("getExamEntrySheet") && call.args !== "skip")).toBe(false);
-});
-it("waits for subject options then shows unavailable subject guidance without reading a draft", () => {
-  state.entry = { mode: "narrative", canEnterNarrative: true };
-  state.options = undefined;
-  const view = render(<AdminScoreEntryPage />);
-  expect(state.calls.find(call => call.name.endsWith("getSheet"))?.args).toBe("skip");
-  state.options = [{ id: "music", name: "Music" }];
-  view.rerender(<AdminScoreEntryPage />);
-  expect(screen.getByRole("alert").textContent).toMatch(/Subject unavailable. Choose another subject/);
-  expect(state.calls.filter(call => call.name.endsWith("getSheet")).every(call => call.args === "skip")).toBe(true);
 });

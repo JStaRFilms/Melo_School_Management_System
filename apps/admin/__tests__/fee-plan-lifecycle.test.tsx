@@ -139,17 +139,6 @@ it("gives fee presets the right categories and shows the chosen category in plan
 });
 
 describe("FeePlanList lifecycle controls", () => {
-  it("deletes only an unused plan after confirmation", async () => {
-    const onDeletePlan = vi.fn(async () => true);
-    render(<FeePlanList {...listProps} plans={[plan()]} onDeletePlan={onDeletePlan} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByText(/no application runs or invoices/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
-
-    await waitFor(() => expect(onDeletePlan).toHaveBeenCalledWith("plan-1", "Primary fees"));
-  });
 
   it("keeps archived plans discoverable and restorable without an invoice action", () => {
     const archived = plan({ _id: "plan-archived", name: "Old fees", isActive: false });

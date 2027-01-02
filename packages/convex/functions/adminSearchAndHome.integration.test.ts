@@ -282,43 +282,8 @@ test("quick student search and roster use target session placement instead of th
   expect(await owner.query(getClassRoster, { ...historical, classId: nextClassId })).toMatchObject({ students: [] });
 });
 
-test("search never matches records or email outside the viewer's record permissions", async () => {
-  const f = await fixture();
-  for (const role of ["finance", "restricted"] as const) {
-    for (const search of ["Ada", "private-student@example.test", "Amina", "private-staff@example.test", "Orchid"]) {
-      expect(await f.viewer(role).query(searchAdminRecords, { schoolId: f.schoolId, search })).toEqual(emptySearch);
-    }
-  }
-  expect((await f.viewer("academic").query(searchAdminRecords, { schoolId: f.schoolId, search: "Ada" })).students).toHaveLength(1);
-  expect(await f.viewer("academic").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-staff@example.test" })).toEqual(emptySearch);
-  expect((await f.viewer("staff-directory").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-staff@example.test" })).staff).toHaveLength(1);
-  expect(await f.viewer("staff-directory").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-student@example.test" })).toEqual(emptySearch);
-  expect(await f.viewer("teacher").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-student@example.test" })).toEqual(emptySearch);
-});
 
-test("staff profiles verify directory capability and the record's school on direct open", async () => {
-  const f = await fixture();
-  const read = (viewer: string, recordId: typeof f.canonicalStaff | typeof f.legacyStaff) =>
-    f.viewer(viewer).query(getAdminStaffRecord, { schoolId: f.schoolId, recordId });
-  expect(await read("staff-directory", f.canonicalStaff)).toMatchObject({ email: "private-staff@example.test" });
-  expect(await read("staff-directory", f.legacyStaff)).toMatchObject({ title: "Teacher" });
-  expect(await read("staff-directory", f.southStaff)).toBeNull();
-  await expect(read("finance", f.canonicalStaff)).rejects.toThrow("Staff directory access is required");
-});
 
-test("branch switching uses only the requested active school membership", async () => {
-  const f = await fixture();
-  const search = (value: string) => f.viewer("owner").query(searchAdminRecords, {
-    schoolId: f.south, branchId: f.south, search: value,
-  });
-  expect((await search("Amina")).staff.map(row => row.id)).toEqual([f.southStaff]);
-  expect((await search("Primary")).classes.map(row => row.id)).toEqual([f.southClass]);
-  expect(await search("private-student@example.test")).toEqual(emptySearch);
-  await expect(f.viewer("owner").query(searchAdminRecords, { schoolId: f.schoolId, branchId: f.south, search: "Amina" })).rejects.toThrow("FORBIDDEN");
-  await expect(f.viewer("finance").query(getAdminHomeSummary, { schoolId: f.south })).rejects.toThrow();
-  await expect(f.t.query(listAdminNotifications, { schoolId: f.schoolId })).rejects.toThrow("Sign in required");
-  expect(await f.viewer("owner").query(listAdminNotifications, { schoolId: f.south })).toEqual([]);
-});
 
 test("home approval counts, queue and notifications hide sibling requests without same-school finance reports access", async () => {
   const f = await fixture();

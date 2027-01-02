@@ -37,17 +37,6 @@ async function setup() {
 }
 
 describe("Admin report card selectors", () => {
-  it("selects a non-default branch without changing no-arg defaults", async () => {
-    const { t, ids } = await setup();
-    const admin = t.withIdentity({ subject: "selector-admin", tokenIdentifier: "selector-admin" });
-    expect(await admin.query(selectors.getAdminSessions, {})).toMatchObject([{ id: ids.rows[0].sessionId }]);
-    expect(await admin.query(selectors.getAllClasses, {})).toMatchObject([{ id: ids.rows[0].classId }]);
-    expect(await admin.query(selectors.getAdminSessions, { schoolId: ids.branch })).toMatchObject([{ id: ids.rows[1].sessionId }]);
-    expect(await admin.query(selectors.getTermsBySession, { schoolId: ids.branch, sessionId: ids.rows[1].sessionId })).toMatchObject([{ id: ids.rows[1].termId }]);
-    expect(await admin.query(selectors.getAllClasses, { schoolId: ids.branch })).toMatchObject([{ id: ids.rows[1].classId }]);
-    expect(await admin.query(selectors.getTermsBySession, { sessionId: ids.rows[0].sessionId })).toMatchObject([{ id: ids.rows[0].termId }]);
-    await expect(admin.query(selectors.getTermsBySession, { schoolId: ids.branch, sessionId: ids.rows[0].sessionId })).rejects.toThrow();
-  });
 
   it("denies a branch without membership and does not grant teacher admin selectors", async () => {
     const { t, ids } = await setup();

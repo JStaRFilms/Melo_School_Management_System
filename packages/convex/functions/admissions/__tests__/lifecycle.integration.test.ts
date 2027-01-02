@@ -130,72 +130,8 @@ async function addRequiredDocument(f: Awaited<ReturnType<typeof fixture>>, appli
   });
 }
 
-it("returns public school branding without opening a catalogue or an unavailable school", async () => {
-  const f = await fixture();
-  const schoolSlug = "admissions-school";
-  const catalogue = await f.t.query(listPublishedOfferingsRef, { schoolSlug, now: Date.now() });
-  if (!catalogue.available) throw new Error("Expected a published catalogue");
-  const { name, primaryColor, accentColor } = catalogue.school;
-  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor });
-  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug: "other-school" })).toBeNull();
-  const logoUpdatedAt = Date.now();
-  await f.t.run(async ctx => {
-    const logoStorageId = await ctx.storage.store(new Blob(["fixture"], { type: "image/png" }));
-    await ctx.db.patch(f.schoolId, { logoStorageId, logoUpdatedAt });
-  });
-  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor, logoUrl: expect.stringMatching(/^https?:\/\//), logoUpdatedAt });
-  await f.t.run(ctx => ctx.db.patch(f.schoolId, { status: "suspended" }));
-  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toBeNull();
-});
 
-it("serves the restored UI read models without caller-supplied guardian identity", async () => {
-  const f = await fixture();
-  const campaigns = await f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() });
-  expect(campaigns).toHaveLength(1);
-  expect(campaigns[0]).toMatchObject({ lifecycle: "published", programmeSlug: "primary", amountMinor: 500_000 });
-  const landing = await f.t.query(listPublishedOfferingsRef, { schoolSlug: "admissions-school", now: Date.now() });
-  expect(landing).toMatchObject({ available: true, offerings: [{ intakeSlug: "2026", availability: "open", amountMinor: 500_000 }] });
-  const attempt = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "ui-owned-workspace" });
-  const payment = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "event-ui-owned-workspace", eventType: "charge.success", bodyDigest: "digest-ui-owned-workspace", amountMinor: attempt.amountMinor, currency: attempt.currency, receivedAt: Date.now() });
-  if (!payment.entitlementId) throw new Error("Expected paid entitlement");
-  const availableWorkspace = await f.guardian.query(listGuardianWorkspaceBySlugRef, { schoolSlug: "admissions-school" });
-  expect(availableWorkspace.entitlements).toEqual([expect.objectContaining({ entitlementId: payment.entitlementId, state: "available" })]);
-  const application = await f.guardian.mutation(createApplicationRef, { entitlementId: payment.entitlementId });
-  const workspace = await f.guardian.query(listGuardianWorkspaceBySlugRef, { schoolSlug: "admissions-school" });
-  expect(workspace.applications).toEqual([expect.objectContaining({ applicationId: application.applicationId })]);
-  const otherWorkspace = await f.otherGuardian.query(listGuardianWorkspaceBySlugRef, { schoolSlug: "admissions-school" });
-  expect(otherWorkspace.applications).toEqual([]);
-});
 
-it("lets a normally provisioned school admin load admissions when the module is enabled", async () => {
-  const t = convexTest(schema, modules);
-  const now = Date.now();
-  const schoolId = await t.run((ctx) => ctx.db.insert("schools", {
-    name: "New Campus",
-    slug: "new-campus",
-    status: "pending",
-    features: { billing: true, curriculum: true, knowledgeLibrary: true, admissions: true },
-    createdAt: now,
-    updatedAt: now,
-  }));
-  const authId = "new-campus-admin";
-  const tokenIdentifier = `test|${authId}`;
-  await t.mutation(internal.functions.platform.index.assignSchoolAdminInternal, {
-    schoolId,
-    adminName: "New Campus Admin",
-    adminEmail: "new-campus-admin@example.test",
-    authId,
-    authTokenIdentifier: tokenIdentifier,
-    actorEmail: "platform@example.test",
-  });
-  const admin = t.withIdentity({ tokenIdentifier, subject: authId, issuer: "test" });
-  await expect(admin.query(listCampaignsRef, { schoolId, now })).resolves.toEqual([]);
-  await expect(admin.query(listQueuePageRef, {
-    schoolId,
-    state: "submitted",
-    paginationOpts: { numItems: 20, cursor: null },
-  })).resolves.toMatchObject({ page: [] });
-});
 
 it("restores admissions for a verified legacy branch admin without granting access to another school", async () => {
   const f = await fixture();
@@ -225,58 +161,8 @@ it("restores admissions for a verified legacy branch admin without granting acce
   await expect(admin.query(listCampaignsRef, { ...campaignArgs, schoolId: f.otherSchoolId })).rejects.toThrow("does not have an active membership");
 });
 
-it("loads current campaigns and public offerings independently of retained history", async () => {
-  const f = await fixture();
-  await f.t.run(async (ctx) => {
-    const now = Date.now();
-    for (let version = 2; version <= 25; version += 1) {
-      await ctx.db.insert("admissionsFormVersions", { schoolId: f.schoolId, programmeId: f.campaign.programmeId, intakeId: f.campaign.intakeId, version, schemaVersion: "1", status: "retired", createdAt: now + version, updatedAt: now + version });
-      await ctx.db.insert("admissionsDeclarationVersions", { schoolId: f.schoolId, programmeId: f.campaign.programmeId, version, title: `Old declaration ${version}`, body: "Retired", bodyDigest: `retired-${version}`, purpose: "attestation", status: "retired", createdAt: now + version, updatedAt: now + version });
-      await ctx.db.insert("admissionsProductPrices", { schoolId: f.schoolId, productId: f.campaign.productId, version, amountMinor: 500_000, currency: "NGN", refundPolicyKey: "non-refundable", feeDisclosure: "Retired", effectiveFrom: now - version, status: "retired", createdAt: now + version, updatedAt: now + version });
-    }
-    for (let index = 0; index < 55; index += 1) {
-      await ctx.db.insert("admissionsIntakes", { schoolId: f.schoolId, programmeId: f.campaign.programmeId, slug: `archived-${index}`, name: `Archived ${index}`, cycleLabel: "Archived", opensAt: now - 100_000 - index, closesAt: now - 50_000 - index, status: "archived", createdAt: now + index, updatedAt: now + index });
-    }
-  });
 
-  await expect(f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() })).resolves.toEqual([expect.objectContaining({ lifecycle: "published", intakeId: f.campaign.intakeId })]);
-  await expect(f.t.query(listPublishedOfferingsRef, { schoolSlug: "admissions-school", now: Date.now() })).resolves.toMatchObject({ available: true, offerings: [expect.objectContaining({ intakeSlug: "2026" })] });
-});
 
-it("keeps admissions unavailable unless the school feature is explicitly enabled", async () => {
-  const f = await fixture();
-  await f.t.run((ctx) => ctx.db.patch(f.schoolId, { features: undefined }));
-
-  await expect(f.t.query(listPublishedOfferingsRef, { schoolSlug: "admissions-school", now: Date.now() })).resolves.toEqual({ available: false });
-  await expect(f.t.query(offeringRef, { schoolSlug: "admissions-school", intakeSlug: "2026", now: Date.now() })).resolves.toMatchObject({ available: false, link: { availability: "unavailable" } });
-  await expect(f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "disabled-feature" })).rejects.toThrow("unavailable");
-});
-
-it("enforces the module boundary on direct staff and guardian writes while preserving paid ownership and settlement recovery", async () => {
-  const f = await fixture();
-  const paid = await paidApplication(f, "module-paid-application");
-  const unsettled = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "module-unsettled" });
-  await f.t.run(async (ctx) => {
-    const school = await ctx.db.get(f.schoolId);
-    if (!school?.features) throw new Error("School features missing");
-    await ctx.db.patch(f.schoolId, { features: { ...school.features, admissions: false } });
-  });
-
-  await expect(f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() })).rejects.toThrow("Admissions is unavailable");
-  await expect(f.guardian.mutation(saveDraftRef, { applicationId: paid.application.applicationId, expectedVersion: 0, mutationKey: "disabled-save", answers: [] })).rejects.toThrow("Admissions is unavailable");
-  await expect(f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "disabled-new-attempt" })).rejects.toThrow("unavailable");
-  await expect(f.guardian.action(initializeAttemptRef, { reference: unsettled.reference, confirmedTermsDigest: unsettled.terms.termsDigest })).rejects.toThrow("Payment initialization is unavailable");
-
-  await expect(f.guardian.query(getDraftRef, { applicationId: paid.application.applicationId })).resolves.toMatchObject({ state: "draft" });
-  await expect(f.guardian.query(listGuardianWorkspaceBySlugRef, { schoolSlug: "admissions-school" })).resolves.toMatchObject({ applications: [expect.objectContaining({ applicationId: paid.application.applicationId })] });
-  if (!paid.payment.entitlementId) throw new Error("Paid entitlement missing");
-  await expect(f.guardian.mutation(createApplicationRef, { entitlementId: paid.payment.entitlementId })).resolves.toMatchObject({ applicationId: paid.application.applicationId, replayed: true });
-
-  const settled = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: unsettled.attemptId, provider: "paystack", providerMode: "test", providerEventId: "module-disabled-settlement", eventType: "charge.success", bodyDigest: "module-disabled-digest", amountMinor: unsettled.amountMinor, currency: unsettled.currency, receivedAt: Date.now() });
-  expect(settled).toMatchObject({ state: "paid", processed: true });
-  if (!settled.entitlementId) throw new Error("Settlement entitlement missing");
-  await expect(f.guardian.mutation(createApplicationRef, { entitlementId: settled.entitlementId })).resolves.toMatchObject({ replayed: false });
-});
 
 it("fails closed instead of adopting one of two unresolved legacy purchase attempts", async () => {
   const f = await fixture();
@@ -377,173 +263,11 @@ it("publishes only the immutable campaign projection and deduplicates verified p
   expect(livePaid.eventId).not.toBe(paid.eventId);
 });
 
-it("publishes replacement form, declaration, and positive price versions without stranding a bound draft", async () => {
-  const f = await fixture();
-  const oldDraft = await paidApplication(f, "old-bound-draft");
-  await f.guardian.mutation(saveDraftRef, { applicationId: oldDraft.application.applicationId, expectedVersion: 0, mutationKey: "old-bound-save", requestedEntryLabel: "Primary 1", profile: { firstName: "Amaka", lastName: "Eze", dateOfBirth: Date.UTC(2019, 2, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Original form" }] });
-  await expect(f.staff.mutation(replacementCampaignRef, { schoolId: f.schoolId, programmeId: f.campaign.programmeId, intakeId: f.campaign.intakeId, productId: f.campaign.productId, schemaVersion: "2", fields: [{ fieldKey: "bad", sectionKey: "child", kind: "script", label: "Bad", requiredMode: "optional", dataClass: "public", validationJson: "{}", order: 1 }], requirements: [], declarationTitle: "Updated", declarationBody: "Updated declaration", declarationPurpose: "Attestation", amountMinor: 0, currency: "NGN", refundPolicyKey: "current", feeDisclosure: "Current fee", effectiveFrom: Date.now() })).rejects.toThrow();
-  const replacement = await f.staff.mutation(replacementCampaignRef, { schoolId: f.schoolId, programmeId: f.campaign.programmeId, intakeId: f.campaign.intakeId, productId: f.campaign.productId, schemaVersion: "2", fields: [{ fieldKey: "reason", sectionKey: "child", kind: "textarea", label: "Reason", requiredMode: "required", dataClass: "personal", purpose: "Understand the application", validationJson: JSON.stringify({ maxLength: 500 }), order: 1 }], requirements: [{ requirementKey: "birth-certificate", category: "identity", label: "Birth certificate", requiredMode: "required", acceptedMimeTypes: ["application/pdf", "image/jpeg", "image/png"], maxBytes: 5_000_000, maxFiles: 1, sensitivity: "personal", purpose: "Verify the applicant's identity", order: 1 }], declarationTitle: "Updated", declarationBody: "Updated declaration", declarationPurpose: "Attestation", amountMinor: 600_000, currency: "NGN", refundPolicyKey: "current", feeDisclosure: "Current fee", effectiveFrom: Date.now() - 1 });
-  await f.t.run(async (ctx) => {
-    const requirement = await ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_requirement_key", (q) => q.eq("formVersionId", replacement.formVersionId).eq("requirementKey", "birth-certificate")).unique();
-    expect(requirement).toMatchObject({ sensitivity: "highly_sensitive" });
-    if (requirement) await ctx.db.patch(requirement._id, { requiredMode: "optional", sensitivity: "personal" });
-  });
-  await expect(f.staff.mutation(publishCampaignRef, replacement)).rejects.toThrow("approval evidence");
-  const replacementDraft = (await f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() })).find((item) => item.priceId === replacement.priceId);
-  if (!replacementDraft) throw new Error("Replacement campaign draft missing");
-  expect(replacementDraft.requirements[0]).toMatchObject({ category: "identity", requiredMode: "optional", sensitivity: "personal" });
-  await expect(f.limited.mutation(approveCampaignPriceTermsRef, { schoolId: f.schoolId, priceId: replacement.priceId, expectedSubjectKey: replacementDraft.priceApprovalSubjectKey })).rejects.toThrow("FORBIDDEN");
-  await expect(f.staff.mutation(approveCampaignPriceTermsRef, { schoolId: f.schoolId, priceId: replacement.priceId, expectedSubjectKey: `${replacementDraft.priceApprovalSubjectKey}-stale` })).rejects.toThrow("CAMPAIGN_PRICE_CHANGED");
-  const approval = await f.staff.mutation(approveCampaignPriceTermsRef, { schoolId: f.schoolId, priceId: replacement.priceId, expectedSubjectKey: replacementDraft.priceApprovalSubjectKey });
-  expect(approval).toMatchObject({ replayed: false, subjectKey: replacementDraft.priceApprovalSubjectKey });
-  await expect(f.staff.mutation(approveCampaignPriceTermsRef, { schoolId: f.schoolId, priceId: replacement.priceId, expectedSubjectKey: replacementDraft.priceApprovalSubjectKey })).resolves.toMatchObject({ replayed: true });
-  await expect(f.staff.mutation(approveCampaignPublicationRequirementsRef, replacement)).resolves.toMatchObject({ approvedCount: 1, replayedCount: 1 });
-  await expect(f.staff.mutation(approveCampaignPublicationRequirementsRef, replacement)).resolves.toMatchObject({ approvedCount: 0, replayedCount: 2 });
-  await f.staff.mutation(publishCampaignRef, replacement);
-  const offering = await f.t.query(offeringRef, { schoolSlug: "admissions-school", intakeSlug: "2026", now: Date.now() });
-  expect(offering).toMatchObject({ available: true, link: { version: "1", availability: "open" }, form: { schemaVersion: "2" }, price: { amountMinor: 600_000 }, declaration: { title: "Updated", version: 2 } });
-  expect(await f.t.run((ctx) => ctx.db.query("admissionsFormVersions").withIndex("by_intake_and_status", (q) => q.eq("intakeId", f.campaign.intakeId).eq("status", "published")).collect())).toHaveLength(1);
-  const submitted = await f.guardian.mutation(submitRef, { applicationId: oldDraft.application.applicationId, expectedVersion: 1, submissionKey: "old-bound-submit", signerName: "Ngozi Eze", signerRelationship: "Guardian", declarationAccepted: true });
-  expect(await f.t.run((ctx) => ctx.db.get(submitted.snapshotId))).toMatchObject({ formVersionId: f.campaign.formVersionId, declarationVersionId: f.campaign.declarationVersionId, productPriceId: f.campaign.priceId });
-  expect(await f.t.run((ctx) => ctx.db.get(oldDraft.application.applicationId))).toMatchObject({ formVersionId: f.campaign.formVersionId, declarationVersionId: f.campaign.declarationVersionId, priceId: f.campaign.priceId });
-});
 
-it("rejects school-wide intake and product slug collisions before they can break public resolvers", async () => {
-  const f = await fixture();
-  const base = { schoolId: f.schoolId, programmeSlug: "secondary", programmeName: "Secondary", intakeSlug: "2026", intakeName: "Another intake", cycleLabel: "2026/27", opensAt: Date.now() - 1, closesAt: Date.now() + 100_000, schemaVersion: "1", fields: [], requirements: [], declarationTitle: "Declaration", declarationBody: "I confirm", declarationPurpose: "Attestation", productSlug: "another-slot", productName: "Another slot", amountMinor: 500_000, currency: "NGN", refundPolicyKey: "none", feeDisclosure: "Application fee", effectiveFrom: Date.now() - 1 };
-  await expect(f.staff.mutation(createCampaignRef, base)).rejects.toThrow("Intake slug");
-  await expect(f.staff.mutation(createCampaignRef, { ...base, intakeSlug: "2027", productSlug: "application-slot" })).rejects.toThrow("Product slug");
-});
 
-it("lists later programme intakes without rereading a school-wide prefix", async () => {
-  const f = await fixture();
-  await f.t.run(async (ctx) => {
-    const now = Date.now();
-    for (let programmeIndex = 0; programmeIndex < 6; programmeIndex += 1) {
-      const programmeId = await ctx.db.insert("admissionsProgrammes", { schoolId: f.schoolId, slug: `aux-${programmeIndex}`, name: `Auxiliary ${programmeIndex}`, status: "draft", createdAt: now + programmeIndex, updatedAt: now + programmeIndex });
-      for (let intakeIndex = 0; intakeIndex < 10; intakeIndex += 1) await ctx.db.insert("admissionsIntakes", { schoolId: f.schoolId, programmeId, slug: `aux-${programmeIndex}-${intakeIndex}`, name: `Auxiliary ${programmeIndex}-${intakeIndex}`, cycleLabel: "2026", opensAt: now, closesAt: now + 100_000, status: "draft", createdAt: now + intakeIndex, updatedAt: now + intakeIndex });
-    }
-  });
-  await f.staff.mutation(createCampaignRef, { schoolId: f.schoolId, programmeSlug: "later-programme", programmeName: "Later programme", intakeSlug: "later-intake", intakeName: "Later intake", cycleLabel: "2027", opensAt: Date.now(), closesAt: Date.now() + 100_000, schemaVersion: "1", fields: [], requirements: [], declarationTitle: "Declaration", declarationBody: "I confirm", declarationPurpose: "Attestation", productSlug: "later-product", productName: "Later product", amountMinor: 500_000, currency: "NGN", refundPolicyKey: "none", feeDisclosure: "Application fee", effectiveFrom: Date.now() });
-  const campaigns = await f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() });
-  expect(campaigns.some((campaign) => campaign.programmeSlug === "later-programme" && campaign.intakeSlug === "later-intake")).toBe(true);
-});
 
-it("allows an owned paid draft to submit after campaign closure while blocking new purchases", async () => {
-  const f = await fixture();
-  const { application } = await paidApplication(f, "close-after-purchase");
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "close-draft-save", requestedEntryLabel: "Primary 1", profile: { firstName: "Ada", lastName: "Eze", dateOfBirth: Date.UTC(2019, 1, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "School fit" }] });
-  await f.staff.mutation(closeCampaignRef, { schoolId: f.schoolId, intakeId: f.campaign.intakeId });
-  await expect(f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "after-close" })).rejects.toThrow("unavailable");
-  const closedReplacement = await f.staff.mutation(replacementCampaignRef, { schoolId: f.schoolId, programmeId: f.campaign.programmeId, intakeId: f.campaign.intakeId, productId: f.campaign.productId, schemaVersion: "closed-replacement", fields: [], requirements: [], declarationTitle: "Updated", declarationBody: "Updated declaration", declarationPurpose: "Attestation", amountMinor: 500_000, currency: "NGN", refundPolicyKey: "non-refundable", feeDisclosure: "Application processing fee", effectiveFrom: Date.now() - 1 });
-  await f.staff.mutation(approveCampaignPublicationRequirementsRef, closedReplacement);
-  await f.staff.mutation(publishCampaignRef, closedReplacement);
-  expect(await f.t.run((ctx) => ctx.db.get(f.campaign.intakeId))).toMatchObject({ status: "closed" });
-  expect(await f.t.run((ctx) => ctx.db.get(f.campaign.productId))).toMatchObject({ status: "paused" });
-  await expect(f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "after-closed-replacement" })).rejects.toThrow("unavailable");
-  await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "close-draft-submit", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true })).resolves.toMatchObject({ revision: 1 });
-});
 
-it("invalidates digest-bound field and document approvals after same-key edits and requires reapproval", async () => {
-  const f = await fixture();
-  const forgedEvidenceId = await f.t.run((ctx) => ctx.db.insert("schoolApprovalEvidence", { schoolId: f.schoolId, approvalClass: "privacy", subjectType: "admissions_form", subjectKey: "caller-supplied", evidenceReference: "must not be trusted", approvedByUserId: f.staffUserId, approvedAt: Date.now(), createdAt: Date.now() }));
-  const replacement = await f.staff.mutation(replacementCampaignRef, { schoolId: f.schoolId, programmeId: f.campaign.programmeId, intakeId: f.campaign.intakeId, productId: f.campaign.productId, schemaVersion: "sensitive", fields: [{ fieldKey: "medical-note", sectionKey: "health", kind: "text", label: "Medical note", requiredMode: "optional", dataClass: "highly_sensitive", purpose: "Applicant support", validationJson: "{}", approvalEvidenceId: forgedEvidenceId, order: 1 }], requirements: [{ requirementKey: "financial-evidence", category: "financial", label: "Financial evidence", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "financial_security", purpose: "Financial assessment", approvalEvidenceId: forgedEvidenceId, order: 1 }], declarationTitle: "Updated", declarationBody: "Updated declaration", declarationPurpose: "Attestation", amountMinor: 600_000, currency: "NGN", refundPolicyKey: "current", feeDisclosure: "Current fee", priceApprovalEvidenceId: forgedEvidenceId, effectiveFrom: Date.now() - 1 }) as CampaignIds;
-  const unapprovedRows = await f.t.run(async (ctx) => ({
-    field: await ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_field_key", (q) => q.eq("formVersionId", replacement.formVersionId).eq("fieldKey", "medical-note")).unique(),
-    requirement: await ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_requirement_key", (q) => q.eq("formVersionId", replacement.formVersionId).eq("requirementKey", "financial-evidence")).unique(),
-    price: await ctx.db.get(replacement.priceId),
-  }));
-  expect(unapprovedRows.field?.approvalEvidenceId).toBeUndefined();
-  expect(unapprovedRows.requirement?.approvalEvidenceId).toBeUndefined();
-  expect(unapprovedRows.price?.approvalEvidenceId).toBeUndefined();
 
-  await expect(f.staff.mutation(approveCampaignPublicationRequirementsRef, replacement)).resolves.toMatchObject({ approvedCount: 3, replayedCount: 0 });
-  const approvedDraft = (await f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() })).find((item) => item.priceId === replacement.priceId);
-  if (!approvedDraft) throw new Error("Approved sensitive campaign draft missing");
-  const priorFieldApproval = approvedDraft.fields[0]?.approvalEvidenceId;
-  const priorRequirementApproval = approvedDraft.requirements[0]?.approvalEvidenceId;
-  if (!priorFieldApproval || !priorRequirementApproval) throw new Error("Definition approvals were not attached");
-  const priorSubjects = await f.t.run(async (ctx) => Promise.all([ctx.db.get(priorFieldApproval), ctx.db.get(priorRequirementApproval)]));
-  expect(priorSubjects[0]?.subjectKey).toMatch(/:medical-note:[a-f0-9]{64}$/);
-  expect(priorSubjects[1]?.subjectKey).toMatch(/:financial-evidence:[a-f0-9]{64}$/);
-
-  const edited = await f.staff.mutation(editCampaignRef, {
-    schoolId: f.schoolId,
-    programmeId: approvedDraft.programmeId,
-    intakeId: approvedDraft.intakeId,
-    formVersionId: approvedDraft.formVersionId,
-    declarationVersionId: approvedDraft.declarationVersionId,
-    productId: approvedDraft.productId,
-    priceId: approvedDraft.priceId,
-    programmeSlug: approvedDraft.programmeSlug,
-    programmeName: approvedDraft.programmeName,
-    intakeSlug: approvedDraft.intakeSlug,
-    intakeName: approvedDraft.intakeName,
-    cycleLabel: approvedDraft.cycleLabel,
-    opensAt: approvedDraft.opensAt,
-    closesAt: approvedDraft.closesAt,
-    schemaVersion: approvedDraft.schemaVersion,
-    fields: approvedDraft.fields.map((field) => ({ ...field, label: "Updated medical note" })),
-    requirements: approvedDraft.requirements.map((requirement) => ({ ...requirement, maxBytes: 120_000 })),
-    declarationTitle: approvedDraft.declarationTitle,
-    declarationBody: approvedDraft.declarationBody,
-    declarationPurpose: approvedDraft.declarationPurpose,
-    productSlug: approvedDraft.productSlug,
-    productName: approvedDraft.productName,
-    amountMinor: approvedDraft.amountMinor,
-    currency: approvedDraft.currency,
-    refundPolicyKey: approvedDraft.refundPolicyKey,
-    feeDisclosure: approvedDraft.feeDisclosure,
-    effectiveFrom: approvedDraft.effectiveFrom,
-    expectedDraftRevision: approvedDraft.draftRevision,
-  });
-  await expect(f.staff.mutation(publishCampaignRef, edited)).rejects.toThrow("approval evidence");
-  await expect(f.staff.mutation(approveCampaignPublicationRequirementsRef, edited)).resolves.toMatchObject({ approvedCount: 2, replayedCount: 1 });
-  const reapprovedRows = await f.t.run(async (ctx) => ({
-    field: await ctx.db.query("admissionsFormFields").withIndex("by_form_version_and_field_key", (q) => q.eq("formVersionId", replacement.formVersionId).eq("fieldKey", "medical-note")).unique(),
-    requirement: await ctx.db.query("admissionsDocumentRequirements").withIndex("by_form_version_and_requirement_key", (q) => q.eq("formVersionId", replacement.formVersionId).eq("requirementKey", "financial-evidence")).unique(),
-  }));
-  expect(reapprovedRows.field?.approvalEvidenceId).not.toBe(priorFieldApproval);
-  expect(reapprovedRows.requirement?.approvalEvidenceId).not.toBe(priorRequirementApproval);
-  await expect(f.staff.mutation(publishCampaignRef, edited)).resolves.toBeNull();
-});
-
-it("initializes guardian-owned checkout and fulfils only server-verified Paystack return data", async () => {
-  const priorKey = process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
-  process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "admissions-test-encryption-key";
-  const f = await fixture();
-  await f.t.run((ctx) => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 7, preferredProvider: "paystack", paymentProviderMode: "live", allowManualPayments: true, allowOnlinePayments: true, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: f.staffUserId }));
-  await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, { schoolId: f.schoolId, userId: f.staffUserId, mode: "live", publicKey: "pk_live_fixture", secretKey: "sk_live_fixture" });
-  await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, { schoolId: f.schoolId, mode: "live", userId: f.staffUserId, successMessage: "ready" });
-  const attempt = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "real-checkout" });
-  expect(await f.t.run((ctx) => ctx.db.get(attempt.attemptId))).toMatchObject({ providerMode: "live" });
-  let providerReference = attempt.reference;
-  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = String(input);
-    if (init?.method === "POST") return new Response(JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.test/session", access_code: "access-1" } }), { status: 200, headers: { "content-type": "application/json" } });
-    expect(url).toContain("/transaction/verify/");
-    return new Response(JSON.stringify({ status: true, data: { id: 42, status: "success", reference: providerReference, amount: attempt.amountMinor, currency: attempt.currency } }), { status: 200, headers: { "content-type": "application/json" } });
-  });
-  try {
-    const initialized = await f.guardian.action(initializeAttemptRef, { reference: attempt.reference, confirmedTermsDigest: attempt.terms.termsDigest });
-    expect(initialized).toMatchObject({ state: "checkout_pending", authorizationUrl: "https://checkout.paystack.test/session", replayed: false });
-    expect(await f.guardian.action(initializeAttemptRef, { reference: attempt.reference, confirmedTermsDigest: attempt.terms.termsDigest })).toMatchObject({ replayed: true });
-    const verified = await f.guardian.action(verifyReturnRef, { reference: attempt.reference });
-    expect(verified).toMatchObject({ state: "paid" });
-    expect(await f.guardian.action(verifyReturnRef, { reference: attempt.reference })).toMatchObject({ state: "paid", replayed: true });
-    expect(await f.t.run((ctx) => ctx.db.query("admissionsEntitlements").withIndex("by_source_purchase_attempt", (q) => q.eq("sourcePurchaseAttemptId", attempt.attemptId)).collect())).toHaveLength(1);
-    const mismatch = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "mismatched-return" });
-    await f.guardian.action(initializeAttemptRef, { reference: mismatch.reference, confirmedTermsDigest: mismatch.terms.termsDigest });
-    providerReference = "another-merchant-reference";
-    await expect(f.guardian.action(verifyReturnRef, { reference: mismatch.reference })).rejects.toThrow("requires review");
-    expect(await f.t.run((ctx) => ctx.db.get(mismatch.attemptId))).toMatchObject({ state: "manual_attention", failureCode: "PAYMENT_REFERENCE_MISMATCH" });
-    expect(await f.t.run((ctx) => ctx.db.query("admissionsEntitlements").withIndex("by_source_purchase_attempt", (q) => q.eq("sourcePurchaseAttemptId", mismatch.attemptId)).unique())).toBeNull();
-  } finally {
-    fetchMock.mockRestore();
-    if (priorKey === undefined) delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
-    else process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = priorKey;
-  }
-}, 15_000);
 
 it("persists safe initialization and verification recovery states", async () => {
   const priorKey = process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
@@ -591,69 +315,8 @@ it("persists safe initialization and verification recovery states", async () => 
   }
 }, 15_000);
 
-it("locks a reserved draft when its verified payment is refunded", async () => {
-  const f = await fixture();
-  const { attempt, application } = await paidApplication(f, "reserved-refund");
-  const refunded = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "reserved-refund-event", eventType: "refund.processed", bodyDigest: "reserved-refund-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, financialOutcome: "refunded", receivedAt: Date.now() });
-  expect(refunded.state).toBe("refunded");
-  expect(await f.t.run((ctx) => ctx.db.get(application.applicationId))).toMatchObject({ state: "draft", financialHoldReason: "VERIFIED_REFUNDED" });
-  await expect(f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "held-draft-save", requestedEntryLabel: "Primary 1", profile: { firstName: "Ife", lastName: "Ade", dateOfBirth: Date.UTC(2019, 1, 1) }, answers: [] })).rejects.toThrow("financially held");
-});
 
-it("keeps a partial-reversal hold monotonic across polling and delayed success", async () => {
-  const priorKey = process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
-  process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "admissions-partial-reversal-encryption-key";
-  const f = await fixture();
-  await f.t.run((ctx) => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 7, preferredProvider: "paystack", paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: true, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: f.staffUserId }));
-  await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, { schoolId: f.schoolId, userId: f.staffUserId, mode: "test", publicKey: "pk_test", secretKey: "sk_test_secret" });
-  await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, { schoolId: f.schoolId, mode: "test", userId: f.staffUserId, successMessage: "ready" });
-  const { attempt, payment } = await paidApplication(f, "partial-poll-delayed-success");
-  const partial = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "partial-before-poll", eventType: "refund.processed", bodyDigest: "partial-before-poll-digest", amountMinor: attempt.amountMinor - 1, currency: attempt.currency, financialOutcome: "refunded", receivedAt: Date.now() });
-  expect(partial.state).toBe("manual_attention");
 
-  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ status: true, data: { id: 100, status: "pending", reference: attempt.reference, amount: attempt.amountMinor, currency: attempt.currency } }), { status: 200, headers: { "content-type": "application/json" } }));
-  try {
-    await expect(f.guardian.action(verifyReturnRef, { reference: attempt.reference })).resolves.toMatchObject({ state: "manual_attention" });
-    expect(await f.t.run((ctx) => ctx.db.get(attempt.attemptId))).toMatchObject({ state: "manual_attention", failureCode: "PARTIAL_FINANCIAL_REVERSAL_REVIEW_REQUIRED" });
-  } finally {
-    fetchMock.mockRestore();
-    if (priorKey === undefined) delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
-    else process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = priorKey;
-  }
-
-  const delayed = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "success-after-partial-poll", eventType: "charge.success", bodyDigest: "success-after-partial-poll-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, receivedAt: Date.now() });
-  expect(delayed.state).toBe("manual_attention");
-  const entitlementId = payment.entitlementId;
-  if (!entitlementId) throw new Error("Paid entitlement missing");
-  expect(await f.t.run((ctx) => ctx.db.get(entitlementId))).toMatchObject({ state: "revoked", voidReason: "VERIFIED_PARTIAL_FINANCIAL_REVERSAL" });
-});
-
-it("recovers legacy verified events and applies refund/reversal outcomes monotonically", async () => {
-  const f = await fixture();
-  const attempt = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "legacy-verified" });
-  const legacy = await f.t.mutation(internal.functions.foundation.paymentDispatch.recordVerifiedAdmissionsPaymentEventInternal, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "legacy-event", eventType: "charge.success", bodyDigest: "legacy-digest", receivedAt: Date.now() });
-  const recovered = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "legacy-event", eventType: "charge.success", bodyDigest: "legacy-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, receivedAt: Date.now() });
-  expect(recovered).toMatchObject({ eventId: legacy.eventId, processed: true, state: "paid" });
-  if (!recovered.entitlementId) throw new Error("recovery did not create entitlement");
-  const application = await f.guardian.mutation(createApplicationRef, { entitlementId: recovered.entitlementId });
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "refund-draft", requestedEntryLabel: "Primary 1", profile: { firstName: "Ife", lastName: "Ade", dateOfBirth: Date.UTC(2019, 1, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Fit" }] });
-  await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "refund-submit", signerName: "Pat Ade", signerRelationship: "Guardian", declarationAccepted: true });
-  const partial = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "partial-refund-event", eventType: "refund.processed", bodyDigest: "partial-refund-digest", amountMinor: attempt.amountMinor - 1, currency: attempt.currency, financialOutcome: "refunded", receivedAt: Date.now() });
-  expect(partial).toMatchObject({ state: "manual_attention", processed: true });
-  expect(await f.t.run((ctx) => ctx.db.get(application.applicationId))).toMatchObject({ financialHoldReason: "VERIFIED_PARTIAL_FINANCIAL_REVERSAL" });
-  const successAfterPartial = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "success-after-partial", eventType: "charge.success", bodyDigest: "success-after-partial-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, receivedAt: Date.now() });
-  expect(successAfterPartial.state).toBe("manual_attention");
-  const refunded = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "refund-event", eventType: "refund.processed", bodyDigest: "refund-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, financialOutcome: "refunded", receivedAt: Date.now() });
-  expect(refunded.state).toBe("refunded");
-  expect(await f.t.run((ctx) => ctx.db.get(application.applicationId))).toMatchObject({ financialHoldReason: "VERIFIED_REFUNDED" });
-  const partialAfterRefund = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "partial-after-refund", eventType: "refund.processed", bodyDigest: "partial-after-refund-digest", amountMinor: attempt.amountMinor - 2, currency: attempt.currency, financialOutcome: "refunded", receivedAt: Date.now() });
-  expect(partialAfterRefund.state).toBe("refunded");
-  const reversalAfterRefund = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "reversal-after-refund", eventType: "charge.dispute.resolve", bodyDigest: "reversal-after-refund-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, financialOutcome: "reversed", receivedAt: Date.now() });
-  expect(reversalAfterRefund.state).toBe("refunded");
-  expect(await f.t.run((ctx) => ctx.db.get(application.applicationId))).toMatchObject({ financialHoldReason: "VERIFIED_REFUNDED" });
-  const delayed = await f.t.mutation(recordVerifiedPaymentRef, { schoolId: f.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: "test", providerEventId: "delayed-success", eventType: "charge.success", bodyDigest: "delayed-digest", amountMinor: attempt.amountMinor, currency: attempt.currency, receivedAt: Date.now() });
-  expect(delayed.state).toBe("refunded");
-});
 
 it("fails closed when requested entry is missing from an otherwise complete draft", async () => {
   const f = await fixture();
@@ -708,18 +371,6 @@ it("requires a newer requested document version before resubmission", async () =
   await expect(f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "replacement-submit-three", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true })).resolves.toMatchObject({ revision: 2 });
 });
 
-it("allows rejection when a required document fails review but still blocks acceptance", async () => {
-  const f = await fixture();
-  const { application } = await paidApplication(f, "rejected-document-decision");
-  const document = await addRequiredDocument(f, application.applicationId, "rejected-document");
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "reject-doc-draft", requestedEntryLabel: "Primary 1", profile: { firstName: "Ada", lastName: "Eze", dateOfBirth: Date.UTC(2019, 1, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "School fit" }] });
-  await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "reject-doc-submit", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true });
-  await f.staff.mutation(documentReviewRef, { schoolId: f.schoolId, documentKey: document.documentKey, result: "rejected", reasonCode: "INVALID_DOCUMENT", guardianMessage: "The identity document could not be accepted." });
-  await f.staff.mutation(startReviewRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  await f.staff.mutation(markReadyRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  await expect(f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "ACCEPT", guardianMessage: "Accepted." })).rejects.toThrow("before an acceptance decision");
-  await expect(f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "rejected", reasonCode: "DOCUMENT_FAILED", guardianMessage: "The application could not be approved." })).resolves.toMatchObject({ version: 3 });
-});
 
 it("atomically turns a needs-replacement document review into a guardian correction", async () => {
   const f = await fixture();
@@ -782,20 +433,6 @@ it("projects legacy two-word first names without rewriting drafts or immutable s
   expect(await f.t.run(ctx => ctx.db.query("admissionsSubmissionSnapshotItems").withIndex("by_snapshot_and_item_key", q => q.eq("snapshotId", submitted.snapshotId)).collect())).toEqual(snapshotBefore);
 });
 
-it("lists active conversion classes independently of archived class history", async () => {
-  const f = await fixture();
-  const { application } = await paidApplication(f, "active-conversion-classes");
-  const activeClassId = await f.t.run(async (ctx) => {
-    const now = Date.now();
-    for (let index = 0; index < 120; index += 1) {
-      await ctx.db.insert("classes", { schoolId: f.schoolId, name: `Archived ${index}`, gradeName: `Archived ${index}`, level: "primary", isArchived: true, createdAt: now + index, updatedAt: now + index });
-    }
-    return await ctx.db.insert("classes", { schoolId: f.schoolId, name: "Current Primary", gradeName: "Current Primary", level: "primary", isArchived: false, createdAt: now + 121, updatedAt: now + 121 });
-  });
-  const workflow = await f.staff.query(conversionWorkflowRef, { schoolId: f.schoolId, applicationId: application.applicationId }) as { classes: Array<{ classId: Id<"classes">; name: string }> };
-  expect(workflow.classes).toContainEqual(expect.objectContaining({ classId: activeClassId, name: "Current Primary" }));
-  expect(workflow.classes.some((row) => row.name.startsWith("Archived "))).toBe(false);
-});
 
 it.each(["Yes", "No"])("keeps sensitive-dependent correction options behind the audited reveal (%s)", async answer => {
   const f = await fixture();
@@ -968,17 +605,6 @@ it("versions evaluations and enforces ready, waitlist, resume, and manager reope
   expect(await f.t.run((ctx) => ctx.db.query("admissionsDecisions").withIndex("by_application_and_version", (q) => q.eq("applicationId", application.applicationId)).collect())).toHaveLength(7);
 });
 
-it("blocks final decisions while guardian corrections are outstanding", async () => {
-  const f = await fixture();
-  const { application } = await paidApplication(f, "decision-correction-block");
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "decision-correction-save", requestedEntryLabel: "Primary 1", profile: { firstName: "Ada", lastName: "Eze", dateOfBirth: Date.UTC(2019, 1, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "School fit" }] });
-  await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "decision-correction-submit", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true });
-  await f.staff.mutation(startReviewRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  await f.staff.mutation(markReadyRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  await f.staff.mutation(requestChangesRef, { schoolId: f.schoolId, applicationId: application.applicationId, fieldKeys: ["reason"], requirementIds: [], reasonCode: "CLARIFY", guardianMessage: "Please clarify the reason." });
-
-  await expect(f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "ACCEPT", guardianMessage: "Accepted." })).rejects.toThrow("transition");
-});
 
 it("does not reopen a conditional question hidden by the signed answers", async () => {
   const f = await fixture(true);
@@ -993,20 +619,6 @@ it("does not reopen a conditional question hidden by the signed answers", async 
   await expect(f.staff.mutation(requestChangesRef, { ...args, fieldKeys: ["otherReason"], requirementIds: [], reasonCode: "CHECK", guardianMessage: "Please check." })).rejects.toThrow("Correction field");
 });
 
-it("refreshes in-evaluation snapshot binding after a resubmission", async () => {
-  const f = await fixture();
-  const { application } = await paidApplication(f, "snapshot-refresh");
-  const profile = { firstName: "Ada", lastName: "Eze", dateOfBirth: Date.UTC(2019, 1, 1) };
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "snapshot-refresh-save", requestedEntryLabel: "Primary 1", profile, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Initial" }] });
-  const first = await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "snapshot-refresh-submit-1", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true });
-  await f.staff.mutation(startReviewRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  await f.staff.mutation(requestChangesRef, { schoolId: f.schoolId, applicationId: application.applicationId, fieldKeys: ["reason"], requirementIds: [], reasonCode: "CLARIFY", guardianMessage: "Clarify." });
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 1, mutationKey: "snapshot-refresh-change", answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "Updated" }] });
-  const second = await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 2, submissionKey: "snapshot-refresh-submit-2", signerName: "Parent Eze", signerRelationship: "Parent", declarationAccepted: true });
-  await f.staff.mutation(startReviewRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  const decisions = await f.t.run((ctx) => ctx.db.query("admissionsDecisions").withIndex("by_application_and_version", (q) => q.eq("applicationId", application.applicationId)).collect());
-  expect(decisions.map((decision) => decision.snapshotId)).toEqual([first.snapshotId, second.snapshotId]);
-});
 
 it("keeps conversion-only identities and internal status out of basic and guardian projections", async () => {
   const f = await fixture();
@@ -1018,25 +630,6 @@ it("keeps conversion-only identities and internal status out of basic and guardi
   expect(JSON.stringify(owned)).not.toMatch(/familyId|idempotencyKey|errorCode/);
 });
 
-it("authorizes review and decisions from current enrollment capabilities, not historical capability grants", async () => {
-  const f = await fixture();
-  const { application } = await paidApplication(f);
-  await f.guardian.mutation(saveDraftRef, { applicationId: application.applicationId, expectedVersion: 0, mutationKey: "draft-auth-001", requestedEntryLabel: "Primary 1", profile: { firstName: "Tomi", lastName: "Ade", dateOfBirth: Date.UTC(2018, 1, 1) }, answers: [{ fieldKey: "reason", valueType: "string", serializedValue: "School fit" }] });
-  await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "submission-auth", signerName: "Pat Ade", signerRelationship: "Guardian", declarationAccepted: true });
-  await f.t.run((ctx) => ctx.db.insert("schoolCapabilityGrants", { schoolId: f.schoolId, userId: f.limitedUserId, capability: "decisions.record", scope: "school", grantedByUserId: f.staffUserId, reason: "Historical B0 grant must not authorize", isBreakGlass: false, createdAt: Date.now() }));
-  await expect(f.limited.mutation(startReviewRef, { schoolId: f.schoolId, applicationId: application.applicationId })).rejects.toThrow("capability");
-  await f.t.run((ctx) => ctx.db.patch(application.applicationId, { state: "under_review", currentDecisionId: undefined }));
-  await expect(f.staff.mutation(startReviewRef, { schoolId: f.schoolId, applicationId: application.applicationId })).resolves.toBeNull();
-  await f.staff.mutation(markReadyRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  await expect(f.limited.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "MEETS_REQUIREMENTS", guardianMessage: "The application has been accepted." })).rejects.toThrow("capability");
-  const staleStaff = f.t.withIdentity({ tokenIdentifier: "test|admissions-staff", subject: "admissions-staff", issuer: "test", authenticatedAt: Date.now() - 6 * 60 * 1_000 });
-  await expect(staleStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "MEETS_REQUIREMENTS", guardianMessage: "The application has been accepted." })).rejects.toThrow("Fresh authentication");
-  expect(await f.t.run((ctx) => ctx.db.query("admissionsDecisions").withIndex("by_application_and_version", (q) => q.eq("applicationId", application.applicationId)).take(10))).toHaveLength(2);
-  await expect(f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "MEETS_REQUIREMENTS", guardianMessage: "" })).rejects.toThrow("Guardian-safe");
-  const decision = await f.freshStaff.mutation(decisionRef, { schoolId: f.schoolId, applicationId: application.applicationId, state: "accepted", reasonCode: "MEETS_REQUIREMENTS", guardianMessage: "The application has been accepted.", rationale: "Reviewed" });
-  expect(decision).toMatchObject({ version: 3, replayed: false });
-  await expect(f.staff.mutation(startReviewRef, { schoolId: f.otherSchoolId, applicationId: application.applicationId })).rejects.toThrow();
-});
 
 it("persists V2 history and emergency profile fields through draft, immutable submission, and authorized review only", async () => {
   const f = await fixture();

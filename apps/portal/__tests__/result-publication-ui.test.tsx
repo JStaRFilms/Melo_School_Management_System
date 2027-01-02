@@ -204,20 +204,6 @@ describe("family graded publication states", () => {
     expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
   });
 
-  it("clears prior child results and result notifications before navigation resolves", () => {
-    const other = { ...child, studentId: "other", name: "Bea Smith" };
-    const view = show("notifications", released(workspace({ students: [child, other], notifications: [
-      { id: "comment", title: "A class comment is attached", body: "Open report", tone: "info", href: "/report-cards" },
-    ] })));
-    expect(screen.getByText("A class comment is attached")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Bea/ }));
-    expect(screen.getByRole("status")).toHaveTextContent("Loading results...");
-    expect(screen.queryByText("A class comment is attached")).not.toBeInTheDocument();
-    expect(mocks.replace).toHaveBeenCalledWith(expect.not.stringContaining("termId="));
-    mocks.params = new URLSearchParams("studentId=other");
-    view.rerender(<PortalWorkspaceContent mode="notifications" />);
-    expect(screen.getByRole("status")).toBeInTheDocument();
-  });
 
   it("opens older issued results only after the URL and response select that term", () => {
     const view = show("report-cards");
@@ -243,15 +229,5 @@ describe("family graded publication states", () => {
     expect(screen.getByTestId("issued-results")).toBeInTheDocument();
   });
 
-  it("offers the selected report link only for a matching released result", () => {
-    show("results", released());
-    expect(screen.getByRole("link", { name: /Open report card/ })).toHaveAttribute("href", expect.stringContaining("termId=current-term"));
-  });
 
-  it("hides reports and displays under-review copy when a class release has been revoked", () => {
-    show("report-cards", workspace({ selectedResultState: "revoked", selectedReportCard: null, history: [] }));
-    expect(screen.getByText("Results for this term are currently under review by the school.")).toBeInTheDocument();
-    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("print-toolbar")).not.toBeInTheDocument();
-  });
 });

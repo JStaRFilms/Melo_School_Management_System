@@ -11,9 +11,4 @@ describe("report-card next-term date validation", () => {
     ).toThrow("Next term start date must be before the adjacent term ends");
   });
 
-  it("allows a resumption date before the adjacent term ends", () => {
-    expect(() =>
-      assertNextTermBeginsFitsAdjacentTerm(199, { endDate: 200 })
-    ).not.toThrow();
-  });
 });

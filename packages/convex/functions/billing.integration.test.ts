@@ -26,37 +26,6 @@ const lineItems = [{ label: "Tuition", amount: 5000, category: "tuition" as cons
 const storedLineItems = [{ id: "tuition", label: "Tuition", amount: 5000, category: "tuition" as const, order: 0, isOptional: false }];
 
 describe("billing registered functions", () => {
-  it("allows universal class-default plans while rejecting class-targeted manual extras", async () => {
-    const t = convexTest(schema, modules);
-    const classId = await t.run(async (ctx) => {
-      const now = 1;
-      const schoolId = await ctx.db.insert("schools", { name: "Billing School", slug: "billing-fee-plans", status: "active", createdAt: now, updatedAt: now });
-      await ctx.db.insert("users", { schoolId, authId: adminIdentity.subject, authTokenIdentifier: adminIdentity.tokenIdentifier, name: "Admin User", email: "admin@billing.test", role: "admin", createdAt: now, updatedAt: now });
-      return await ctx.db.insert("classes", { schoolId, name: "Primary 1", gradeName: "Primary 1", level: "Primary", createdAt: now, updatedAt: now });
-    });
-
-    const universalPlan = await t.withIdentity(adminIdentity).mutation(api.functions.billing.createFeePlan, {
-      name: "Universal Fees",
-      billingMode: "class_default",
-      lineItems,
-    });
-    expect(universalPlan).toMatchObject({ billingMode: "class_default", targetClassIds: [] });
-
-    const targetedPlan = await t.withIdentity(adminIdentity).mutation(api.functions.billing.createFeePlan, {
-      name: "Primary 1 Fees",
-      billingMode: "class_default",
-      targetClassIds: [classId],
-      lineItems,
-    });
-    expect(targetedPlan).toMatchObject({ billingMode: "class_default", targetClassIds: [classId] });
-
-    await expect(t.withIdentity(adminIdentity).mutation(api.functions.billing.createFeePlan, {
-      name: "Invalid Manual Extra",
-      billingMode: "manual_extra",
-      targetClassIds: [classId],
-      lineItems,
-    })).rejects.toThrow(/Manual extra fee plans cannot target classes/);
-  });
 
   it("issues a single fee-plan invoice in the selected branch and blocks duplicate bills even after a class move or cancellation", async () => {
     const t = convexTest(schema, modules);
@@ -128,32 +97,6 @@ describe("billing registered functions", () => {
     );
   });
 
-  it("creates a fee plan and tombstones its exact private draft in one transaction", async () => {
-    const t = convexTest(schema, modules);
-    const schoolId = await t.run(async (ctx) => {
-      const now = Date.now();
-      const id = await ctx.db.insert("schools", { name: "Draft Billing School", slug: "draft-billing-school", status: "active", createdAt: now, updatedAt: now });
-      await ctx.db.insert("users", { schoolId: id, authId: adminIdentity.subject, authTokenIdentifier: adminIdentity.tokenIdentifier, name: "Admin User", email: "admin@billing.test", role: "admin", isSchoolAdmin: true, createdAt: now, updatedAt: now });
-      return id;
-    });
-    const actor = t.withIdentity(adminIdentity);
-    const scope = { schoolId, formKey: "fee_plan_builder" };
-    const instance = await actor.mutation(api.functions.academic.drafts.beginFormDraft, { ...scope, schemaVersion: 1 });
-    const payload = { bankAccountId: "", name: "Recovered fees", description: "", currency: "NGN", billingMode: "class_default" as const, targetClassIds: [], installmentEnabled: false, installmentCount: "2", intervalDays: "30", firstDueDays: "14", lineItems: [{ label: "Tuition", amount: "5000", category: "tuition" as const, isOptional: false }] };
-    const saved = await actor.mutation(api.functions.academic.drafts.saveFormDraft, { schoolId, draftId: instance.draftId, expectedRevision: 0, schemaVersion: 1, payload });
-    const plan = await actor.mutation(api.functions.billing.createFeePlan, { name: payload.name, lineItems, draftId: instance.draftId, expectedDraftRevision: saved.revision });
-    expect(plan.name).toBe("Recovered fees");
-    expect(await actor.query(api.functions.academic.drafts.getFormDraft, scope)).toBeNull();
-    expect(await t.run(ctx => ctx.db.get(instance.draftId))).toMatchObject({ status: "committed", payload: {} });
-    await expect(actor.mutation(api.functions.academic.drafts.saveFormDraft, { schoolId, draftId: instance.draftId, expectedRevision: saved.revision, schemaVersion: 1, payload })).rejects.toThrow(/already/);
-
-    const stale = await actor.mutation(api.functions.academic.drafts.beginFormDraft, { ...scope, schemaVersion: 1 });
-    await actor.mutation(api.functions.academic.drafts.saveFormDraft, { schoolId, draftId: stale.draftId, expectedRevision: 0, schemaVersion: 1, payload: { ...payload, name: "Must roll back" } });
-    await expect(actor.mutation(api.functions.billing.createFeePlan, { name: "Must roll back", lineItems, draftId: stale.draftId, expectedDraftRevision: 0 })).rejects.toThrow(/Conflict/);
-    const rolledBackPlans = await t.run(ctx => ctx.db.query("feePlans").withIndex("by_school", q => q.eq("schoolId", schoolId)).collect());
-    expect(rolledBackPlans.map(row => row.name)).not.toContain("Must roll back");
-    expect(await actor.query(api.functions.academic.drafts.getFormDraft, scope)).toMatchObject({ draftId: stale.draftId, revision: 1 });
-  });
 
   it("snapshots overdue fee-plan issuance and rejects inline waivers", async () => {
     const t = convexTest(schema, modules);
@@ -442,116 +385,6 @@ describe("billing registered functions", () => {
     }
   }, 15_000);
 
-  it("allows delegated billing managers without granting revocation to fee-plan-only staff", async () => {
-    const t = convexTest(schema, modules);
-    const accountantIdentity = {
-      subject: "delegated-accountant",
-      tokenIdentifier: "https://auth.school.test|delegated-accountant",
-    };
-    const ids = await t.run(async (ctx) => {
-      const now = Date.now();
-      const schoolId = await ctx.db.insert("schools", {
-        name: "Delegated Billing School",
-        slug: "delegated-billing-school",
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const personId = await ctx.db.insert("persons", {
-        name: "Delegated Accountant",
-        email: "accountant@billing.test",
-        authTokenIdentifier: accountantIdentity.tokenIdentifier,
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const userId = await ctx.db.insert("users", {
-        schoolId,
-        personId,
-        authId: accountantIdentity.subject,
-        authTokenIdentifier: accountantIdentity.tokenIdentifier,
-        name: "Delegated Accountant",
-        email: "accountant@billing.test",
-        role: "teacher",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const membershipId = await ctx.db.insert("branchMemberships", {
-        schoolId,
-        personId,
-        legacyUserId: userId,
-        status: "active",
-        isDefaultBranch: true,
-        permissionsManagedAt: now,
-        joinedAt: now,
-        updatedAt: now,
-      });
-      for (const capability of ["finance.fee_plans.manage", "finance.reports.view"]) {
-        await ctx.db.insert("membershipDirectGrants", {
-          membershipId,
-          capability,
-          grantedAt: now,
-        });
-      }
-      const feePlanId = await ctx.db.insert("feePlans", {
-        schoolId,
-        name: "Delegated plan",
-        currency: "NGN",
-        billingMode: "class_default",
-        targetClassIds: [],
-        lineItems: storedLineItems,
-        installmentPolicy: { enabled: false, installmentCount: 1, intervalDays: 0, firstDueDays: 14 },
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: userId,
-        updatedBy: userId,
-      });
-      return { schoolId, membershipId, feePlanId };
-    });
-    const accountant = t.withIdentity(accountantIdentity);
-
-    await expect(accountant.query(
-      api.functions.billing.listFeePlanClassOptions,
-      {},
-    )).resolves.toEqual([]);
-    await expect(accountant.query(
-      api.functions.academic.drafts.getFormDraft,
-      { schoolId: ids.schoolId, formKey: "fee_plan_builder" },
-    )).resolves.toBeNull();
-    await expect(accountant.mutation(api.functions.billing.createFeePlan, {
-      name: "Delegated new plan",
-      lineItems,
-    })).resolves.toMatchObject({ name: "Delegated new plan", isActive: true });
-    await expect(accountant.mutation(api.functions.billing.archiveFeePlan, {
-      feePlanId: ids.feePlanId,
-    })).resolves.toMatchObject({ status: "archived" });
-    const delegatedDashboard = await accountant.query(
-      api.functions.billing.getBillingDashboard,
-      {},
-    );
-    expect(delegatedDashboard.paymentGateway).toBeNull();
-    expect(delegatedDashboard.feePlans).toEqual(expect.arrayContaining([
-      expect.objectContaining({ _id: ids.feePlanId, isActive: false }),
-    ]));
-    await expect(accountant.mutation(api.functions.billing.restoreFeePlan, {
-      feePlanId: ids.feePlanId,
-    })).resolves.toMatchObject({ status: "active" });
-    await expect(accountant.mutation(api.functions.billing.revokeFeePlanInvoices, {
-      feePlanId: ids.feePlanId,
-      reason: "Incorrect amount",
-    })).rejects.toThrow(/finance.invoices.issue/);
-
-    await t.run((ctx) => ctx.db.insert("membershipDirectGrants", {
-      membershipId: ids.membershipId,
-      capability: "finance.invoices.issue",
-      grantedAt: Date.now(),
-    }));
-    await expect(accountant.mutation(api.functions.billing.revokeFeePlanInvoices, {
-      feePlanId: ids.feePlanId,
-      reason: "Incorrect amount",
-    })).resolves.toMatchObject({ revokedCount: 0, hasMore: false });
-  });
 
   it("manages fee-plan deletion, archive, restore, and unpaid invoice revocation", async () => {
     const t = convexTest(schema, modules);

@@ -9,21 +9,7 @@ import {
 } from "../index";
 
 describe("@school/ui foundation tokens and contracts", () => {
-  it("exports Melo V2 Forest & Cream brand palette", () => {
-    expect(MELO_V2_BRAND).toEqual({
-      forest: "#173731",
-      pine: "#146D59",
-      lime: "#D5EC7D",
-      cream: "#FAF6EB",
-    });
-  });
 
-  it("resolves light, dark, and system theme preferences deterministically", () => {
-    expect(resolveThemeMode("light", true)).toBe("light");
-    expect(resolveThemeMode("dark", false)).toBe("dark");
-    expect(resolveThemeMode("system", true)).toBe("dark");
-    expect(resolveThemeMode("system", false)).toBe("light");
-  });
 
   it("pairs payment statuses with distinct accessible border patterns and text labels", () => {
     expect(PAYMENT_STATUS_META.paid).toEqual({

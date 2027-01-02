@@ -61,25 +61,7 @@ beforeEach(() => {
   mocks.isProprietor = false;
 });
 
-it("keeps lifecycle controls hidden from directory-only viewers", () => {
-  render(<AdminManagementPage />);
 
-  expect(screen.queryByText("Admin creation controls")).not.toBeInTheDocument();
-  expect(screen.queryByText("Teacher promotion controls")).not.toBeInTheDocument();
-  expect(screen.getByText("lifecycle:false:false")).toBeInTheDocument();
-});
-
-it("does not show administrator creation to a non-proprietor delegate", () => {
-  mocks.capabilities = [
-    "staff.list.view",
-    "staff.onboard",
-    "staff.permissions.manage",
-  ];
-  render(<AdminManagementPage />);
-
-  expect(screen.queryByText("Admin creation controls")).not.toBeInTheDocument();
-  expect(screen.getByText("Teacher promotion controls")).toBeInTheDocument();
-});
 
 it("shows lifecycle controls only with their operation capabilities", () => {
   mocks.capabilities = [

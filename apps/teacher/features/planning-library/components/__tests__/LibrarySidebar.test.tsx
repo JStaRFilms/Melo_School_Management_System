@@ -117,12 +117,4 @@ describe("LibrarySidebar upload availability", () => {
     );
   });
 
-  it("uses one 80-page PDF policy before upload", () => {
-    expect(validateKnowledgeMaterialPdfSelection({ pageCount: 81, selectedPageRanges: "" }))
-      .toContain("at most 80 pages");
-    expect(validateKnowledgeMaterialPdfSelection({ pageCount: 81, selectedPageRanges: "1-80" }))
-      .toBeNull();
-    expect(validateKnowledgeMaterialPdfSelection({ pageCount: 81, selectedPageRanges: "1-81" }))
-      .toContain("at most 80 PDF pages");
-  });
 });

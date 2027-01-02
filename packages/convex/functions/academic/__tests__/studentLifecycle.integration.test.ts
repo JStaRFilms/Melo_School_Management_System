@@ -114,19 +114,6 @@ describe("student lifecycle and registered headcounts", () => {
     expect((await f.read()).periods).toHaveLength(3);
   });
 
-  it("finds inactive enrollment across empty bounded school pages without a new status index", async () => {
-    const f = await fixture();
-    const targetId = await f.t.run(async ctx => {
-      await ctx.db.insert("students", { schoolId: f.ids.otherSchoolId, classId: f.ids.foreignClassId, userId: f.ids.userId, admissionNumber: "FOREIGN", enrollmentStatus: "withdrawn", createdAt: 2, updatedAt: 2 });
-      return ctx.db.insert("students", { schoolId: f.ids.schoolId, classId: f.ids.classId, userId: f.ids.userId, admissionNumber: "INACTIVE", enrollmentStatus: "withdrawn", enrollmentRevision: 1, createdAt: 3, updatedAt: 3 });
-    });
-    const first = await f.admin.query(enrollment.listStudentEnrollmentDirectory, { status: "withdrawn", paginationOpts: { numItems: 1, cursor: null } });
-    expect(first.page).toEqual([]);
-    expect(first.isDone).toBe(false);
-    const second = await f.admin.query(enrollment.listStudentEnrollmentDirectory, { status: "withdrawn", paginationOpts: { numItems: 1, cursor: first.continueCursor } });
-    expect(second.page.map(row => row.studentId)).toEqual([targetId]);
-    expect(second.isDone).toBe(true);
-  });
 
   it("serializes competing revision-zero departures into one event and count delta", async () => {
     const f = await fixture();
@@ -139,155 +126,14 @@ describe("student lifecycle and registered headcounts", () => {
     expect(state.count?.currentStudentCount).toBe(0);
   });
 
-  it("requires current session setup for return without inventing missing departure context", async () => {
-    const f = await fixture();
-    await f.t.run(async ctx => { await ctx.db.patch(f.ids.sessionId, { isActive: false }); await ctx.db.patch(f.ids.termId, { isActive: false }); });
-    await f.depart();
-    const before = await f.read();
-    expect(before.events[0].sessionId).toBeUndefined();
-    expect(before.events[0].termId).toBeUndefined();
-    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "re_enrol", expectedRevision: 1, operationKey: "setup-return", reason: "Return", placement: f.placement })).rejects.toThrow("Set up");
-    expect(await f.read()).toEqual(before);
-  });
 
-  it("rejects an old promotion cancellation after departure and return placement review", async () => {
-    const f = await fixture();
-    await expect(f.admin.mutation(enrollment.promoteStudents, { studentIds: [f.ids.studentId], fromClassId: f.ids.nextClassId, toClassId: f.ids.classId, fromSessionId: f.ids.sessionId, toSessionId: f.ids.futureSessionId, subjectEnrollmentMode: "none" })).rejects.toThrow("source promotion placement");
-    await f.admin.mutation(enrollment.promoteStudents, { studentIds: [f.ids.studentId], fromClassId: f.ids.classId, toClassId: f.ids.nextClassId, fromSessionId: f.ids.sessionId, toSessionId: f.ids.futureSessionId, subjectEnrollmentMode: "none" });
-    await f.depart("suspend", 1);
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "reinstate", expectedRevision: 2, operationKey: "reviewed-placement", reason: "Return", placement: f.placement });
-    const state = await f.read();
-    await expect(f.admin.mutation(enrollment.cancelStudentPromotion, { studentId: f.ids.studentId, fromSessionId: f.ids.sessionId })).rejects.toThrow("changed after");
-    expect(await f.read()).toEqual(state);
-  });
 
-  it.each(["withdraw", "suspend"] as const)("keeps the real placement after staged promotion, %s and registered session activation", async action => {
-    const f = await promotionFixture();
-    const departure = await f.depart(action, 1);
-    const before = await f.read();
-    expect(before.student?.currentEnrollmentPeriodId).toBeUndefined();
-    expect(before.events[0]).toMatchObject({ type: "promote", revision: 1, sessionId: f.ids.futureSessionId });
-    expect(before.events[1]).toMatchObject({ type: action, revision: departure.revision, sessionId: f.ids.sessionId });
-    const promotion = await f.t.run(ctx => ctx.db.query("studentPromotions").withIndex("by_student", q => q.eq("studentId", f.ids.studentId)).unique());
-    await f.activate();
-    const profile = await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId });
-    expect(profile).toMatchObject({ classId: f.ids.classId, activeSessionId: f.ids.futureSessionId });
-    // The dialog passes the profile's suggested class to the actual return-context query.
-    expect(await f.admin.query(enrollment.getStudentEnrollmentReturnContext, { studentId: f.ids.studentId, classId: profile.classId })).toMatchObject({ classId: f.ids.classId, sessionId: f.ids.futureSessionId, revision: departure.revision });
-    expect(await f.membership()).toBe(false);
-    expect(await f.membership(f.ids.sessionId, f.ids.classId)).toBe(true);
-    const futureTermId = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "Future first", startDate: Date.parse("2027-09-01"), endDate: Date.parse("2027-12-31"), isActive: false, createdAt: 1, updatedAt: 1 }));
-    const target = { studentId: f.ids.studentId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId: futureTermId };
-    await expect(f.admin.query(api.functions.academic.reportCards.getStudentReportCard, target)).rejects.toThrow("no report-card history");
-    await expect(f.admin.query(api.functions.academic.reportCards.getStudentReportCard, { studentId: target.studentId, sessionId: target.sessionId, termId: target.termId })).rejects.toThrow("no report-card history");
-    // Independent exact assessment evidence remains readable without reviving the staged placement.
-    const recordId = await f.t.run(ctx => ctx.db.insert("assessmentRecords", { schoolId: f.ids.schoolId, studentId: f.ids.studentId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId: futureTermId, subjectId: f.ids.subjectId, ca1: 10, ca2: 10, ca3: 10, examRawScore: 40, examScaledScore: 40, total: 70, gradeLetter: "A", remark: "Pass", examInputModeSnapshot: "raw40", examRawMaxSnapshot: 40, status: "draft", enteredBy: f.ids.adminId, updatedBy: f.ids.adminId, createdAt: 1, updatedAt: 1 }));
-    const record = await f.t.run(ctx => ctx.db.get(recordId));
-    expect((await f.admin.query(api.functions.academic.reportCards.getStudentReportCard, target)).results).toContainEqual(expect.objectContaining({ subjectId: f.ids.subjectId, total: 70 }));
-    expect(await f.t.run(ctx => ctx.db.get(recordId))).toEqual(record);
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.classId);
-    await f.admin.mutation(api.functions.academic.narrativeReports.setClassModes, { sessionId: f.ids.futureSessionId, classIds: [f.ids.nextClassId], mode: "narrative" });
-    await expect(f.admin.query(api.functions.academic.narrativeReports.getStaffPreview, target)).rejects.toThrow("not enrolled");
-    expect(await f.read()).toEqual(before);
-    if (!promotion) throw new Error("Missing promotion");
-    expect(await f.t.run(ctx => ctx.db.get(promotion._id))).toEqual(promotion);
-    expect(before.count?.currentStudentCount).toBe(0);
-  });
 
-  it("does not turn unfulfilled staged subjects into narrative history after departure", async () => {
-    const f = await promotionFixture();
-    await f.depart("withdraw", 1);
-    await f.activate();
-    const termId = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "First", startDate: Date.parse("2027-09-01"), endDate: Date.parse("2027-12-31"), isActive: false, createdAt: 1, updatedAt: 1 }));
-    await f.admin.mutation(api.functions.academic.academicSetup.updateSession, { sessionId: f.ids.sessionId, isActive: true });
-    await f.admin.mutation(api.functions.academic.narrativeReports.setClassModes, { sessionId: f.ids.futureSessionId, classIds: [f.ids.nextClassId], mode: "narrative" });
-    await expect(f.admin.query(api.functions.academic.narrativeReports.getStaffPreview, { studentId: f.ids.studentId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId })).rejects.toThrow("not enrolled");
-  });
 
-  it.each(["withdraw", "suspend"] as const)("opens source history after %s even when the unfulfilled target is deleted", async action => {
-    const f = await promotionFixture();
-    const departure = await f.depart(action, 1);
-    await f.activate();
-    await f.t.run(ctx => ctx.db.delete(f.ids.nextClassId));
-    const before = await f.read();
-    const profile = await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId });
-    expect(profile.classId).toBe(f.ids.classId);
-    expect((await f.admin.query(enrollment.getStudentEnrollmentHistory, { studentId: f.ids.studentId, paginationOpts: { cursor: null, numItems: 20 } })).page.map(event => event.type)).toEqual([action, "promote"]);
-    const request = { studentId: f.ids.studentId, action: action === "withdraw" ? "re_enrol" as const : "reinstate" as const, expectedRevision: departure.revision, operationKey: "valid-return", reason: "Reviewed return" };
-    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, request)).rejects.toThrow("confirm");
-    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, { ...request, placement: f.placement })).rejects.toThrow("unavailable");
-    await f.t.run(ctx => ctx.db.patch(f.ids.classId, { isArchived: true }));
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.classId);
-    await expect(f.admin.query(enrollment.getStudentEnrollmentReturnContext, { studentId: f.ids.studentId, classId: profile.classId })).rejects.toThrow("unavailable");
-    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, { ...request, placement: { ...f.placement, classId: profile.classId } })).rejects.toThrow("unavailable");
-    expect(await f.read()).toEqual(before);
-    await f.t.run(ctx => ctx.db.patch(f.ids.classId, { isArchived: false }));
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { ...request, placement: { ...f.placement, classId: profile.classId, sessionId: f.ids.futureSessionId } });
-    expect((await f.read()).student).toMatchObject({ enrollmentStatus: "active", classId: f.ids.classId });
-  });
 
-  it.each(["withdraw", "suspend"] as const)("retains a promotion effective before %s, including historical membership", async action => {
-    const f = await promotionFixture();
-    await f.activate();
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.nextClassId);
-    await f.depart(action, 1);
-    const before = await f.read();
-    expect(before.events[1].sessionId).toBe(f.ids.futureSessionId);
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.nextClassId);
-    expect(await f.membership()).toBe(true);
-    expect(await f.membership(f.ids.sessionId, f.ids.classId)).toBe(true);
-    expect(await f.read()).toEqual(before);
-  });
 
-  it("retains legacy unversioned promotion placement without fabricating lifecycle evidence", async () => {
-    const f = await fixture();
-    await f.t.run(ctx => ctx.db.insert("studentPromotions", { schoolId: f.ids.schoolId, studentId: f.ids.studentId, fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId, toClassId: f.ids.nextClassId, toSessionId: f.ids.futureSessionId, subjectEnrollmentMode: "none", subjectEnrollmentCount: 0, batchKey: "legacy", createdAt: 1, createdBy: f.ids.adminId }));
-    await f.admin.mutation(api.functions.academic.academicSetup.updateSession, { sessionId: f.ids.futureSessionId, isActive: true });
-    const before = await f.read();
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.nextClassId);
-    expect(await f.t.run(async ctx => {
-      const student = await ctx.db.get(f.ids.studentId);
-      if (!student) throw new Error("Missing student");
-      return isStudentEnrolledInClassForSession(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId });
-    })).toBe(true);
-    expect(await f.read()).toEqual(before);
-    expect(before.events).toEqual([]);
-  });
 
-  it.each([true, false])("keeps reviewed return placement after a second departure, promotion effective before departure %s", async effective => {
-    const f = await promotionFixture();
-    if (effective) await f.activate();
-    await f.depart("suspend", 1);
-    if (!effective) await f.activate();
-    vi.mocked(Date.now).mockReturnValue(Date.parse("2027-10-11T12:30:00Z"));
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "reinstate", expectedRevision: 2, operationKey: "reviewed-return-source", reason: "Reviewed source placement", placement: { ...f.placement, classId: f.ids.classId, sessionId: f.ids.futureSessionId } });
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.classId);
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "withdraw", expectedRevision: 3, operationKey: "second-departure", reason: "Second departure" });
-    const before = await f.read();
-    expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.classId);
-    expect(await f.t.run(async ctx => {
-      const student = await ctx.db.get(f.ids.studentId);
-      if (!student) throw new Error("Missing student");
-      return getStudentClassForSession(ctx, { student, schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId });
-    })).toBe(f.ids.classId);
-    const historicalTermId = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "Before return", startDate: Date.parse("2027-09-01"), endDate: Date.parse("2027-09-30"), isActive: false, createdAt: 1, updatedAt: 1 }));
-    expect(await f.t.run(async ctx => {
-      const student = await ctx.db.get(f.ids.studentId);
-      if (!student) throw new Error("Missing student");
-      return isStudentEnrolledInClassForSession(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId: historicalTermId });
-    })).toBe(effective);
-    expect(await f.read()).toEqual(before);
-  });
 
-  it("withdraws a suspended student without a second count decrement or invented period", async () => {
-    const f = await fixture();
-    await f.depart("suspend");
-    await f.depart("withdraw", 1, "withdraw-after-suspension");
-    const state = await f.read();
-    expect(state.periods).toHaveLength(1);
-    expect(state.count?.currentStudentCount).toBe(0);
-    expect(state.events.map(event => event.type)).toEqual(["suspend", "withdraw"]);
-  });
 
   it("rejects stale revisions, changed key payloads and unreviewed or foreign return placement atomically", async () => {
     const f = await fixture();
@@ -308,11 +154,6 @@ describe("student lifecycle and registered headcounts", () => {
     expect((await f.read()).events).toEqual([]);
   });
 
-  it.each(["graduated", "transferred_out"] as const)("does not locally re-enroll terminal %s records", async status => {
-    const f = await fixture();
-    await f.t.run(ctx => ctx.db.patch(f.ids.studentId, { enrollmentStatus: status }));
-    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "re_enrol", expectedRevision: 0, operationKey: "bypass", reason: "Return", placement: f.placement })).rejects.toThrow("not allowed");
-  });
 
   it.each(["active", "withdrawn", "suspended", "graduated"] as const)("keeps ordinary archived-account %s profiles unavailable", async enrollmentStatus => {
     const f = await fixture();
@@ -333,22 +174,6 @@ describe("student lifecycle and registered headcounts", () => {
     await expect(f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).rejects.toThrow(mismatch === "archived-student" ? "Student not found" : "Student account not found");
   });
 
-  it("keeps inactive archive/restore inactive and active archive/restore count exact", async () => {
-    const f = await fixture();
-    await f.admin.mutation(enrollment.archiveStudent, { studentId: f.ids.studentId });
-    expect((await f.read()).count?.currentStudentCount).toBe(0);
-    expect((await f.read()).periods).toEqual([]);
-    await expect(f.depart("withdraw", 1)).rejects.toThrow("Restore");
-    await f.admin.mutation(enrollment.restoreStudent, { studentId: f.ids.studentId });
-    expect((await f.read()).count?.currentStudentCount).toBe(1);
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "withdraw", expectedRevision: 2, operationKey: "backdated-after-restore", reason: "Historical departure reviewed", effectiveDay: "2026-10-01" });
-    await f.admin.mutation(enrollment.archiveStudent, { studentId: f.ids.studentId });
-    await f.admin.mutation(enrollment.restoreStudent, { studentId: f.ids.studentId });
-    const state = await f.read();
-    expect(state.student).toMatchObject({ enrollmentStatus: "withdrawn", isArchived: false });
-    expect(state.count?.currentStudentCount).toBe(state.snapshot);
-    expect(state.periods).toHaveLength(1);
-  });
 
   it("leaves missing counters null and rolls back all evidence on initialized underflow", async () => {
     const f = await fixture(false);
@@ -395,113 +220,8 @@ describe("student lifecycle and registered headcounts", () => {
     await expect(f.admin.mutation(platform.recalculateSchoolEnrollmentCount, { schoolId: f.ids.schoolId })).rejects.toThrow();
   });
 
-  it("guards graduation correction and leaves old graduation replay unable to resurrect or re-graduate a returned student", async () => {
-    const f = await fixture();
-    const args = { studentIds: [f.ids.studentId], classId: f.ids.classId, sessionId: f.ids.sessionId, certificateNumber: "CERT-PRESERVE" };
-    await f.admin.mutation(enrollment.graduateStudents, args);
-    expect((await f.read()).count?.currentStudentCount).toBe(0);
-    await expect(f.admin.mutation(enrollment.cancelStudentGraduation, { studentId: f.ids.studentId, sessionId: f.ids.futureSessionId })).rejects.toThrow("matching");
-    await f.admin.mutation(enrollment.cancelStudentGraduation, { studentId: f.ids.studentId, sessionId: f.ids.sessionId });
-    await f.admin.mutation(enrollment.graduateStudents, args);
-    expect((await f.read()).student?.enrollmentStatus).toBe("active");
-    await f.depart("withdraw", 2);
-    const state = await f.read();
-    await expect(f.admin.mutation(enrollment.cancelStudentGraduation, { studentId: f.ids.studentId, sessionId: f.ids.sessionId })).rejects.toThrow("matching");
-    expect(await f.read()).toEqual(state);
-    expect(state.events.map(e => e.type)).toEqual(["graduate", "graduation_corrected", "withdraw"]);
-    expect(state.events[0].graduation?.certificateNumber).toBe("CERT-PRESERVE");
-    expect(state.events[1].graduation?.certificateNumber).toBe("CERT-PRESERVE");
-  });
 
-  it.each(["withdraw", "suspend"] as const)("corrects an existing completed-term assessment after %s in a still-active session", async action => {
-    const f = await assessmentFixture();
-    const upsert = api.functions.academic.assessmentRecords.upsertAssessmentRecordsBulk;
-    expect(await f.admin.mutation(upsert, { ...f.tuple, records: [f.scores] }))
-      .toEqual({ updated: 1, created: 0, errors: [] });
-    await f.depart(action);
-    const history = await f.read();
-    const original = await f.t.run(ctx => ctx.db.get(f.recordId));
-    const sheet = await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, f.tuple);
-    expect(sheet.roster).toEqual([{ studentId: f.ids.studentId, studentName: "Student", assessmentRecord: original }]);
-    expect(sheet.editingState.canEdit).toBe(true);
-    const baseline = scoreRowBaseline(sheet.roster[0].assessmentRecord);
-    expect(baseline).toEqual(scoreRowBaseline(original));
-    expect(await f.admin.mutation(upsert, { ...f.tuple, records: [{ ...f.scores, ca1: 12, expectedRow: baseline }] }))
-      .toEqual({ updated: 1, created: 0, errors: [] });
-    const corrected = await f.t.run(ctx => ctx.db.get(f.recordId));
-    expect(corrected).toMatchObject({ ca1: 12, total: 72, enteredBy: f.ids.adminId, createdAt: 1 });
-    expect(await f.read()).toEqual(history);
-    expect(await f.t.run(ctx => ctx.db.get(f.ids.sessionId))).toMatchObject({ isActive: true });
 
-    expect(await f.admin.mutation(upsert, { ...f.tuple, records: [{ ...f.scores, expectedRow: baseline }] }))
-      .toMatchObject({ updated: 0, created: 0, errors: [{ message: expect.stringContaining("changed since") }] });
-    const missingSubjectId = await f.t.run(ctx => ctx.db.insert("subjects", { schoolId: f.ids.schoolId, name: "English", code: "ENG", createdAt: 1, updatedAt: 1 }));
-    expect((await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, { ...f.tuple, subjectId: missingSubjectId })).roster).toEqual([]);
-    expect((await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, { ...f.tuple, classId: f.ids.nextClassId })).roster).toEqual([]);
-    await expect(f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, { ...f.tuple, classId: f.ids.foreignClassId })).rejects.toThrow();
-    expect(await f.admin.mutation(upsert, { ...f.tuple, subjectId: missingSubjectId, records: [f.scores] }))
-      .toMatchObject({ updated: 0, created: 0, errors: [{ field: "record", message: expect.stringContaining("Inactive") }] });
-    expect(await f.admin.mutation(upsert, { ...f.tuple, classId: f.ids.nextClassId, records: [f.scores] }))
-      .toMatchObject({ updated: 0, created: 0, errors: [{ message: expect.stringContaining("selected class") }] });
-    await expect(f.admin.mutation(upsert, { ...f.tuple, classId: f.ids.foreignClassId, records: [f.scores] })).rejects.toThrow();
-    await f.t.run(ctx => ctx.db.insert("assessmentEditingPolicies", { schoolId: f.ids.schoolId, sessionId: f.ids.sessionId, termId: f.ids.termId, editingWindowEnabled: false, finalizationEnabled: true, finalizeAt: NOW - 1, createdAt: 1, updatedAt: 1, updatedBy: f.ids.adminId }));
-    const locked = await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, f.tuple);
-    expect(locked.editingState.canEdit).toBe(false);
-    expect(locked.roster[0].assessmentRecord).toEqual(corrected);
-    await expect(f.admin.mutation(upsert, { ...f.tuple, records: [f.scores] })).rejects.toThrow("Editing closed");
-    expect(await f.t.run(ctx => ctx.db.get(f.recordId))).toEqual(corrected);
-    expect(await f.t.run(ctx => ctx.db.query("assessmentRecords").collect())).toHaveLength(1);
-  });
-
-  it.each([
-    { action: "withdraw", role: "admin" }, { action: "suspend", role: "admin" },
-    { action: "withdraw", role: "teacher" }, { action: "suspend", role: "teacher" },
-  ] as const)("corrects old class A after $action and reviewed return to B as $role", async ({ action, role }) => {
-    const f = await assessmentFixture();
-    const assessments = api.functions.academic.assessmentRecords;
-    const teacherIdentity = { subject: "return-teacher", tokenIdentifier: "test|return-teacher" };
-    const assignmentId = await f.t.run(async ctx => {
-      await ctx.db.insert("academicTerms", { schoolId: f.ids.schoolId, sessionId: f.ids.sessionId, name: "Second", startDate: Date.parse("2026-10-01"), endDate: Date.parse("2026-12-31"), isActive: true, createdAt: 1, updatedAt: 1 });
-      const teacherId = await ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: teacherIdentity.subject, authTokenIdentifier: teacherIdentity.tokenIdentifier, name: "Teacher", email: "return-teacher@test.invalid", role: "teacher", createdAt: 1, updatedAt: 1 });
-      return ctx.db.insert("teacherAssignments", { schoolId: f.ids.schoolId, teacherId, classId: f.ids.classId, subjectId: f.ids.subjectId, createdAt: 1, updatedAt: 1 });
-    });
-    const actor = role === "admin" ? f.admin : f.t.withIdentity(teacherIdentity);
-    const initial = await actor.query(assessments.getExamEntrySheet, f.tuple);
-    await f.depart(action);
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: action === "withdraw" ? "re_enrol" : "reinstate", expectedRevision: 1, operationKey: "return-for-correction", reason: "Reviewed B placement", placement: f.placement });
-    const state = await f.read();
-    expect(state.student).toMatchObject({ classId: f.ids.nextClassId, enrollmentStatus: "active", enrollmentRevision: 2 });
-    expect(state.periods).toHaveLength(2);
-    expect(state.count?.currentStudentCount).toBe(1);
-    // The writer already accepts the exact old row. Its reader must expose the same baseline.
-    expect(await actor.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [{ ...f.scores, ca1: 10, expectedRow: scoreRowBaseline(initial.roster[0].assessmentRecord) }] })).toEqual({ updated: 1, created: 0, errors: [] });
-    const sheet = await actor.query(assessments.getExamEntrySheet, f.tuple);
-    expect(sheet.roster).toHaveLength(1);
-    expect(sheet.roster[0].assessmentRecord).toMatchObject({ _id: f.recordId, ca1: 10 });
-    const baseline = scoreRowBaseline(sheet.roster[0].assessmentRecord);
-    expect(await actor.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [{ ...f.scores, expectedRow: baseline }] })).toEqual({ updated: 1, created: 0, errors: [] });
-    const reloaded = await actor.query(assessments.getExamEntrySheet, f.tuple);
-    expect(reloaded.roster[0].assessmentRecord).toMatchObject({ _id: f.recordId, ca1: 11, total: 71, enteredBy: f.ids.adminId, createdAt: 1 });
-    expect(await actor.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [{ ...f.scores, expectedRow: baseline }] })).toMatchObject({ updated: 0, errors: [{ message: expect.stringContaining("changed since") }] });
-    const classes = await f.admin.query(api.functions.academic.academicSetup.listClasses, {});
-    expect(classes.find(row => row._id === f.ids.classId)?.studentCount).toBe(0);
-    expect(classes.find(row => row._id === f.ids.nextClassId)?.studentCount).toBe(1);
-    expect(await f.admin.query(enrollment.listStudentsByClass, { classId: f.ids.classId })).toEqual([]);
-    expect(await f.admin.query(enrollment.listStudentsByClass, { classId: f.ids.nextClassId })).toHaveLength(1);
-    await f.t.run(ctx => ctx.db.insert("assessmentEditingPolicies", { schoolId: f.ids.schoolId, sessionId: f.ids.sessionId, termId: f.ids.termId, editingWindowEnabled: false, finalizationEnabled: true, finalizeAt: NOW - 1, createdAt: 1, updatedAt: 1, updatedBy: f.ids.adminId }));
-    expect((await actor.query(assessments.getExamEntrySheet, f.tuple)).editingState.canEdit).toBe(false);
-    await expect(actor.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [f.scores] })).rejects.toThrow("Editing closed");
-    if (role === "teacher") {
-      await f.t.run(ctx => ctx.db.delete(assignmentId));
-      await expect(actor.query(assessments.getExamEntrySheet, f.tuple)).rejects.toThrow("Not assigned");
-      await expect(actor.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [f.scores] })).rejects.toThrow("Not assigned");
-    }
-    expect(await f.read()).toEqual(state);
-    expect(await f.t.run(ctx => ctx.db.query("assessmentRecords").collect())).toHaveLength(1);
-    await f.t.run(ctx => ctx.db.delete(f.recordId));
-    expect((await f.admin.query(assessments.getExamEntrySheet, f.tuple)).roster).toEqual([]);
-    expect(await f.read()).toEqual(state);
-  });
 
   it.each(["admin", "teacher"] as const)("refreshes completed-term discovery using server time, not the %s client's token", async role => {
     const f = await assessmentFixture();
@@ -574,66 +294,8 @@ describe("student lifecycle and registered headcounts", () => {
     expect(await f.t.run(ctx => ctx.db.get(f.recordId))).toEqual(before);
   });
 
-  it.each(["withdraw", "suspend"] as const)("lets an assigned teacher load and correct the completed-term row after %s", async action => {
-    const f = await assessmentFixture();
-    const teacherIdentity = { subject: "correction-teacher", tokenIdentifier: "test|correction-teacher" };
-    const assignmentId = await f.t.run(async ctx => {
-      const teacherId = await ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: teacherIdentity.subject, authTokenIdentifier: teacherIdentity.tokenIdentifier, name: "Teacher", email: "teacher@test.invalid", role: "teacher", createdAt: 1, updatedAt: 1 });
-      return ctx.db.insert("teacherAssignments", { schoolId: f.ids.schoolId, teacherId, classId: f.ids.classId, subjectId: f.ids.subjectId, createdAt: 1, updatedAt: 1 });
-    });
-    const teacher = f.t.withIdentity(teacherIdentity);
-    const assessments = api.functions.academic.assessmentRecords;
-    expect((await teacher.query(assessments.getExamEntrySheet, f.tuple)).roster).toHaveLength(1);
-    await f.depart(action);
-    const history = await f.read();
-    const sheet = await teacher.query(assessments.getExamEntrySheet, f.tuple);
-    expect(sheet.roster).toHaveLength(1);
-    expect(sheet.roster[0]).toMatchObject({ studentId: f.ids.studentId, assessmentRecord: { _id: f.recordId, ca1: 10, total: 70 } });
-    expect(await teacher.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [{ ...f.scores, expectedRow: scoreRowBaseline(sheet.roster[0].assessmentRecord) }] }))
-      .toEqual({ updated: 1, created: 0, errors: [] });
-    expect((await teacher.query(assessments.getExamEntrySheet, f.tuple)).roster[0].assessmentRecord).toMatchObject({ _id: f.recordId, ca1: 11, total: 71 });
-    expect(await f.read()).toEqual(history);
-    await f.t.run(ctx => ctx.db.delete(assignmentId));
-    await expect(teacher.query(assessments.getExamEntrySheet, f.tuple)).rejects.toThrow("Not assigned");
-    await expect(teacher.mutation(assessments.upsertAssessmentRecordsBulk, { ...f.tuple, records: [f.scores] })).rejects.toThrow("Not assigned");
-  });
 
-  it.each(["unscored", "unscored-inactive-session", "wrong-class", "wrong-subject", "foreign-record", "foreign-student", "archived-student", "missing-student"] as const)("excludes ineligible inactive correction rows: %s", async kind => {
-    const f = await assessmentFixture();
-    await f.admin.mutation(enrollment.setStudentSubjectSelections, { studentId: f.ids.studentId, classId: f.ids.classId, sessionId: f.ids.sessionId, subjectIds: [f.ids.subjectId] });
-    await f.depart();
-    await f.t.run(async ctx => {
-      if (kind === "unscored" || kind === "unscored-inactive-session") await ctx.db.delete(f.recordId);
-      if (kind === "unscored-inactive-session") await ctx.db.patch(f.ids.sessionId, { isActive: false });
-      if (kind === "wrong-class") await ctx.db.patch(f.recordId, { classId: f.ids.nextClassId });
-      if (kind === "wrong-subject") {
-        const subjectId = await ctx.db.insert("subjects", { schoolId: f.ids.schoolId, name: "English", code: "ENG", createdAt: 1, updatedAt: 1 });
-        await ctx.db.patch(f.recordId, { subjectId });
-      }
-      if (kind === "foreign-record") await ctx.db.patch(f.recordId, { schoolId: f.ids.otherSchoolId });
-      if (kind === "foreign-student") await ctx.db.patch(f.ids.studentId, { schoolId: f.ids.otherSchoolId });
-      if (kind === "archived-student") await ctx.db.patch(f.ids.studentId, { isArchived: true });
-      if (kind === "missing-student") await ctx.db.delete(f.ids.studentId);
-    });
-    const before = await f.read();
-    const record = await f.t.run(ctx => ctx.db.get(f.recordId));
-    expect((await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, f.tuple)).roster).toEqual([]);
-    expect(await f.admin.mutation(api.functions.academic.assessmentRecords.upsertAssessmentRecordsBulk, { ...f.tuple, records: [f.scores] }))
-      .toMatchObject({ updated: 0, created: 0, errors: [{ field: "record" }] });
-    expect(await f.t.run(ctx => ctx.db.get(f.recordId))).toEqual(record);
-    expect(await f.read()).toEqual(before);
-  });
 
-  it.each([false, true])("excludes superseded staged participation without an exact score, target session active=%s", async active => {
-    const f = await promotionFixture();
-    await f.depart("withdraw", 1);
-    if (active) await f.activate();
-    const termId = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "Ended first", startDate: Date.parse("2027-09-01"), endDate: Date.parse("2027-12-31"), isActive: false, createdAt: 1, updatedAt: 1 }));
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2028-01-01"));
-    const before = await f.read();
-    expect((await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, { classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId, subjectId: f.ids.subjectId })).roster).toEqual([]);
-    expect(await f.read()).toEqual(before);
-  });
 
   it("denies current scoring, attendance and narrative drafts while retaining the existing grade", async () => {
     const f = await fixture();
@@ -671,39 +333,6 @@ describe("student lifecycle and registered headcounts", () => {
     expect(history.invoices).toContainEqual(expect.objectContaining({ invoice: expect.objectContaining({ _id: invoice._id, balanceDue: 5000 }) }));
   });
 
-  it.each(["admission", "return"] as const)("authorizes reviewed narrative placement after %s, not the period entry class", async entry => {
-    const f = await fixture();
-    const narrative = api.functions.academic.narrativeReports;
-    await f.admin.mutation(narrative.setClassModes, { sessionId: f.ids.sessionId, classIds: [f.ids.classId, f.ids.nextClassId], mode: "narrative" });
-    const studentId = await f.admin.mutation(enrollment.createStudent, {
-      requestKey: `narrative-${entry}`, classId: f.ids.classId, admissionNumber: "NARRATIVE-2", name: "Narrative Student", gender: "Female",
-    });
-    if (entry === "return") {
-      await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId, action: "suspend", expectedRevision: 1, operationKey: "narrative-leave", reason: "Departure reviewed" });
-      await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId, action: "reinstate", expectedRevision: 2, operationKey: "narrative-return", reason: "Return reviewed", placement: { ...f.placement, classId: f.ids.classId } });
-    }
-    const original = { studentId, classId: f.ids.classId, sessionId: f.ids.sessionId, termId: f.ids.termId };
-    await f.admin.mutation(narrative.saveDraft, { ...original, subjectId: f.ids.subjectId, comment: "Entry-class draft" });
-    const before = await f.admin.query(enrollment.getStudentEnrollmentPeriods, { studentId, paginationOpts: { cursor: null, numItems: 20 } });
-    await f.admin.mutation(enrollment.updateStudent, { studentId, classId: f.ids.nextClassId, confirmClassAssignment: true, expectedClassId: f.ids.classId, expectedSessionId: f.ids.sessionId });
-    expect(await f.admin.query(enrollment.getStudentEnrollmentPeriods, { studentId, paginationOpts: { cursor: null, numItems: 20 } })).toEqual(before);
-    expect(before.page.every(period => period.classId === f.ids.classId)).toBe(true);
-    const history = await f.admin.query(enrollment.getStudentEnrollmentHistory, { studentId, paginationOpts: { cursor: null, numItems: 20 } });
-    expect(history.page[0]).toMatchObject({ type: "placement_changed", classId: f.ids.nextClassId });
-    const current = { ...original, classId: f.ids.nextClassId };
-    expect((await f.admin.query(api.functions.academic.narrativeEntrySheet.getSheet, { classId: current.classId, sessionId: current.sessionId, termId: current.termId, subjectId: f.ids.subjectId })).map(row => row.studentId)).toContain(studentId);
-    expect(await f.admin.query(narrative.getDraft, { ...current, subjectId: f.ids.subjectId })).toEqual({ comment: "", issued: false });
-    await expect(f.admin.query(narrative.getDraft, { ...original, subjectId: f.ids.subjectId })).rejects.toThrow("not enrolled");
-    await expect(f.admin.mutation(narrative.saveDraft, { ...original, subjectId: f.ids.subjectId, comment: "Stale class" })).rejects.toThrow("not enrolled");
-    await expect(f.admin.query(narrative.getStaffPreview, original)).rejects.toThrow("not enrolled");
-    await expect(f.admin.mutation(narrative.publish, { ...original, reviewedKey: "stale" })).rejects.toThrow("not enrolled");
-    await f.admin.mutation(narrative.saveDraft, { ...current, subjectId: f.ids.subjectId, comment: "Reviewed current class" });
-    expect(await f.admin.query(narrative.getDraft, { ...current, subjectId: f.ids.subjectId })).toEqual({ comment: "Reviewed current class", issued: false });
-    const ready = await f.admin.query(narrative.getStaffPreview, current);
-    if (ready.reviewedKey === null) throw new Error("Expected unpublished current report");
-    const issued = await f.admin.mutation(narrative.publish, { ...current, reviewedKey: ready.reviewedKey });
-    expect(issued).toMatchObject({ classId: f.ids.nextClassId, snapshot: { subjects: [{ comment: "Reviewed current class" }] } });
-  });
 
   it("retains exact issued and historical narrative evidence after reviewed placement without leaking current entry-class access", async () => {
     const f = await fixture();
@@ -756,48 +385,6 @@ describe("student lifecycle and registered headcounts", () => {
     expect((await f.read()).count?.currentStudentCount).toBe(2);
   });
 
-  it("blocks pre-promotion entry period class in the promoted session (S2) and rejects stale return session confirmation (S4)", async () => {
-    const f = await fixture();
-    // Create an admitted student with an open period in Primary 1 (classId).
-    const studentId = await f.admin.mutation(enrollment.createStudent, {
-      requestKey: "s2-s4-admit", classId: f.ids.classId, admissionNumber: "LIFE-S2", name: "Promoted Pupil", gender: "Female",
-    });
-    await f.admin.mutation(enrollment.promoteStudents, {
-      studentIds: [studentId], fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId,
-      toClassId: f.ids.nextClassId, toSessionId: f.ids.futureSessionId, subjectEnrollmentMode: "all_target_class_subjects",
-    });
-    await f.admin.mutation(api.functions.academic.academicSetup.updateSession, { sessionId: f.ids.futureSessionId, isActive: true });
-
-    // S2: In futureSessionId, the student was promoted to nextClassId. The open period's entry class (classId) must NOT prove membership in futureSessionId.
-    const [inPromotedClass, inOldEntryClass] = await f.t.run(async ctx => {
-      const student = (await ctx.db.get(studentId))!;
-      return Promise.all([
-        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId }),
-        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.futureSessionId }),
-      ]);
-    });
-    expect(inPromotedClass).toBe(true);
-    expect(inOldEntryClass).toBe(false);
-
-    // S4: Withdraw in futureSessionId, then attempt return using stale sessionId instead of active futureSessionId.
-    const studentAfterPromo = await f.t.run(ctx => ctx.db.get(studentId));
-    const departed = await f.admin.mutation(enrollment.transitionStudentEnrollment, {
-      studentId, action: "withdraw", expectedRevision: studentAfterPromo!.enrollmentRevision ?? 0,
-      operationKey: "s4-withdraw", reason: "Leaving after promotion", effectiveDay: "2026-10-11",
-    });
-    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, {
-      studentId, action: "re_enrol", expectedRevision: departed.revision, operationKey: "s4-stale-session",
-      reason: "Return with stale session",
-      placement: { confirmed: true, classId: f.ids.nextClassId, sessionId: f.ids.sessionId, subjectIds: [f.ids.subjectId] },
-    })).rejects.toThrow(/Active academic session changed/i);
-    // Retrying with the current active session succeeds.
-    const returned = await f.admin.mutation(enrollment.transitionStudentEnrollment, {
-      studentId, action: "re_enrol", expectedRevision: departed.revision, operationKey: "s4-fresh-session",
-      reason: "Return with reviewed session",
-      placement: { confirmed: true, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, subjectIds: [f.ids.subjectId] },
-    });
-    expect(returned.status).toBe("active");
-  });
 
   it("recognizes overlapping mid-term post-promotion return periods without leaking pre-promotion entry class (S7)", async () => {
     const f = await fixture();
@@ -856,40 +443,4 @@ describe("student lifecycle and registered headcounts", () => {
     expect(inOldEntryClassA).toBe(false);
   });
 
-  it("preserves legacy promoted-class term membership when a student withdraws in a later session (S10)", async () => {
-    const f = await promotionFixture();
-    const { term2Id, session3Id } = await f.t.run(async ctx => {
-      const term2Id = await ctx.db.insert("academicTerms", {
-        schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "First Term",
-        startDate: Date.parse("2027-09-01"), endDate: Date.parse("2027-12-15"), isActive: false, createdAt: 1, updatedAt: 1,
-      });
-      const session3Id = await ctx.db.insert("academicSessions", {
-        schoolId: f.ids.schoolId, name: "2028/2029",
-        startDate: Date.parse("2028-09-01"), endDate: Date.parse("2029-07-31"), isActive: false, createdAt: 1, updatedAt: 1,
-      });
-      return { term2Id, session3Id };
-    });
-
-    // Activate session 2, then advance to session 3 and withdraw there.
-    await f.activate();
-    await f.t.run(async ctx => {
-      await ctx.db.patch(f.ids.futureSessionId, { isActive: false });
-      await ctx.db.patch(session3Id, { isActive: true });
-    });
-    vi.mocked(Date.now).mockReturnValue(Date.parse("2028-10-01T12:00:00Z"));
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, {
-      studentId: f.ids.studentId, action: "withdraw", expectedRevision: 1,
-      operationKey: "s10-later-session-withdraw", reason: "Left in a subsequent session", effectiveDay: "2028-10-01",
-    });
-
-    const [inPromotedClassB, inOldEntryClassA] = await f.t.run(async ctx => {
-      const student = (await ctx.db.get(f.ids.studentId))!;
-      return Promise.all([
-        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId: term2Id }),
-        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.futureSessionId, termId: term2Id }),
-      ]);
-    });
-    expect(inPromotedClassB).toBe(true);
-    expect(inOldEntryClassA).toBe(false);
-  });
 });

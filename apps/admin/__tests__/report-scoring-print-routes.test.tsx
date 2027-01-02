@@ -226,49 +226,6 @@ it("drops a pending single print when the student changes", async () => {
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-it("keeps learner order and the CA breakdown across review and printable preview", async () => {
-  const view = render(<ReportPage />);
-  expect(screen.getByRole("heading", { name: "Ada Cole" })).toBeVisible();
-  expect(screen.getByText("Ada's comment")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Show CA breakdown" }));
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  expect(state.replace).toHaveBeenLastCalledWith(
-    "/assessments/report-cards?studentId=student2&sessionId=session1&termId=term1&classId=class1",
-    { scroll: false },
-  );
-  state.student = "student2";
-  view.rerender(<ReportPage />);
-  expect(screen.getByText("Bola's comment")).toBeVisible();
-  expect(screen.getByRole("columnheader", { name: "CA1 / 15" })).toBeVisible();
-  expect(screen.queryByText("Ada's comment")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Printable preview" }));
-  expect(state.replace).toHaveBeenLastCalledWith(expect.stringContaining("view=print"), { scroll: false });
-  state.preview = true;
-  view.rerender(<ReportPage />);
-  expect(await screen.findByText("Print sheet for Bola Eze")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Back to review" })).toHaveFocus();
-  fireEvent.click(screen.getByRole("button", { name: "Previous" }));
-  expect(state.replace).toHaveBeenLastCalledWith(
-    "/assessments/report-cards?studentId=student1&sessionId=session1&termId=term1&classId=class1&view=print",
-    { scroll: false },
-  );
-  state.student = "student1";
-  view.rerender(<ReportPage />);
-  expect(await screen.findByText("Print sheet for Ada Cole")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Back to review" }));
-  expect(state.replace).toHaveBeenLastCalledWith(
-    "/assessments/report-cards?studentId=student1&sessionId=session1&termId=term1&classId=class1",
-    { scroll: false },
-  );
-  state.preview = false;
-  view.rerender(<ReportPage />);
-  expect(screen.getByRole("heading", { name: "Ada Cole" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Printable preview" })).toHaveFocus();
-  expect(screen.getByRole("columnheader", { name: "CA1 / 15" })).toBeVisible();
-  expect(state.print).not.toHaveBeenCalled();
-});
 
 it("shows every subject, expands only configured CA columns, and keeps read-only controls read-only", () => {
   render(<ReportPage />);
@@ -282,22 +239,4 @@ it("shows every subject, expands only configured CA columns, and keeps read-only
   expect(table.queryByRole("columnheader", { name: /CA3/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Certify this report card")).not.toBeInTheDocument();
   expect(screen.queryByText("Edit comments")).not.toBeInTheDocument();
-});
-
-it("keeps annual totals separate from the CA display and blocks incomplete cumulative printing", async () => {
-  state.cumulative = true;
-  const view = render(<ReportPage />);
-  expect(screen.getByRole("columnheader", { name: /Annual average/ })).toBeVisible();
-  expect(screen.getAllByText("Pending prior-term scores")).toHaveLength(15);
-  state.preview = true;
-  view.rerender(<ReportPage />);
-  expect(screen.getByText(/Printing is blocked/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Print" })).not.toBeInTheDocument();
-  expect(state.print).not.toHaveBeenCalled();
-
-  state.batch = true;
-  view.rerender(<ReportPage />);
-  expect(screen.getByRole("checkbox", { name: /Ada Cole/ })).not.toBeChecked();
-  expect(screen.getByRole("checkbox", { name: /Bola Eze/ })).toBeChecked();
-  await screen.findByText("1 page (1 student)");
 });

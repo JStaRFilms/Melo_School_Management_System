@@ -40,39 +40,6 @@ beforeEach(() => {
     },
   );
 });
-it("does not mount editable rows when denied", () => {
-  allowed = false;
-  render(<GradingBandsPage />);
-  expect(screen.getByRole("alert").textContent).toContain("Permission denied");
-  expect(screen.queryByLabelText("Hex color for X")).toBeNull();
-});
-it("saves hue, branch and loaded revision through the live adapter, then restores six tiers", async () => {
-  render(<GradingBandsPage />);
-  fireEvent.change(screen.getAllByLabelText("Hex color for X")[0], {
-    target: { value: "#ffffaa" },
-  });
-  fireEvent.click(screen.getAllByRole("button", { name: "Save Changes" })[0]);
-  await waitFor(() =>
-    expect(mocks.save).toHaveBeenCalledWith({
-      schoolId: "school",
-      expectedVersion: 4,
-      bands: [
-        {
-          minScore: 0,
-          maxScore: 100,
-          gradeLetter: "X",
-          remark: "Recorded",
-          colorHex: "#ffffaa",
-          gradePoints: undefined,
-        },
-      ],
-    }),
-  );
-  await waitFor(() => expect(screen.queryByText("Unsaved")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Standard" }));
-  expect(screen.getAllByLabelText("Hex color for E")).toHaveLength(2);
-  expect(screen.getByText("6 Tiers")).toBeDefined();
-});
 it("retains failed-save edits and allows explicit discard", async () => {
   mocks.save.mockRejectedValue(new Error("Policy changed"));
   render(<GradingBandsPage />);

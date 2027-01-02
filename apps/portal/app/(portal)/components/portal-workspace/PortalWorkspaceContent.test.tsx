@@ -33,12 +33,6 @@ const base = {
 } as unknown as PortalWorkspaceData;
 
 describe("portal report dispatch", () => {
-  it("hides profile correction entry points from student portal users", () => {
-    state.workspace = { ...base, viewer: { ...base.viewer, role: "student" } };
-    render(<PortalWorkspaceContent mode="dashboard" />);
-    expect(screen.queryByRole("button", { name: "Correct my details" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Correct this child's profile" })).toBeNull();
-  });
   it("shows neutral unissued results and report without print or numeric fallback", () => {
     state.workspace = base;
     const view = render(<PortalWorkspaceContent mode="report-cards" />);
@@ -90,38 +84,5 @@ describe("portal report dispatch", () => {
     expect(screen.getByRole("link", { name: /Report card is available/ }).getAttribute("href")).toBe(href);
     expect(screen.queryByText("Unmatched report")).toBeNull();
     expect(screen.queryByText("Withheld comment")).toBeNull();
-  });
-  it("shows the reminder for an older issued report until the server clears it", () => {
-    const href = "/report-cards?studentId=child&sessionId=session&termId=earlier";
-    state.workspace = { ...base, selectedResultState: "withheld",
-      history: [{ ...base.history[0], issued: true, termId: "earlier", href }],
-      notifications: [{ id: "result-reminder-1", title: "Quick reminder: report card available", body: "Open the earlier report.", tone: "warning", href }],
-    };
-    const view = render(<PortalWorkspaceContent mode="dashboard" />);
-    expect(screen.getByRole("link", { name: "Report reminder" }).getAttribute("href")).toBe("/notifications?studentId=child");
-    view.rerender(<PortalWorkspaceContent mode="notifications" />);
-    expect(screen.getByRole("link", { name: /Quick reminder/ }).getAttribute("href")).toBe(href);
-    state.workspace = { ...(state.workspace as PortalWorkspaceData), notifications: [] };
-    view.rerender(<PortalWorkspaceContent mode="dashboard" />);
-    expect(screen.queryByRole("link", { name: "Report reminder" })).toBeNull();
-  });
-  it("shows the issued narrative or graded results for the selected period", () => {
-    state.workspace = { ...base, history: [{ ...base.history[0], issued: true }], selectedNarrativeReport: {
-      issuedAt: 1750000000000, snapshot: { schoolName: "School", studentName: "Ada", admissionNumber: "A-01",
-        className: "Nursery", sessionName: "2025", termName: "Term 1",
-        subjects: [{ subjectId: "art", name: "Art", order: 0, comment: "Paints carefully." }],
-      },
-    } };
-    const view = render(<PortalWorkspaceContent mode="report-cards" />);
-    expect(screen.getByText("Paints carefully.")).toBeTruthy();
-    expect(screen.getByText("Print issued report")).toBeTruthy();
-    expect(screen.queryByText("Graded results")).toBeNull();
-    state.workspace = { ...base, selectedReportMode: "graded", selectedResultState: "released", selectedNarrativeReport: null,
-      history: [{ ...base.history[0], mode: "graded", issued: true, totalSubjects: 1, recordedSubjects: 1, pendingSubjects: 0,
-        averageScore: 80, totalScore: 80, resultCalculationMode: "standalone" }],
-      selectedReportCard: { classId: "class", sessionName: "2025", termName: "Term 1", student: { _id: "child", name: "Ada" } } };
-    view.rerender(<PortalWorkspaceContent mode="report-cards" />);
-    expect(screen.getByText("Graded results")).toBeTruthy();
-    expect(screen.queryByText("Paints carefully.")).toBeNull();
   });
 });

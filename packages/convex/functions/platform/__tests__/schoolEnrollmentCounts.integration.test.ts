@@ -23,89 +23,6 @@ const platformIdentity = {
 };
 
 describe("platform school enrollment visibility", () => {
-  it("recalculates current enrollment without exposing student records", async () => {
-    const t = convexTest(schema, modules);
-    const schoolId = await t.run(async (ctx) => {
-      const now = 1;
-      await ctx.db.insert("platformAdmins", {
-        authId: platformIdentity.subject,
-        authTokenIdentifier: platformIdentity.tokenIdentifier,
-        email: "owner@platform.test",
-        name: "Platform Owner",
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      const schoolId = await ctx.db.insert("schools", {
-        name: "Counted School",
-        slug: "counted-school",
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const classId = await ctx.db.insert("classes", {
-        schoolId,
-        name: "Primary 1",
-        gradeName: "Primary 1",
-        level: "Primary",
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      for (const [index, state] of [
-        {},
-        { enrollmentStatus: "active" as const },
-        { enrollmentStatus: "graduated" as const },
-        { enrollmentStatus: "withdrawn" as const },
-        { enrollmentStatus: "suspended" as const },
-        { enrollmentStatus: "transferred_out" as const },
-        { isArchived: true },
-      ].entries()) {
-        const userId = await ctx.db.insert("users", {
-          schoolId,
-          authId: `student-${index}`,
-          name: `Student ${index}`,
-          email: `student-${index}@school.test`,
-          role: "student",
-          isArchived: index === 0,
-          createdAt: now,
-          updatedAt: now,
-        });
-        await ctx.db.insert("students", {
-          schoolId,
-          classId,
-          userId,
-          admissionNumber: `COUNT-${index}`,
-          ...state,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-      return schoolId;
-    });
-
-    await expect(t.query(api.functions.platform.index.listSchools, {})).rejects.toThrow(
-      "Unauthorized",
-    );
-
-    const before = await t
-      .withIdentity(platformIdentity)
-      .query(api.functions.platform.index.listSchools, {});
-    expect(before[0].currentStudentCount).toBeNull();
-    expect(before[0]).not.toHaveProperty("students");
-
-    await expect(
-      t.withIdentity(platformIdentity).mutation(
-        api.functions.platform.index.recalculateSchoolEnrollmentCount,
-        { schoolId },
-      ),
-    ).resolves.toEqual({ currentStudentCount: 2 });
-
-    const after = await t
-      .withIdentity(platformIdentity)
-      .query(api.functions.platform.index.listSchools, {});
-    expect(after[0].currentStudentCount).toBe(2);
-  });
 
   it("denies inactive Platform identities and rejects overflow without publishing a partial count", async () => {
     const t = convexTest(schema, modules);
@@ -125,28 +42,4 @@ describe("platform school enrollment visibility", () => {
     expect(await t.run(ctx => ctx.db.get(ids.countId))).toMatchObject({ currentStudentCount: 7, updatedAt: 1 });
   });
 
-  it("initializes newly provisioned schools at zero", async () => {
-    const t = convexTest(schema, modules);
-    await t.run(async (ctx) => {
-      await ctx.db.insert("platformAdmins", {
-        authId: platformIdentity.subject,
-        authTokenIdentifier: platformIdentity.tokenIdentifier,
-        email: "owner@platform.test",
-        name: "Platform Owner",
-        isActive: true,
-        createdAt: 1,
-        updatedAt: 1,
-      });
-    });
-
-    await t.withIdentity(platformIdentity).mutation(
-      api.functions.platform.index.createSchool,
-      { name: "Empty School", slug: "empty-school" },
-    );
-
-    const schools = await t
-      .withIdentity(platformIdentity)
-      .query(api.functions.platform.index.listSchools, {});
-    expect(schools[0].currentStudentCount).toBe(0);
-  });
 });

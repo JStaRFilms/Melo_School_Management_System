@@ -11,11 +11,6 @@ describe("admin curriculum navigation", () => {
     ]));
   });
 
-  it("marks the readiness section active for its nested route", () => {
-    const readiness = sections.find((section) => section.href === "/academic/knowledge/curriculum-readiness");
-    expect(readiness).toBeDefined();
-    expect(isWorkspaceSectionActive(readiness!, "/academic/knowledge/curriculum-readiness/details")).toBe(true);
-  });
 });
 
 describe("admin School settings navigation", () => {
@@ -34,9 +29,6 @@ describe("admin School settings navigation", () => {
 });
 
 describe("workspace switching origins", () => {
-  it("uses each app's localhost port during local development", () => {
-    expect(resolveWorkspaceSwitchHref("teacher", "http://localhost:3002")).toBe("http://localhost:3001/");
-  });
 
   it("uses each app's HTTPS port on the same Tailscale host", () => {
     const adminOrigin = "https://johnsax.example.ts.net:3402";

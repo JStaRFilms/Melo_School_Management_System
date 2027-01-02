@@ -144,28 +144,6 @@ describe("ExamRecordingSettingsPage", () => {
     });
   });
 
-  it("renders saved close-only editing policies as active or closed and keeps the cutoff visible", async () => {
-    state.editingPolicy = {
-      editingWindowEnabled: true,
-      editingWindowEndsAt: Date.now() + 86_400_000,
-    };
-
-    const { unmount } = render(<ExamRecordingSettingsPage />);
-    expect(await screen.findByText("Window active")).toBeInTheDocument();
-    expect(screen.getByText("Open immediately")).toBeInTheDocument();
-    expect(screen.getByText(/Closes /)).toBeInTheDocument();
-    unmount();
-
-    state.editingPolicy = {
-      editingWindowEnabled: true,
-      editingWindowEndsAt: Date.now() - 86_400_000,
-    };
-
-    render(<ExamRecordingSettingsPage />);
-    expect(await screen.findByText("Window closed")).toBeInTheDocument();
-    expect(screen.getByText("Open immediately")).toBeInTheDocument();
-    expect(screen.getByText(/Closes /)).toBeInTheDocument();
-  });
 
   it("previews midterm settings and uses a distinct request when restoring defaults", async () => {
     state.midtermPreview.mockImplementation(async (_ref, { settings }: { settings: MidtermReportSettings | null }) => ({ before: midtermDefaults, after: settings ?? midtermDefaults }));

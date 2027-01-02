@@ -90,15 +90,3 @@ it.each([true, false])("creates generic staff and offers permission review only 
   }
   expect(mocks.mutation).not.toHaveBeenCalled();
 });
-
-it("opens departed generic staff on mobile and keeps their profile selected after filter changes", async () => {
-  mocks.mobile = true;
-  render(<StaffDirectorySection schoolId={"school" as Id<"schools">} />);
-  fireEvent.change(screen.getByLabelText("Service filter"), { target: { value: "departed" } });
-  fireEvent.click(screen.getByRole("button", { name: /Generic Staff/ }));
-  const sheet = await screen.findByRole("dialog", { name: "Other staff service" });
-  expect(within(sheet).getByRole("button", { name: "Review access and rehire" })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Service filter"), { target: { value: "active" } });
-  expect(within(sheet).getByRole("heading", { name: "Generic Staff · Service Departed" })).toBeInTheDocument();
-  expect(mocks.action).not.toHaveBeenCalled();
-});

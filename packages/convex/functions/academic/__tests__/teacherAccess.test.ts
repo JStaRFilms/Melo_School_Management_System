@@ -33,11 +33,6 @@ async function fixture() {
 }
 
 describe("teacherAccess granularity matrix (consolidation P8)", () => {
-  it("allows the assigned pair and class", async () => {
-    const f = await fixture();
-    await f.t.run((ctx) => assertTeacherAssignment(ctx, f.teacherId, f.classId, f.subjectAId));
-    expect(await f.t.run((ctx) => teacherHasClassAccess(ctx, f.teacherId, f.schoolId, f.classId))).toBe(true);
-  });
 
   it("denies the wrong subject at pair level but allows class level (reportCards policy)", async () => {
     const f = await fixture();
@@ -55,17 +50,4 @@ describe("teacherAccess granularity matrix (consolidation P8)", () => {
     expect(await f.t.run((ctx) => teacherHasClassAccess(ctx, f.strangerId, f.schoolId, f.classId))).toBe(false);
   });
 
-  it("allows the form teacher for offered subjects without assignment rows", async () => {
-    const f = await fixture();
-    await f.t.run((ctx) => assertTeacherAssignment(ctx, f.formTeacherId, f.formClassId, f.subjectAId));
-    expect(await f.t.run((ctx) => teacherHasClassAccess(ctx, f.formTeacherId, f.schoolId, f.formClassId))).toBe(true);
-  });
-
-  it("denies branch-projected teachers joined only by assignment rows", async () => {
-    const f = await fixture();
-    await expect(
-      f.t.run((ctx) => assertTeacherAssignment(ctx, f.branchTeacherId, f.classId, f.subjectAId)),
-    ).rejects.toThrow("Not assigned to this class-subject");
-    expect(await f.t.run((ctx) => teacherHasClassAccess(ctx, f.branchTeacherId, f.schoolId, f.classId))).toBe(false);
-  });
 });

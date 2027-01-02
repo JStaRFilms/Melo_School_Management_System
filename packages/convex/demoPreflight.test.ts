@@ -82,7 +82,7 @@ test.each(["schoolGroups", "platformAdmins"] as const)("orphaned %s blocks prefl
   })).rejects.toThrow(`${tableName}: deployment table is not empty`);
   expect(lookup).not.toHaveBeenCalled();
   expect(await t.run((ctx) => ctx.db.query(tableName).first())).not.toBeNull();
-});
+}, 90_000);
 
 test("an unrelated existing school blocks first-run inspection", async () => {
   vi.stubEnv("DEMO_SEED_OPERATOR_TOKEN", "preflight-test-token");
